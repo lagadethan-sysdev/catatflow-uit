@@ -1,0 +1,6 @@
+{
+  "name": "SiKeu Maritim — SMK Maritim Nusantara Kupang",
+  "description": "Sistem Informasi Keuangan Sekolah untuk Bendahara SMK Maritim Nusantara Kupang: arus kas real-time, iuran & cicilan taruna, kebijakan kelayakan ujian/PKL/pindah, pelaporan anggaran, notifikasi tagihan WhatsApp, cetak PDF otomatis, dan audit internal berbasis peran.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,1064 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profil pengguna staf sekolah dan hak akses berbasis peran (RBAC).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "bendahara", "auditor", "staf"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "inviteId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "schoolId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "role", "active", "inviteId", "schoolId", "createdAt", "updatedAt"]
+    },
+    "StaffInvite": {
+      "title": "StaffInvite",
+      "description": "Akun pra-registrasi yang dibuat oleh Admin sesuai peran masing-masing sebelum staf masuk dengan Google.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "bendahara", "auditor", "staf"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "claimed": {
+          "type": "boolean"
+        },
+        "claimedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "schoolId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "displayName", "role", "active", "claimed", "claimedByUid", "schoolId", "createdBy", "createdAt", "updatedAt"]
+    },
+    "SchoolClass": {
+      "title": "SchoolClass",
+      "description": "Master data kelas SMK Maritim Nusantara Kupang yang dikelola oleh Admin.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 30
+        },
+        "gradeLevel": {
+          "type": "string",
+          "enum": ["X", "XI", "XII"]
+        },
+        "major": {
+          "type": "string",
+          "enum": ["Nautika Kapal Niaga", "Teknika Kapal Niaga", "Agribisnis Perikanan"]
+        },
+        "homeroomTeacher": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "academicYear": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "schoolId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "gradeLevel", "major", "homeroomTeacher", "academicYear", "active", "schoolId", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Jenis pemasukan dan pengeluaran sekolah mandiri yang diatur dinamis oleh admin.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "type": {
+          "type": "string",
+          "enum": ["pemasukan", "pengeluaran"]
+        },
+        "isRoutine": {
+          "type": "boolean"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "defaultAmount": {
+          "type": "number"
+        },
+        "billingCycle": {
+          "type": "string",
+          "enum": ["bulanan", "tahunan", "saat_pkl", "insidental"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "schoolId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "type", "isRoutine", "dueDay", "defaultAmount", "active", "description", "schoolId", "createdBy", "createdAt", "updatedAt"]
+    },
+    "FundSource": {
+      "title": "FundSource",
+      "description": "Sumber dana / kantong kas sekolah mandiri (mis. Kas SPP, Dana Praktikum/PKL, Uang Pangkal, Kas Tunai, Rekening Bank) yang dikelola oleh Admin.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["pos_dana", "rekening_bank", "kas_tunai"]
+        },
+        "accountInfo": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "openingBalance": {
+          "type": "number"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "schoolId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "kind", "accountInfo", "openingBalance", "active", "description", "schoolId", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Cadet": {
+      "title": "Cadet",
+      "description": "Master data taruna SMK Maritim Nusantara Kupang yang dikelola Admin beserta kontak wali murid terenkripsi.",
+      "type": "object",
+      "properties": {
+        "nis": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 30,
+          "pattern": "^[a-zA-Z0-9.\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "classId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "className": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 30
+        },
+        "major": {
+          "type": "string",
+          "enum": ["Nautika Kapal Niaga", "Teknika Kapal Niaga", "Agribisnis Perikanan"]
+        },
+        "guardianName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "guardianPhoneEnc": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "enum": ["aktif", "pkl_kapal", "pindah", "lulus"]
+        },
+        "schoolId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["nis", "fullName", "classId", "className", "major", "guardianName", "guardianPhoneEnc", "status", "schoolId", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Tagihan iuran taruna yang dikelola Bendahara dan mendukung pembayaran cicilan.",
+      "type": "object",
+      "properties": {
+        "cadetId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "cadetName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "cadetNis": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 30
+        },
+        "className": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 30
+        },
+        "categoryId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "categoryName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "periodMonth": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}$",
+          "maxLength": 7
+        },
+        "totalAmount": {
+          "type": "number"
+        },
+        "discountAmount": {
+          "type": "number"
+        },
+        "discountReason": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "paidAmount": {
+          "type": "number"
+        },
+        "dueDate": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "maxLength": 10
+        },
+        "status": {
+          "type": "string",
+          "enum": ["belum_bayar", "cicilan", "lunas"]
+        },
+        "allowInstallment": {
+          "type": "boolean"
+        },
+        "waSentCount": {
+          "type": "number"
+        },
+        "lastWaSentAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "schoolId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["cadetId", "cadetName", "cadetNis", "className", "categoryId", "categoryName", "periodMonth", "totalAmount", "paidAmount", "dueDate", "status", "allowInstallment", "waSentCount", "lastWaSentAt", "notes", "schoolId", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Cashflow": {
+      "title": "Cashflow",
+      "description": "Transaksi arus kas pemasukan dan pengeluaran sekolah yang dicatat oleh Bendahara.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["pemasukan", "pengeluaran"]
+        },
+        "categoryId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "categoryName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "amount": {
+          "type": "number"
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "maxLength": 10
+        },
+        "periodMonth": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}$",
+          "maxLength": 7
+        },
+        "description": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 240
+        },
+        "referenceNo": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 50
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["tunai", "transfer", "qris"]
+        },
+        "fundSourceId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "fundSourceName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "isCorrection": {
+          "type": "boolean"
+        },
+        "correctionOfId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "correctionReason": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "proofStatus": {
+          "type": "string",
+          "enum": ["ada_bukti", "tanpa_bukti"]
+        },
+        "proofDataUrl": {
+          "type": "string",
+          "maxLength": 200000
+        },
+        "proofFileName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "proofReason": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "bankReconciled": {
+          "type": "boolean"
+        },
+        "bankStatementRef": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "bankReconciledAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "bankReconciledBy": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "invoiceId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "cadetId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "recordedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "recordedByName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "integrityHash": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128
+        },
+        "schoolId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["type", "categoryId", "categoryName", "amount", "date", "periodMonth", "description", "referenceNo", "paymentMethod", "fundSourceId", "fundSourceName", "invoiceId", "cadetId", "recordedBy", "recordedByName", "integrityHash", "schoolId", "createdAt", "updatedAt"]
+    },
+    "Budget": {
+      "title": "Budget",
+      "description": "Pagu anggaran sekolah per kategori per bulan yang dikelola oleh Bendahara.",
+      "type": "object",
+      "properties": {
+        "periodMonth": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}$",
+          "maxLength": 7
+        },
+        "categoryId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "categoryName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "type": {
+          "type": "string",
+          "enum": ["pemasukan", "pengeluaran"]
+        },
+        "allocatedAmount": {
+          "type": "number"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "schoolId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["periodMonth", "categoryId", "categoryName", "type", "allocatedAmount", "notes", "schoolId", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Jejak audit internal yang bersifat immutable untuk transparansi keuangan sekolah.",
+      "type": "object",
+      "properties": {
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "actorEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "actorName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "actorRole": {
+          "type": "string",
+          "enum": ["admin", "bendahara", "auditor", "staf"]
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "catat_transaksi",
+            "koreksi_transaksi",
+            "unggah_bukti",
+            "rekonsiliasi_bank",
+            "bayar_cicilan",
+            "buat_tagihan",
+            "keringanan_tagihan",
+            "kirim_wa",
+            "ubah_anggaran",
+            "tutup_buku",
+            "kelola_panjar",
+            "kelola_tenggat",
+            "kelola_kategori",
+            "kelola_sumber_dana",
+            "kelola_taruna",
+            "kelola_kelas",
+            "buat_akun",
+            "ubah_peran"
+          ]
+        },
+        "entityType": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "entityId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 300
+        },
+        "amount": {
+          "type": "number"
+        },
+        "integrityHash": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128
+        },
+        "schoolId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["actorUid", "actorEmail", "actorName", "actorRole", "action", "entityType", "entityId", "summary", "amount", "integrityHash", "schoolId", "createdAt"]
+    },
+    "MonthlyClosing": {
+      "title": "MonthlyClosing",
+      "description": "Berita Acara Pemeriksaan Kas, Rekonsiliasi Bank, dan status tutup buku bulanan yang dikelola Bendahara.",
+      "type": "object",
+      "properties": {
+        "periodMonth": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}$",
+          "maxLength": 7
+        },
+        "closingDate": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "maxLength": 10
+        },
+        "bookCashBalance": {
+          "type": "number"
+        },
+        "physicalCashCount": {
+          "type": "number"
+        },
+        "cashVariance": {
+          "type": "number"
+        },
+        "bookBankBalance": {
+          "type": "number"
+        },
+        "bankStatementBalance": {
+          "type": "number"
+        },
+        "bankVariance": {
+          "type": "number"
+        },
+        "varianceNotes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "closed"]
+        },
+        "principalName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "treasurerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "schoolId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "periodMonth",
+        "closingDate",
+        "bookCashBalance",
+        "physicalCashCount",
+        "cashVariance",
+        "bookBankBalance",
+        "bankStatementBalance",
+        "bankVariance",
+        "varianceNotes",
+        "status",
+        "principalName",
+        "treasurerName",
+        "schoolId",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CashAdvance": {
+      "title": "CashAdvance",
+      "description": "Uang muka kegiatan / panjar sekolah (mis. praktik laut) yang uangnya keluar dulu dan nota LPJ menyusul.",
+      "type": "object",
+      "properties": {
+        "activityName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "recipientName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "fundSourceId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "fundSourceName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "categoryId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "categoryName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "disbursementDate": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "maxLength": 10
+        },
+        "dueDate": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "maxLength": 10
+        },
+        "advanceAmount": {
+          "type": "number"
+        },
+        "realizedAmount": {
+          "type": "number"
+        },
+        "returnAmount": {
+          "type": "number"
+        },
+        "reimburseAmount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["belum_dipertanggungjawabkan", "selesai_lpj", "dibatalkan"]
+        },
+        "disbursementTxId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "settlementTxId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "settlementDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "settlementNotes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "schoolId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "activityName",
+        "recipientName",
+        "fundSourceId",
+        "fundSourceName",
+        "categoryId",
+        "categoryName",
+        "disbursementDate",
+        "dueDate",
+        "advanceAmount",
+        "realizedAmount",
+        "returnAmount",
+        "reimburseAmount",
+        "status",
+        "disbursementTxId",
+        "settlementTxId",
+        "settlementDate",
+        "settlementNotes",
+        "schoolId",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CalendarDeadline": {
+      "title": "CalendarDeadline",
+      "description": "Jadwal tenggat setor, lapor bulanan, tutup buku, dan agenda keuangan sekolah.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "category": {
+          "type": "string",
+          "enum": ["tutup_buku", "setor_rutin", "lapor_bulanan", "panjar", "lainnya"]
+        },
+        "dueDate": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "maxLength": 10
+        },
+        "periodMonth": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}$",
+          "maxLength": 7
+        },
+        "completed": {
+          "type": "boolean"
+        },
+        "completedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "schoolId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "title",
+        "category",
+        "dueDate",
+        "periodMonth",
+        "completed",
+        "completedAt",
+        "notes",
+        "schoolId",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BankStatementMutation": {
+      "title": "BankStatementMutation",
+      "description": "Baris mutasi rekening koran bank (Bank NTT / BRI) untuk pencocokan mingguan terhadap Buku Pembantu Bank.",
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "maxLength": 10
+        },
+        "periodMonth": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}$",
+          "maxLength": 7
+        },
+        "fundSourceId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "fundSourceName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "type": {
+          "type": "string",
+          "enum": ["pemasukan", "pengeluaran"]
+        },
+        "amount": {
+          "type": "number"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 240
+        },
+        "statementRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "matchedCashflowId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "schoolId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "date",
+        "periodMonth",
+        "fundSourceId",
+        "fundSourceName",
+        "type",
+        "amount",
+        "description",
+        "statementRef",
+        "matchedCashflowId",
+        "schoolId",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Profil pengguna aktif dan hak akses peran staf SMK Maritim Nusantara Kupang."
+    },
+    "/staffInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/StaffInvite" },
+      "description": "Akun pra-registrasi berdasarkan email Google yang dibuat oleh Admin sesuai peran masing-masing."
+    },
+    "/classes/{classId}": {
+      "schema": { "$ref": "#/entities/SchoolClass" },
+      "description": "Master data kelas sekolah yang dikelola oleh Admin."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Kategori pemasukan dan pengeluaran sekolah mandiri yang diatur admin."
+    },
+    "/fundSources/{fundId}": {
+      "schema": { "$ref": "#/entities/FundSource" },
+      "description": "Master sumber dana / kantong kas sekolah mandiri yang diatur admin."
+    },
+    "/cadets/{cadetId}": {
+      "schema": { "$ref": "#/entities/Cadet" },
+      "description": "Master data taruna dan kontak wali murid terenkripsi yang dikelola Admin."
+    },
+    "/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "Tagihan iuran taruna, histori cicilan, dan status pelunasan yang dikelola Bendahara."
+    },
+    "/cashflows/{txId}": {
+      "schema": { "$ref": "#/entities/Cashflow" },
+      "description": "Catatan arus kas pemasukan dan pengeluaran sekolah beserta bukti kuitansi/transfer dan status rekonsiliasi bank."
+    },
+    "/bankStatements/{stmtId}": {
+      "schema": { "$ref": "#/entities/BankStatementMutation" },
+      "description": "Mutasi rekening koran bank untuk pencocokan mingguan terhadap Buku Pembantu Bank oleh Bendahara."
+    },
+    "/budgets/{budgetId}": {
+      "schema": { "$ref": "#/entities/Budget" },
+      "description": "Pagu anggaran bulanan per kategori sekolah yang dikelola Bendahara."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Catatan audit internal bersifat immutable (hanya tambah, tidak dapat diubah atau dihapus)."
+    },
+    "/monthlyClosings/{closingId}": {
+      "schema": { "$ref": "#/entities/MonthlyClosing" },
+      "description": "Catatan tutup buku bulanan, pemeriksaan kas fisik, dan rekonsiliasi bank oleh Bendahara."
+    },
+    "/cashAdvances/{advanceId}": {
+      "schema": { "$ref": "#/entities/CashAdvance" },
+      "description": "Catatan uang muka kegiatan / panjar sekolah dan status pertanggungjawaban (LPJ)."
+    },
+    "/calendarDeadlines/{deadlineId}": {
+      "schema": { "$ref": "#/entities/CalendarDeadline" },
+      "description": "Agenda tenggat setor, lapor bulanan, dan tutup buku yang dikelola Bendahara."
+    }
+  }
+}

@@ -1,0 +1,811 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidMonth(m) {
+      return m is string && m.size() == 7 && m.matches('^[0-9]{4}-[0-9]{2}$');
+    }
+
+    function isValidDate(d) {
+      return d is string && d.size() == 10 && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidProofDataUrl(val) {
+      return val is string && val.size() <= 200000 && (
+        val == '' || val.matches('^data:image/(jpeg|jpg|png|webp|svg\\+xml);base64,[A-Za-z0-9+/=]+$')
+      );
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'lagadethan@gmail.com';
+    }
+
+    function hasStaffProfile() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function getStaffData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    // Strict Segregation of Duties:
+    // Admin: manages staff accounts (users/staffInvites), categories, fundSources, master classes, master cadets.
+    // Bendahara: manages daily financial operations (cashflows, proof attachments, weekly bank reconciliation, bankStatements, corrections, monthlyClosings, cashAdvances, calendarDeadlines, invoices, installments, budgets, WA).
+    // Staf: assists with installment payments & WA reminders/receipts.
+    // Auditor: read-only oversight across all financial & master records.
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerified() && hasStaffProfile() && getStaffData().active == true && getStaffData().role == 'admin'
+      );
+    }
+
+    function isBendahara() {
+      return isVerified() && hasStaffProfile() && getStaffData().active == true && getStaffData().role == 'bendahara';
+    }
+
+    function isStaf() {
+      return isVerified() && hasStaffProfile() && getStaffData().active == true && getStaffData().role == 'staf';
+    }
+
+    function isFinanceOperator() {
+      return isBendahara() || isStaf();
+    }
+
+    function isOperationalActor() {
+      return isAdmin() || isBendahara() || isStaf();
+    }
+
+    function isAuthorizedStaff() {
+      return isOperationalActor() || (
+        isVerified() && hasStaffProfile() && getStaffData().active == true && getStaffData().role == 'auditor'
+      );
+    }
+
+    // --- Validation Blueprints (Anti-Update-Gap) ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'active', 'schoolId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'active', 'inviteId', 'schoolId', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 160 &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100 &&
+        data.role in ['admin', 'bendahara', 'auditor', 'staf'] &&
+        data.active is bool &&
+        (!('inviteId' in data) || (data.inviteId is string && data.inviteId.size() <= 128)) &&
+        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStaffInvite(data) {
+      return data.keys().hasAll(['email', 'displayName', 'role', 'active', 'claimed', 'claimedByUid', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['email', 'displayName', 'role', 'active', 'claimed', 'claimedByUid', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 160 &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100 &&
+        data.role in ['admin', 'bendahara', 'auditor', 'staf'] &&
+        data.active is bool &&
+        data.claimed is bool &&
+        data.claimedByUid is string && data.claimedByUid.size() <= 128 &&
+        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSchoolClass(data) {
+      return data.keys().hasAll(['name', 'gradeLevel', 'major', 'homeroomTeacher', 'academicYear', 'active', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'gradeLevel', 'major', 'homeroomTeacher', 'academicYear', 'active', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 30 &&
+        data.gradeLevel in ['X', 'XI', 'XII'] &&
+        data.major in ['Nautika Kapal Niaga', 'Teknika Kapal Niaga', 'Agribisnis Perikanan'] &&
+        data.homeroomTeacher is string && data.homeroomTeacher.size() <= 100 &&
+        data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 20 &&
+        data.active is bool &&
+        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['name', 'type', 'isRoutine', 'dueDay', 'defaultAmount', 'active', 'description', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'type', 'isRoutine', 'dueDay', 'defaultAmount', 'billingCycle', 'active', 'description', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        data.type in ['pemasukan', 'pengeluaran'] &&
+        data.isRoutine is bool &&
+        data.dueDay is number && data.dueDay >= 0 && data.dueDay <= 28 &&
+        data.defaultAmount is number && data.defaultAmount >= 0 && data.defaultAmount <= 10000000000 &&
+        (!('billingCycle' in data) || data.billingCycle in ['bulanan', 'tahunan', 'saat_pkl', 'insidental']) &&
+        data.active is bool &&
+        data.description is string && data.description.size() <= 200 &&
+        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFundSource(data) {
+      return data.keys().hasAll(['name', 'kind', 'accountInfo', 'openingBalance', 'active', 'description', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'kind', 'accountInfo', 'openingBalance', 'active', 'description', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        data.kind in ['pos_dana', 'rekening_bank', 'kas_tunai'] &&
+        data.accountInfo is string && data.accountInfo.size() <= 100 &&
+        data.openingBalance is number && data.openingBalance >= 0 && data.openingBalance <= 10000000000 &&
+        data.active is bool &&
+        data.description is string && data.description.size() <= 200 &&
+        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCadet(data) {
+      return data.keys().hasAll(['nis', 'fullName', 'className', 'major', 'guardianName', 'guardianPhoneEnc', 'status', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['nis', 'fullName', 'classId', 'className', 'major', 'guardianName', 'guardianPhoneEnc', 'status', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.nis is string && data.nis.size() >= 4 && data.nis.size() <= 30 && data.nis.matches('^[a-zA-Z0-9.\\-]+$') &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+        (!('classId' in data) || (data.classId is string && data.classId.size() <= 128)) &&
+        data.className is string && data.className.size() >= 2 && data.className.size() <= 30 &&
+        data.major in ['Nautika Kapal Niaga', 'Teknika Kapal Niaga', 'Agribisnis Perikanan'] &&
+        data.guardianName is string && data.guardianName.size() >= 2 && data.guardianName.size() <= 100 &&
+        data.guardianPhoneEnc is string && data.guardianPhoneEnc.size() >= 6 && data.guardianPhoneEnc.size() <= 300 &&
+        data.status in ['aktif', 'pkl_kapal', 'pindah', 'lulus'] &&
+        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function effectiveInvoiceNet(data) {
+      return ('discountAmount' in data) ? (data.totalAmount - data.discountAmount) : data.totalAmount;
+    }
+
+    function isValidInvoice(data) {
+      return data.keys().hasAll(['cadetId', 'cadetName', 'cadetNis', 'className', 'categoryId', 'categoryName', 'periodMonth', 'totalAmount', 'paidAmount', 'dueDate', 'status', 'allowInstallment', 'waSentCount', 'lastWaSentAt', 'notes', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['cadetId', 'cadetName', 'cadetNis', 'className', 'categoryId', 'categoryName', 'periodMonth', 'totalAmount', 'discountAmount', 'discountReason', 'paidAmount', 'dueDate', 'status', 'allowInstallment', 'waSentCount', 'lastWaSentAt', 'notes', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.cadetId) &&
+        data.cadetName is string && data.cadetName.size() >= 2 && data.cadetName.size() <= 100 &&
+        data.cadetNis is string && data.cadetNis.size() >= 4 && data.cadetNis.size() <= 30 &&
+        data.className is string && data.className.size() >= 2 && data.className.size() <= 30 &&
+        isValidId(data.categoryId) &&
+        data.categoryName is string && data.categoryName.size() >= 2 && data.categoryName.size() <= 80 &&
+        isValidMonth(data.periodMonth) &&
+        data.totalAmount is number && data.totalAmount > 0 && data.totalAmount <= 1000000000 &&
+        (!('discountAmount' in data) || (data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= data.totalAmount)) &&
+        (!('discountReason' in data) || (data.discountReason is string && data.discountReason.size() <= 160)) &&
+        data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= effectiveInvoiceNet(data) &&
+        isValidDate(data.dueDate) &&
+        (
+          (data.status == 'belum_bayar' && data.paidAmount == 0 && effectiveInvoiceNet(data) > 0) ||
+          (data.status == 'cicilan' && data.paidAmount > 0 && data.paidAmount < effectiveInvoiceNet(data)) ||
+          (data.status == 'lunas' && data.paidAmount == effectiveInvoiceNet(data))
+        ) &&
+        data.allowInstallment is bool &&
+        data.waSentCount is number && data.waSentCount >= 0 && data.waSentCount <= 1000 &&
+        data.lastWaSentAt is string && data.lastWaSentAt.size() <= 40 &&
+        data.notes is string && data.notes.size() <= 300 &&
+        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCashflow(data) {
+      return data.keys().hasAll(['type', 'categoryId', 'categoryName', 'amount', 'date', 'periodMonth', 'description', 'referenceNo', 'paymentMethod', 'invoiceId', 'cadetId', 'recordedBy', 'recordedByName', 'integrityHash', 'schoolId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'type', 'categoryId', 'categoryName', 'amount', 'date', 'periodMonth', 'description', 'referenceNo', 'paymentMethod',
+          'fundSourceId', 'fundSourceName', 'isCorrection', 'correctionOfId', 'correctionReason',
+          'proofStatus', 'proofDataUrl', 'proofFileName', 'proofReason',
+          'bankReconciled', 'bankStatementRef', 'bankReconciledAt', 'bankReconciledBy',
+          'invoiceId', 'cadetId', 'recordedBy', 'recordedByName', 'integrityHash', 'schoolId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.type in ['pemasukan', 'pengeluaran'] &&
+        isValidId(data.categoryId) &&
+        data.categoryName is string && data.categoryName.size() >= 2 && data.categoryName.size() <= 80 &&
+        data.amount is number && data.amount > 0 && data.amount <= 10000000000 &&
+        isValidDate(data.date) &&
+        isValidMonth(data.periodMonth) &&
+        data.description is string && data.description.size() >= 2 && data.description.size() <= 240 &&
+        data.referenceNo is string && data.referenceNo.size() >= 3 && data.referenceNo.size() <= 50 &&
+        data.paymentMethod in ['tunai', 'transfer', 'qris'] &&
+        (!('fundSourceId' in data) || (data.fundSourceId is string && data.fundSourceId.size() <= 128)) &&
+        (!('fundSourceName' in data) || (data.fundSourceName is string && data.fundSourceName.size() <= 80)) &&
+        (!('isCorrection' in data) || (data.isCorrection is bool)) &&
+        (!('correctionOfId' in data) || (data.correctionOfId is string && data.correctionOfId.size() <= 128)) &&
+        (!('correctionReason' in data) || (data.correctionReason is string && data.correctionReason.size() <= 240)) &&
+        (!('proofStatus' in data) || (data.proofStatus in ['ada_bukti', 'tanpa_bukti'])) &&
+        (!('proofDataUrl' in data) || isValidProofDataUrl(data.proofDataUrl)) &&
+        (!('proofFileName' in data) || (data.proofFileName is string && data.proofFileName.size() <= 120)) &&
+        (!('proofReason' in data) || (data.proofReason is string && data.proofReason.size() <= 200)) &&
+        (!('proofStatus' in data) || data.proofStatus != 'ada_bukti' || ('proofDataUrl' in data && data.proofDataUrl.size() >= 20)) &&
+        (!('proofStatus' in data) || data.proofStatus != 'tanpa_bukti' || ('proofReason' in data && data.proofReason.size() >= 3)) &&
+        (!('bankReconciled' in data) || (data.bankReconciled is bool)) &&
+        (!('bankStatementRef' in data) || (data.bankStatementRef is string && data.bankStatementRef.size() <= 80)) &&
+        (!('bankReconciledAt' in data) || (data.bankReconciledAt is string && data.bankReconciledAt.size() <= 40)) &&
+        (!('bankReconciledBy' in data) || (data.bankReconciledBy is string && data.bankReconciledBy.size() <= 100)) &&
+        (!('bankReconciled' in data) || data.bankReconciled != true || !(data.paymentMethod in ['transfer', 'qris']) || ('proofStatus' in data && data.proofStatus == 'ada_bukti')) &&
+        data.invoiceId is string && data.invoiceId.size() <= 128 &&
+        data.cadetId is string && data.cadetId.size() <= 128 &&
+        isValidId(data.recordedBy) &&
+        data.recordedByName is string && data.recordedByName.size() >= 2 && data.recordedByName.size() <= 100 &&
+        data.integrityHash is string && data.integrityHash.size() >= 16 && data.integrityHash.size() <= 128 &&
+        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBankStatement(data) {
+      return data.keys().hasAll(['date', 'periodMonth', 'fundSourceId', 'fundSourceName', 'type', 'amount', 'description', 'statementRef', 'matchedCashflowId', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['date', 'periodMonth', 'fundSourceId', 'fundSourceName', 'type', 'amount', 'description', 'statementRef', 'matchedCashflowId', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidDate(data.date) &&
+        isValidMonth(data.periodMonth) &&
+        isValidId(data.fundSourceId) &&
+        data.fundSourceName is string && data.fundSourceName.size() >= 2 && data.fundSourceName.size() <= 80 &&
+        data.type in ['pemasukan', 'pengeluaran'] &&
+        data.amount is number && data.amount > 0 && data.amount <= 10000000000 &&
+        data.description is string && data.description.size() >= 2 && data.description.size() <= 240 &&
+        data.statementRef is string && data.statementRef.size() >= 1 && data.statementRef.size() <= 80 &&
+        data.matchedCashflowId is string && data.matchedCashflowId.size() <= 128 &&
+        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBudget(data) {
+      return data.keys().hasAll(['periodMonth', 'categoryId', 'categoryName', 'type', 'allocatedAmount', 'notes', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['periodMonth', 'categoryId', 'categoryName', 'type', 'allocatedAmount', 'notes', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidMonth(data.periodMonth) &&
+        isValidId(data.categoryId) &&
+        data.categoryName is string && data.categoryName.size() >= 2 && data.categoryName.size() <= 80 &&
+        data.type in ['pemasukan', 'pengeluaran'] &&
+        data.allocatedAmount is number && data.allocatedAmount >= 0 && data.allocatedAmount <= 10000000000 &&
+        data.notes is string && data.notes.size() <= 240 &&
+        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMonthlyClosing(data) {
+      return data.keys().hasAll(['periodMonth', 'closingDate', 'bookCashBalance', 'physicalCashCount', 'cashVariance', 'bookBankBalance', 'bankStatementBalance', 'bankVariance', 'varianceNotes', 'status', 'principalName', 'treasurerName', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['periodMonth', 'closingDate', 'bookCashBalance', 'physicalCashCount', 'cashVariance', 'bookBankBalance', 'bankStatementBalance', 'bankVariance', 'varianceNotes', 'status', 'principalName', 'treasurerName', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidMonth(data.periodMonth) &&
+        isValidDate(data.closingDate) &&
+        data.bookCashBalance is number && data.bookCashBalance >= -10000000000 && data.bookCashBalance <= 10000000000 &&
+        data.physicalCashCount is number && data.physicalCashCount >= 0 && data.physicalCashCount <= 10000000000 &&
+        data.cashVariance is number && data.cashVariance == (data.physicalCashCount - data.bookCashBalance) &&
+        data.bookBankBalance is number && data.bookBankBalance >= -10000000000 && data.bookBankBalance <= 10000000000 &&
+        data.bankStatementBalance is number && data.bankStatementBalance >= -10000000000 && data.bankStatementBalance <= 10000000000 &&
+        data.bankVariance is number && data.bankVariance == (data.bankStatementBalance - data.bookBankBalance) &&
+        data.varianceNotes is string && data.varianceNotes.size() <= 500 &&
+        data.status in ['draft', 'closed'] &&
+        (data.status == 'draft' || (data.cashVariance == 0 && data.bankVariance == 0) || data.varianceNotes.size() >= 5) &&
+        data.principalName is string && data.principalName.size() >= 2 && data.principalName.size() <= 100 &&
+        data.treasurerName is string && data.treasurerName.size() >= 2 && data.treasurerName.size() <= 100 &&
+        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCashAdvance(data) {
+      return data.keys().hasAll(['activityName', 'recipientName', 'fundSourceId', 'fundSourceName', 'categoryId', 'categoryName', 'disbursementDate', 'dueDate', 'advanceAmount', 'realizedAmount', 'returnAmount', 'reimburseAmount', 'status', 'disbursementTxId', 'settlementTxId', 'settlementDate', 'settlementNotes', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['activityName', 'recipientName', 'fundSourceId', 'fundSourceName', 'categoryId', 'categoryName', 'disbursementDate', 'dueDate', 'advanceAmount', 'realizedAmount', 'returnAmount', 'reimburseAmount', 'status', 'disbursementTxId', 'settlementTxId', 'settlementDate', 'settlementNotes', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.activityName is string && data.activityName.size() >= 2 && data.activityName.size() <= 140 &&
+        data.recipientName is string && data.recipientName.size() >= 2 && data.recipientName.size() <= 100 &&
+        data.fundSourceId is string && data.fundSourceId.size() <= 128 &&
+        data.fundSourceName is string && data.fundSourceName.size() <= 80 &&
+        isValidId(data.categoryId) &&
+        data.categoryName is string && data.categoryName.size() >= 2 && data.categoryName.size() <= 80 &&
+        isValidDate(data.disbursementDate) &&
+        isValidDate(data.dueDate) &&
+        data.advanceAmount is number && data.advanceAmount > 0 && data.advanceAmount <= 10000000000 &&
+        data.realizedAmount is number && data.realizedAmount >= 0 && data.realizedAmount <= 10000000000 &&
+        data.returnAmount is number && data.returnAmount >= 0 && data.returnAmount <= 10000000000 &&
+        data.reimburseAmount is number && data.reimburseAmount >= 0 && data.reimburseAmount <= 10000000000 &&
+        data.status in ['belum_dipertanggungjawabkan', 'selesai_lpj', 'dibatalkan'] &&
+        data.disbursementTxId is string && data.disbursementTxId.size() <= 128 &&
+        data.settlementTxId is string && data.settlementTxId.size() <= 128 &&
+        data.settlementDate is string && (data.settlementDate == '' || isValidDate(data.settlementDate)) &&
+        data.settlementNotes is string && data.settlementNotes.size() <= 300 &&
+        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCalendarDeadline(data) {
+      return data.keys().hasAll(['title', 'category', 'dueDate', 'periodMonth', 'completed', 'completedAt', 'notes', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['title', 'category', 'dueDate', 'periodMonth', 'completed', 'completedAt', 'notes', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+        data.category in ['tutup_buku', 'setor_rutin', 'lapor_bulanan', 'panjar', 'lainnya'] &&
+        isValidDate(data.dueDate) &&
+        isValidMonth(data.periodMonth) &&
+        data.completed is bool &&
+        data.completedAt is string && data.completedAt.size() <= 40 &&
+        data.notes is string && data.notes.size() <= 240 &&
+        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorEmail', 'actorName', 'actorRole', 'action', 'entityType', 'entityId', 'summary', 'amount', 'integrityHash', 'schoolId', 'createdAt']) &&
+        data.keys().hasOnly(['actorUid', 'actorEmail', 'actorName', 'actorRole', 'action', 'entityType', 'entityId', 'summary', 'amount', 'integrityHash', 'schoolId', 'createdAt']) &&
+        isValidId(data.actorUid) &&
+        data.actorEmail is string && data.actorEmail.size() >= 5 && data.actorEmail.size() <= 160 &&
+        data.actorName is string && data.actorName.size() >= 2 && data.actorName.size() <= 100 &&
+        data.actorRole in ['admin', 'bendahara', 'auditor', 'staf'] &&
+        data.action in [
+          'catat_transaksi',
+          'koreksi_transaksi',
+          'unggah_bukti',
+          'rekonsiliasi_bank',
+          'bayar_cicilan',
+          'buat_tagihan',
+          'keringanan_tagihan',
+          'kirim_wa',
+          'ubah_anggaran',
+          'tutup_buku',
+          'kelola_panjar',
+          'kelola_tenggat',
+          'kelola_kategori',
+          'kelola_sumber_dana',
+          'kelola_taruna',
+          'kelola_kelas',
+          'buat_akun',
+          'ubah_peran'
+        ] &&
+        data.entityType is string && data.entityType.size() >= 2 && data.entityType.size() <= 40 &&
+        data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
+        data.summary is string && data.summary.size() >= 3 && data.summary.size() <= 300 &&
+        data.amount is number && data.amount >= 0 && data.amount <= 10000000000 &&
+        data.integrityHash is string && data.integrityHash.size() >= 16 && data.integrityHash.size() <= 128 &&
+        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Users (RBAC & PII Isolation)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          // Bootstrapped admin creates own admin profile
+          (isBootstrappedAdmin() && request.auth.uid == userId && incoming().role == 'admin' && incoming().active == true) ||
+          // Existing admin registers another staff profile directly
+          isAdmin() ||
+          // Pre-created staff account claims exact role assigned by Admin via /staffInvites/{inviteId}
+          (request.auth.uid == userId &&
+            incoming().email == request.auth.token.email &&
+            incoming().active == true &&
+            'inviteId' in incoming() &&
+            isValidId(incoming().inviteId) &&
+            exists(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)) &&
+            get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.email == request.auth.token.email &&
+            get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.active == true &&
+            get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.claimed == false &&
+            get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.role == incoming().role) ||
+          // Uninvited self-registration is strictly restricted to read-only auditor role
+          (request.auth.uid == userId &&
+            incoming().email == request.auth.token.email &&
+            (!('inviteId' in incoming()) || incoming().inviteId == '') &&
+            incoming().role == 'auditor' &&
+            incoming().active == true)
+        );
+
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action: Admin updates role or active status
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'active', 'displayName', 'updatedAt'])) ||
+          // Action: Owner updates own displayName only (cannot escalate role)
+          (isOwner(userId) && incoming().role == existing().role && incoming().active == existing().active && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
+        );
+
+      allow delete: if false;
+    }
+
+    // 2. Admin Pre-Created Staff Accounts (Invites keyed by sanitized email)
+    match /staffInvites/{inviteId} {
+      allow get: if isValidId(inviteId) && (
+        isAdmin() ||
+        (isVerified() && (resource == null || resource.data.email == request.auth.token.email))
+      );
+      allow list: if isAdmin() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+
+      allow create: if isVerified() &&
+        isValidId(inviteId) &&
+        isValidStaffInvite(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().claimed == false &&
+        incoming().claimedByUid == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+
+      allow update: if isVerified() &&
+        isValidId(inviteId) &&
+        isValidStaffInvite(incoming()) &&
+        incoming().email == existing().email &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action: Admin adjusts displayName, role, or active flag
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'active', 'updatedAt'])) ||
+          // Action: Invited verified user marks own invite as claimed upon first Google sign-in
+          (existing().email == request.auth.token.email &&
+            existing().active == true &&
+            existing().claimed == false &&
+            incoming().claimed == true &&
+            incoming().claimedByUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['claimed', 'claimedByUid', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(inviteId) && isAdmin();
+    }
+
+    // 3. Master Data Kelas (Admin-managed)
+    match /classes/{classId} {
+      allow get: if isValidId(classId) && isAuthorizedStaff();
+      allow list: if isAuthorizedStaff() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+
+      allow create: if isVerified() &&
+        isValidId(classId) &&
+        isValidSchoolClass(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+
+      allow update: if isVerified() &&
+        isValidId(classId) &&
+        isValidSchoolClass(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'gradeLevel', 'major', 'homeroomTeacher', 'academicYear', 'active', 'updatedAt']);
+
+      allow delete: if isValidId(classId) && isAdmin();
+    }
+
+    // 4. Dynamic Income & Expense Categories (Admin-managed)
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId) && isAuthorizedStaff();
+      allow list: if isAuthorizedStaff() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+
+      allow create: if isVerified() &&
+        isValidId(categoryId) &&
+        isValidCategory(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+
+      allow update: if isVerified() &&
+        isValidId(categoryId) &&
+        isValidCategory(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'isRoutine', 'dueDay', 'defaultAmount', 'billingCycle', 'active', 'description', 'updatedAt']);
+
+      allow delete: if isValidId(categoryId) && isAdmin();
+    }
+
+    // 4b. Fund Sources / Kantong Kas Sekolah (Admin manages master; Bendahara may adjust openingBalance)
+    match /fundSources/{fundId} {
+      allow get: if isValidId(fundId) && isAuthorizedStaff();
+      allow list: if isAuthorizedStaff() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+
+      allow create: if isVerified() &&
+        isValidId(fundId) &&
+        isValidFundSource(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+
+      allow update: if isVerified() &&
+        isValidId(fundId) &&
+        isValidFundSource(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action: Admin manages fund source master fields
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'kind', 'accountInfo', 'openingBalance', 'active', 'description', 'updatedAt'])) ||
+          // Action: Bendahara sets or adjusts Saldo Awal (openingBalance)
+          (isBendahara() && incoming().diff(existing()).affectedKeys().hasOnly(['openingBalance', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(fundId) && isAdmin();
+    }
+
+    // 5. Master Data Taruna (Admin-managed, Encrypted Guardian Phone PII)
+    match /cadets/{cadetId} {
+      allow get: if isValidId(cadetId) && isAuthorizedStaff();
+      allow list: if isAuthorizedStaff() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+
+      allow create: if isVerified() &&
+        isValidId(cadetId) &&
+        isValidCadet(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+
+      allow update: if isVerified() &&
+        isValidId(cadetId) &&
+        isValidCadet(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['nis', 'fullName', 'classId', 'className', 'major', 'guardianName', 'guardianPhoneEnc', 'status', 'updatedAt']);
+
+      allow delete: if isValidId(cadetId) && isAdmin();
+    }
+
+    // 6. Cadet Invoices & Installments (Bendahara creates/manages/discounts; Bendahara & Staf record payments & WA)
+    match /invoices/{invoiceId} {
+      allow get: if isValidId(invoiceId) && isAuthorizedStaff();
+      allow list: if isAuthorizedStaff() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+
+      allow create: if isVerified() &&
+        isValidId(invoiceId) &&
+        isValidInvoice(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isBendahara() &&
+        exists(/databases/$(database)/documents/cadets/$(incoming().cadetId)) &&
+        exists(/databases/$(database)/documents/categories/$(incoming().categoryId));
+
+      allow update: if isVerified() &&
+        isValidId(invoiceId) &&
+        isValidInvoice(incoming()) &&
+        incoming().cadetId == existing().cadetId &&
+        incoming().categoryId == existing().categoryId &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Bendahara correction, scholarship/discount & invoice management
+          (isBendahara() && incoming().diff(existing()).affectedKeys().hasOnly(['totalAmount', 'discountAmount', 'discountReason', 'paidAmount', 'dueDate', 'status', 'allowInstallment', 'waSentCount', 'lastWaSentAt', 'notes', 'updatedAt'])) ||
+          // Action: Record installment payment by Bendahara or Staf (blocked once terminal status == 'lunas')
+          (isFinanceOperator() &&
+            existing().status != 'lunas' &&
+            incoming().paidAmount > existing().paidAmount &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'status', 'notes', 'updatedAt'])) ||
+          // Action: Log manual WhatsApp reminder/receipt dispatch
+          (isFinanceOperator() &&
+            incoming().waSentCount == existing().waSentCount + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['waSentCount', 'lastWaSentAt', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(invoiceId) && isBendahara();
+    }
+
+    // 7. School Cashflow Ledger (Bendahara daily operations, proof attachments, weekly bank verification & corrections; Staf invoice-linked payment receipts)
+    match /cashflows/{txId} {
+      allow get: if isValidId(txId) && isAuthorizedStaff();
+      allow list: if isAuthorizedStaff() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+
+      allow create: if isVerified() &&
+        isValidId(txId) &&
+        isValidCashflow(incoming()) &&
+        incoming().recordedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/categories/$(incoming().categoryId)) && (
+          isBendahara() ||
+          // Staf may only record cashflow linked to an invoice payment
+          (isStaf() && incoming().type == 'pemasukan' && incoming().invoiceId.size() > 0)
+        );
+
+      allow update: if isVerified() &&
+        isValidId(txId) &&
+        isValidCashflow(incoming()) &&
+        incoming().recordedBy == existing().recordedBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isBendahara() && (
+          // Action: Bendahara corrects descriptive/fund/reference metadata
+          incoming().diff(existing()).affectedKeys().hasOnly(['description', 'paymentMethod', 'fundSourceId', 'fundSourceName', 'referenceNo', 'correctionReason', 'integrityHash', 'updatedAt']) ||
+          // Action: Bendahara attaches or updates SPJ receipt/transfer proof photo
+          incoming().diff(existing()).affectedKeys().hasOnly(['proofStatus', 'proofDataUrl', 'proofFileName', 'proofReason', 'updatedAt']) ||
+          // Action: Bendahara verifies transfer & reconciles against weekly bank statement
+          incoming().diff(existing()).affectedKeys().hasOnly(['bankReconciled', 'bankStatementRef', 'bankReconciledAt', 'bankReconciledBy', 'updatedAt'])
+        );
+
+      allow delete: if isValidId(txId) && isBendahara();
+    }
+
+    // 7b. Weekly Bank Statement Mutations (Bendahara imports/matches bank statement lines vs Buku Pembantu Bank)
+    match /bankStatements/{stmtId} {
+      allow get: if isValidId(stmtId) && isAuthorizedStaff();
+      allow list: if isAuthorizedStaff() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+
+      allow create: if isVerified() &&
+        isValidId(stmtId) &&
+        isValidBankStatement(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isBendahara();
+
+      allow update: if isVerified() &&
+        isValidId(stmtId) &&
+        isValidBankStatement(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isBendahara() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['matchedCashflowId', 'description', 'statementRef', 'updatedAt']);
+
+      allow delete: if isValidId(stmtId) && isBendahara();
+    }
+
+    // 8. School Budgets (Bendahara-managed)
+    match /budgets/{budgetId} {
+      allow get: if isValidId(budgetId) && isAuthorizedStaff();
+      allow list: if isAuthorizedStaff() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+
+      allow create: if isVerified() &&
+        isValidId(budgetId) &&
+        isValidBudget(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isBendahara() &&
+        exists(/databases/$(database)/documents/categories/$(incoming().categoryId));
+
+      allow update: if isVerified() &&
+        isValidId(budgetId) &&
+        isValidBudget(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isBendahara() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['allocatedAmount', 'notes', 'updatedAt']);
+
+      allow delete: if isValidId(budgetId) && isBendahara();
+    }
+
+    // 9. Monthly Closings & Bank Reconciliation Minutes (Bendahara creates/finalizes; terminal 'closed' locked)
+    match /monthlyClosings/{closingId} {
+      allow get: if isValidId(closingId) && isAuthorizedStaff();
+      allow list: if isAuthorizedStaff() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+
+      allow create: if isVerified() &&
+        isValidId(closingId) &&
+        isValidMonthlyClosing(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isBendahara();
+
+      allow update: if isVerified() &&
+        isValidId(closingId) &&
+        isValidMonthlyClosing(incoming()) &&
+        incoming().periodMonth == existing().periodMonth &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        existing().status != 'closed' &&
+        isBendahara() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['closingDate', 'bookCashBalance', 'physicalCashCount', 'cashVariance', 'bookBankBalance', 'bankStatementBalance', 'bankVariance', 'varianceNotes', 'status', 'principalName', 'treasurerName', 'updatedAt']);
+
+      allow delete: if isValidId(closingId) && existing().status != 'closed' && isBendahara();
+    }
+
+    // 10. Activity Cash Advances / Panjar (Bendahara disburses & settles LPJ; terminal states locked)
+    match /cashAdvances/{advanceId} {
+      allow get: if isValidId(advanceId) && isAuthorizedStaff();
+      allow list: if isAuthorizedStaff() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+
+      allow create: if isVerified() &&
+        isValidId(advanceId) &&
+        isValidCashAdvance(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().status == 'belum_dipertanggungjawabkan' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isBendahara();
+
+      allow update: if isVerified() &&
+        isValidId(advanceId) &&
+        isValidCashAdvance(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        existing().status == 'belum_dipertanggungjawabkan' &&
+        isBendahara() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['realizedAmount', 'returnAmount', 'reimburseAmount', 'status', 'settlementTxId', 'settlementDate', 'settlementNotes', 'dueDate', 'updatedAt']);
+
+      allow delete: if isValidId(advanceId) && existing().status == 'belum_dipertanggungjawabkan' && isBendahara();
+    }
+
+    // 11. Financial Calendar Deadlines (Bendahara manages monthly schedule)
+    match /calendarDeadlines/{deadlineId} {
+      allow get: if isValidId(deadlineId) && isAuthorizedStaff();
+      allow list: if isAuthorizedStaff() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+
+      allow create: if isVerified() &&
+        isValidId(deadlineId) &&
+        isValidCalendarDeadline(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isBendahara();
+
+      allow update: if isVerified() &&
+        isValidId(deadlineId) &&
+        isValidCalendarDeadline(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isBendahara() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'dueDate', 'periodMonth', 'completed', 'completedAt', 'notes', 'updatedAt']);
+
+      allow delete: if isValidId(deadlineId) && isBendahara();
+    }
+
+    // 12. Immutable Internal Audit Logs (Created by Admin, Bendahara, or Staf; never modified or deleted)
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isAuthorizedStaff();
+      allow list: if isAuthorizedStaff() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+
+      allow create: if isVerified() &&
+        isValidId(logId) &&
+        isValidAuditLog(incoming()) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        isOperationalActor();
+
+      allow update, delete: if false;
+    }
+  }
+}
