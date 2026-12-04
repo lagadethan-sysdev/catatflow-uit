@@ -31,6 +31,7 @@ import {
   formatMonthLabel,
   getRoutineDueReminders,
   getTodayISO,
+  hasProofAttachment,
 } from '../utils/financeRules';
 import type { NavSection } from './Sidebar';
 
@@ -107,9 +108,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
 
   const complianceAlert = useMemo(() => {
     const monthTxs = cashflows.filter((tx) => tx.periodMonth === selectedMonth);
-    const missingProofCount = monthTxs.filter(
-      (tx) => tx.proofStatus !== 'ada_bukti' || !tx.proofDataUrl
-    ).length;
+    const missingProofCount = monthTxs.filter((tx) => !hasProofAttachment(tx)).length;
     const missingTransferProofCount = monthTxs.filter((tx) => !canVerifyBankTransfer(tx).ok).length;
     const unmatchedBankStmtCount = bankStatements.filter(
       (st) => st.periodMonth === selectedMonth && !st.matchedCashflowId
@@ -155,12 +154,12 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
               TA {academicYearReport.range.label}
             </span>
           </div>
-          <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-2">
+          <p className="text-2xl font-bold num-amount text-slate-900 mt-2">
             {formatIDR(recap.cumulativeBalance)}
           </p>
           <p className="text-xs text-slate-500 mt-2">
             Saldo Awal 1 Jul {academicYearReport.range.startYear}:{' '}
-            <span className="font-mono tabular-nums font-medium text-slate-700">
+            <span className="num-amount font-medium text-slate-700">
               {formatIDR(academicYearReport.openingBalance)}
             </span>
           </p>
@@ -168,7 +167,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
 
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <p className="text-xs font-medium text-slate-500">Pemasukan · {formatMonthLabel(selectedMonth)}</p>
-          <p className="text-2xl font-bold font-mono tabular-nums text-emerald-700 mt-2">
+          <p className="text-2xl font-bold num-amount text-emerald-700 mt-2">
             {formatIDR(recap.monthIncome)}
           </p>
           <p className="text-xs text-slate-500 mt-2">
@@ -178,17 +177,17 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
 
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <p className="text-xs font-medium text-slate-500">Pengeluaran · {formatMonthLabel(selectedMonth)}</p>
-          <p className="text-2xl font-bold font-mono tabular-nums text-red-700 mt-2">
+          <p className="text-2xl font-bold num-amount text-red-700 mt-2">
             {formatIDR(recap.monthExpense)}
           </p>
           <p className="text-xs text-slate-500 mt-2">
-            Pagu belanja: <span className="font-mono tabular-nums">{formatIDR(recap.totalExpenseBudget)}</span>
+            Pagu belanja: <span className="num-amount">{formatIDR(recap.totalExpenseBudget)}</span>
           </p>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <p className="text-xs font-medium text-slate-500">Total Tunggakan Taruna</p>
-          <p className="text-2xl font-bold font-mono tabular-nums text-amber-700 mt-2">
+          <p className="text-2xl font-bold num-amount text-amber-700 mt-2">
             {formatIDR(recap.totalArrearsAllTime)}
           </p>
           <p className="text-xs text-slate-500 mt-2">
@@ -213,7 +212,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
             <div className="flex items-center gap-4 text-xs">
               <span className="text-slate-600">
                 Saldo Awal 1 Jul {academicYearReport.range.startYear}:{' '}
-                <strong className="font-mono tabular-nums text-slate-900">
+                <strong className="num-amount text-slate-900">
                   {formatIDR(academicYearReport.openingBalance)}
                 </strong>
               </span>
@@ -249,18 +248,18 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                       {fund.accountInfo || 'Pos dana sekolah mandiri'}
                     </p>
                     <p
-                      className={`text-xl font-bold font-mono tabular-nums mt-3 ${
+                      className={`text-xl font-bold num-amount mt-3 ${
                         fund.currentBalance < 0 ? 'text-red-700' : 'text-slate-900'
                       }`}
                     >
                       {formatIDR(fund.currentBalance)}
                     </p>
-                    <p className="text-[11px] text-slate-500 mt-1 font-mono tabular-nums">
+                    <p className="text-[11px] text-slate-500 mt-1 num-amount">
                       Awal 1 Jul: {formatIDR(ayFund?.openingBalanceAY ?? fund.openingBalance)}
                     </p>
                   </div>
 
-                  <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs font-mono tabular-nums">
+                  <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs num-amount">
                     <span className="text-emerald-700">+{formatIDR(fund.monthIncome)}</span>
                     <span className="text-red-700">-{formatIDR(fund.monthExpense)}</span>
                   </div>
@@ -415,7 +414,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
               <BellRing className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
               <h2 className="text-base font-bold text-slate-900">Pengingat Jatuh Tempo Otomatis</h2>
             </div>
-            <span className="text-xs font-mono tabular-nums text-slate-500">
+            <span className="text-xs num-amount text-slate-500">
               {reminders.length} tagihan
             </span>
           </div>
@@ -457,7 +456,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                     <p className="text-xs text-slate-500 mt-0.5">{item.subtitle}</p>
                   </div>
                   <div className="text-right shrink-0">
-                    <p className="text-sm font-mono tabular-nums font-semibold text-slate-900">
+                    <p className="text-sm num-amount font-semibold text-slate-900">
                       {formatIDR(item.amount)}
                     </p>
                     <button
@@ -508,13 +507,13 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
           <div className="grid grid-cols-2 gap-4 py-4 border-y border-slate-100 mb-4">
             <div>
               <p className="text-xs text-slate-500">Memenuhi Syarat (Lunas)</p>
-              <p className="text-2xl font-bold font-mono tabular-nums text-emerald-700 mt-1">
+              <p className="text-2xl font-bold num-amount text-emerald-700 mt-1">
                 {clearanceSummary.eligible} Taruna
               </p>
             </div>
             <div>
               <p className="text-xs text-slate-500">Tertahan (Ada Tunggakan)</p>
-              <p className="text-2xl font-bold font-mono tabular-nums text-red-700 mt-1">
+              <p className="text-2xl font-bold num-amount text-red-700 mt-1">
                 {clearanceSummary.blocked} Taruna
               </p>
             </div>
@@ -535,7 +534,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                       </p>
                     </div>
                     <div className="text-right shrink-0">
-                      <p className="font-mono tabular-nums font-semibold text-red-700">
+                      <p className="num-amount font-semibold text-red-700">
                         {formatIDR(cl?.totalArrears ?? 0)}
                       </p>
                       <p className="text-xs text-red-700 inline-flex items-center gap-1">
@@ -585,7 +584,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
               <tbody className="divide-y divide-slate-100 text-sm">
                 {recentCashflows.map((tx) => (
                   <tr key={tx.id} className="hover:bg-slate-50/70">
-                    <td className="py-2.5 pr-3 text-xs text-slate-600 whitespace-nowrap font-mono tabular-nums">
+                    <td className="py-2.5 pr-3 text-xs text-slate-600 whitespace-nowrap num-amount">
                       {formatDateID(tx.date)}
                     </td>
                     <td className="py-2.5 px-3 max-w-[215px]">
@@ -598,7 +597,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                       </span>
                     </td>
                     <td
-                      className={`py-2.5 pl-3 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${
+                      className={`py-2.5 pl-3 text-right num-amount font-semibold whitespace-nowrap ${
                         tx.type === 'pemasukan' ? 'text-emerald-700' : 'text-red-700'
                       }`}
                     >

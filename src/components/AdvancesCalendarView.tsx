@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { CurrencyInput } from './CurrencyInput';
 import {
   AlertTriangle,
   Briefcase,
@@ -17,6 +18,7 @@ import {
   PaymentMethod,
 } from '../types/finance';
 import {
+  addDaysISO,
   buildDeadlineCalendarItems,
   calculateAdvanceSettlement,
   canPerformAction,
@@ -160,11 +162,8 @@ export function AdvancesCalendarView() {
     setAdvFundId(suggestFundSourceForCategory(catId, fundSources));
     setAdvMethod('tunai');
     setAdvDisburseDate(todayIso);
-    // Default LPJ due date = 10 days from today
-    const dueObj = new Date();
-    dueObj.setDate(dueObj.getDate() + 10);
-    const dueStr = `${dueObj.getFullYear()}-${String(dueObj.getMonth() + 1).padStart(2, '0')}-${String(dueObj.getDate()).padStart(2, '0')}`;
-    setAdvDueDate(dueStr);
+    // Default LPJ due date = 10 days from today (Asia/Makassar)
+    setAdvDueDate(addDaysISO(todayIso, 10));
     setAdvAmount('');
     setAdvNotes('');
     setAdvError(null);
@@ -332,7 +331,7 @@ export function AdvancesCalendarView() {
                 <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
                 Belum Dipertanggungjawabkan
               </p>
-              <p className="text-2xl font-bold font-mono tabular-nums text-amber-900 mt-2">
+              <p className="text-2xl font-bold num-amount text-amber-900 mt-2">
                 {formatIDR(advanceSummary.openTotal)}
               </p>
               <p className="text-xs text-slate-600 mt-1.5">
@@ -345,7 +344,7 @@ export function AdvancesCalendarView() {
 
             <div className="bg-white border border-slate-200 rounded-xl p-5">
               <p className="text-xs font-medium text-slate-500">Panjar Selesai LPJ</p>
-              <p className="text-2xl font-bold font-mono tabular-nums text-emerald-700 mt-2">
+              <p className="text-2xl font-bold num-amount text-emerald-700 mt-2">
                 {advanceSummary.settledCount} Kegiatan
               </p>
               <p className="text-xs text-slate-500 mt-1.5">Nota belanja sudah dicatat &amp; diverifikasi</p>
@@ -353,7 +352,7 @@ export function AdvancesCalendarView() {
 
             <div className="bg-white border border-slate-200 rounded-xl p-5">
               <p className="text-xs font-medium text-slate-500">Total Sisa Panjar Dikembalikan</p>
-              <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-2">
+              <p className="text-2xl font-bold num-amount text-slate-900 mt-2">
                 {formatIDR(advanceSummary.totalReturned)}
               </p>
               <p className="text-xs text-slate-500 mt-1.5">Otomatis masuk kembali ke arus kas sumber dana</p>
@@ -400,16 +399,16 @@ export function AdvancesCalendarView() {
                           <p className="font-medium text-slate-800 leading-snug">{adv.fundSourceName}</p>
                           <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">{adv.categoryName}</p>
                         </td>
-                        <td className="py-3 px-2 font-mono tabular-nums whitespace-nowrap">
+                        <td className="py-3 px-2 num-amount whitespace-nowrap">
                           <p className="text-slate-700">Cair: {formatDateID(adv.disbursementDate)}</p>
                           <p className={isOverdue ? 'text-red-700 font-semibold mt-0.5' : 'text-slate-500 mt-0.5'}>
                             Batas: {formatDateID(adv.dueDate)}
                           </p>
                         </td>
-                        <td className="py-3 px-2 text-right font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                        <td className="py-3 px-2 text-right num-amount font-semibold text-slate-900 whitespace-nowrap">
                           {formatIDR(adv.advanceAmount)}
                         </td>
-                        <td className="py-3 px-2 text-right font-mono tabular-nums whitespace-nowrap">
+                        <td className="py-3 px-2 text-right num-amount whitespace-nowrap">
                           {adv.status === 'selesai_lpj' ? (
                             <>
                               <p className="font-semibold text-slate-900">{formatIDR(adv.realizedAmount)}</p>
@@ -486,19 +485,19 @@ export function AdvancesCalendarView() {
               <p className="text-xs font-medium text-slate-500">
                 Total Agenda Tenggat · {formatMonthLabel(selectedMonth)}
               </p>
-              <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1.5">
+              <p className="text-2xl font-bold num-amount text-slate-900 mt-1.5">
                 {calendarStats.total} Tenggat
               </p>
             </div>
             <div className="bg-white border border-slate-200 rounded-xl p-5">
               <p className="text-xs font-medium text-slate-500">Sudah Selesai / Terpenuhi</p>
-              <p className="text-2xl font-bold font-mono tabular-nums text-emerald-700 mt-1.5">
+              <p className="text-2xl font-bold num-amount text-emerald-700 mt-1.5">
                 {calendarStats.completed} Selesai
               </p>
             </div>
             <div className="bg-white border border-slate-200 rounded-xl p-5">
               <p className="text-xs font-medium text-slate-500">Belum Selesai / Terlambat</p>
-              <p className="text-2xl font-bold font-mono tabular-nums text-amber-700 mt-1.5">
+              <p className="text-2xl font-bold num-amount text-amber-700 mt-1.5">
                 {calendarStats.pending} Agenda
                 {calendarStats.overdue > 0 && (
                   <span className="text-xs font-semibold text-red-700 ml-2">
@@ -589,7 +588,7 @@ export function AdvancesCalendarView() {
 
                     <div className="flex items-center justify-end gap-3 shrink-0">
                       {typeof item.amount === 'number' && item.amount > 0 && (
-                        <span className="text-xs font-mono tabular-nums font-semibold text-slate-800">
+                        <span className="text-xs num-amount font-semibold text-slate-800">
                           {formatIDR(item.amount)}
                         </span>
                       )}
@@ -701,15 +700,13 @@ export function AdvancesCalendarView() {
                   <label htmlFor="adv-amount" className="block text-xs font-semibold text-slate-700 mb-1">
                     Nominal Panjar Dicairkan (Rp)
                   </label>
-                  <input
+                  <CurrencyInput
                     id="adv-amount"
-                    type="number"
-                    min={1}
                     required
                     value={advAmount}
-                    onChange={(e) => setAdvAmount(e.target.value)}
+                    onValueChange={setAdvAmount}
                     placeholder="3500000"
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono tabular-nums"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg num-amount"
                   />
                 </div>
               </div>
@@ -864,7 +861,7 @@ export function AdvancesCalendarView() {
                 <p className="text-slate-600">
                   PJ: {settleTarget.recipientName} · Sumber Dana: {settleTarget.fundSourceName}
                 </p>
-                <p className="font-mono tabular-nums text-slate-900">
+                <p className="num-amount text-slate-900">
                   Nominal Panjar Dicairkan: <strong>{formatIDR(settleTarget.advanceAmount)}</strong>
                 </p>
               </div>
@@ -880,14 +877,12 @@ export function AdvancesCalendarView() {
                   <label htmlFor="lpj-realized" className="block text-xs font-semibold text-slate-700 mb-1">
                     Total Realisasi Nota (Rp)
                   </label>
-                  <input
+                  <CurrencyInput
                     id="lpj-realized"
-                    type="number"
-                    min={0}
                     required
                     value={lpjRealized}
-                    onChange={(e) => setLpjRealized(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono tabular-nums"
+                    onValueChange={setLpjRealized}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg num-amount"
                   />
                 </div>
                 <div>
@@ -917,12 +912,12 @@ export function AdvancesCalendarView() {
                 >
                   {lpjPreview.returnAmount > 0 && (
                     <p>
-                      Sisa panjar <strong className="font-mono">{formatIDR(lpjPreview.returnAmount)}</strong> akan otomatis dicatat sebagai <strong>Pemasukan (Pengembalian Sisa Panjar)</strong> ke {settleTarget.fundSourceName}.
+                      Sisa panjar <strong className="num-amount">{formatIDR(lpjPreview.returnAmount)}</strong> akan otomatis dicatat sebagai <strong>Pemasukan (Pengembalian Sisa Panjar)</strong> ke {settleTarget.fundSourceName}.
                     </p>
                   )}
                   {lpjPreview.reimburseAmount > 0 && (
                     <p>
-                      Kekurangan biaya <strong className="font-mono">{formatIDR(lpjPreview.reimburseAmount)}</strong> akan otomatis dicatat sebagai <strong>Pengeluaran (Penggantian Kekurangan Panjar)</strong> dari {settleTarget.fundSourceName}.
+                      Kekurangan biaya <strong className="num-amount">{formatIDR(lpjPreview.reimburseAmount)}</strong> akan otomatis dicatat sebagai <strong>Pengeluaran (Penggantian Kekurangan Panjar)</strong> dari {settleTarget.fundSourceName}.
                     </p>
                   )}
                   {lpjPreview.returnAmount === 0 && lpjPreview.reimburseAmount === 0 && (

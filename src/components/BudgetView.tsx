@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { CurrencyInput } from './CurrencyInput';
 import { FileDown, Plus, X } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import {
@@ -66,19 +67,19 @@ export function BudgetView() {
           <p className="text-xs font-medium text-slate-500">
             Total Pagu Belanja · {formatMonthLabel(selectedMonth)}
           </p>
-          <p className="text-xl font-bold font-mono tabular-nums text-slate-900 mt-1.5">
+          <p className="text-xl font-bold num-amount text-slate-900 mt-1.5">
             {formatIDR(recap.totalExpenseBudget)}
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <p className="text-xs font-medium text-slate-500">Realisasi Belanja Tercatat</p>
-          <p className="text-xl font-bold font-mono tabular-nums text-red-700 mt-1.5">
+          <p className="text-xl font-bold num-amount text-red-700 mt-1.5">
             {formatIDR(recap.totalExpenseRealized)}
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <p className="text-xs font-medium text-slate-500">Serapan Anggaran Belanja</p>
-          <p className="text-xl font-bold font-mono tabular-nums text-[#0F3D73] mt-1.5">
+          <p className="text-xl font-bold num-amount text-[#0F3D73] mt-1.5">
             {overallExpenseAbsorption}%
             <span className="text-xs font-normal text-slate-500 ml-2">
               (Sisa: {formatIDR(recap.totalExpenseBudget - recap.totalExpenseRealized)})
@@ -170,19 +171,19 @@ export function BudgetView() {
                     <td className="py-3 px-3 text-xs whitespace-nowrap text-slate-600">
                       {row.type === 'pemasukan' ? 'Target Pemasukan' : 'Pagu Pengeluaran'}
                     </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-800 whitespace-nowrap">
+                    <td className="py-3 px-3 text-right num-amount text-slate-800 whitespace-nowrap">
                       {formatIDR(row.allocatedAmount)}
                     </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                    <td className="py-3 px-3 text-right num-amount font-semibold text-slate-900 whitespace-nowrap">
                       {formatIDR(row.realizedAmount)}
                     </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                    <td className="py-3 px-3 text-right num-amount text-slate-700 whitespace-nowrap">
                       {formatIDR(row.varianceAmount)}
                     </td>
                     <td className="py-3 px-3">
                       <div className="flex items-center justify-between text-xs mb-1">
                         <span className={`font-semibold ${statusColor}`}>{row.statusLabel}</span>
-                        <span className="font-mono tabular-nums text-slate-600">{row.absorptionPercent}%</span>
+                        <span className="num-amount text-slate-600">{row.absorptionPercent}%</span>
                       </div>
                       <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
                         <div className={`h-full ${barColor}`} style={{ width: `${barWidth}%` }} />
@@ -259,15 +260,12 @@ export function BudgetView() {
                 <label htmlFor="b-amount" className="block text-xs font-semibold text-slate-700 mb-1">
                   Pagu / Target Anggaran (Rp)
                 </label>
-                <input
+                <CurrencyInput
                   id="b-amount"
-                  type="number"
-                  min={0}
-                  step={1}
                   required
                   value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono tabular-nums"
+                  onValueChange={setAmount}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg num-amount"
                 />
               </div>
               <div>

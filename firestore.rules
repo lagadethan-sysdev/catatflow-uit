@@ -2,10 +2,10 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Global default-deny safety net
-    match /{document=**} {
-      allow read, write: if false;
-    }
+    // R-2: blok default-deny dihapus. Aturan Firestore bersifat OR, sehingga
+    // blok ini tidak pernah mengalahkan allow pada koleksi spesifik; ia hanya
+    // memberi ilusi perlindungan. Penolakan terjadi karena tidak ada aturan
+    // yang mengizinkan, bukan karena blok ini.
 
     // --- Primitive Helpers ---
     function isSignedIn() {
@@ -24,6 +24,10 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isSameSchool(data) {
+      return data.schoolId == 'SMK-MARITIM-KUPANG';
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -36,10 +40,46 @@ service cloud.firestore {
       return d is string && d.size() == 10 && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
     }
 
+    // Tanggal transaksi harus berada di bulan yang sama dengan periodMonth.
+    // Tanpa ini, `2026-12-31` bisa dibukukan ke periode `2025-01` yang sudah
+    // ditutup dan direkap.
+    function dateMatchesPeriod(data) {
+      return data.date >= data.periodMonth + '-01' && data.date <= data.periodMonth + '-31';
+    }
+
+    // Periode yang sudah `closed` menolak write baru. Draft tetap boleh diubah.
+    // Path rules hanya menerima variabel utuh per segmen, jadi pemanggil
+    // mengirim id lengkap `close-<periodMonth>`.
+    function isPeriodOpen(closingId) {
+      return !exists(/databases/$(database)/documents/monthlyClosings/$(closingId)) ||
+        get(/databases/$(database)/documents/monthlyClosings/$(closingId)).data.status != 'closed';
+    }
+
+    // Bukti transaksi disimpan di koleksi terpisah /proofFiles/{txId} agar dokumen
+    // cashflow tetap kecil. `proofDataUrl` hanya menyimpan data URL untuk mode demo
+    // dan data lama (SVG contoh), bukan untuk foto baru.
     function isValidProofDataUrl(val) {
-      return val is string && val.size() <= 200000 && (
-        val == '' || val.matches('^data:image/(jpeg|jpg|png|webp|svg\\+xml);base64,[A-Za-z0-9+/=]+$')
+      return val is string && (
+        val == '' ||
+        (val.size() <= 20000 && val.matches('^data:image/(jpeg|jpg|png|webp|svg\\+xml);base64,[A-Za-z0-9+/=]+$'))
       );
+    }
+
+    function isValidProofRefPath(val) {
+      return val is string && val.size() <= 160 && (
+        val == '' || val.matches('^proofFiles/[a-zA-Z0-9_\\-]+$')
+      );
+    }
+
+    function isValidProofFile(data) {
+      return data.keys().hasAll(['dataUrl', 'fileName', 'contentType', 'schoolId', 'uploadedBy', 'createdAt']) &&
+        data.keys().hasOnly(['dataUrl', 'fileName', 'contentType', 'schoolId', 'uploadedBy', 'createdAt', 'updatedAt']) &&
+        data.dataUrl is string && data.dataUrl.size() >= 100 && data.dataUrl.size() <= 300000 &&
+        data.dataUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$') &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 120 &&
+        data.contentType is string && data.contentType.size() <= 50 &&
+        isSameSchool(data) &&
+        data.uploadedBy is string && data.uploadedBy.size() <= 128;
     }
 
     function isOwner(userId) {
@@ -63,18 +103,24 @@ service cloud.firestore {
     // Bendahara: manages daily financial operations (cashflows, proof attachments, weekly bank reconciliation, bankStatements, corrections, monthlyClosings, cashAdvances, calendarDeadlines, invoices, installments, budgets, WA).
     // Staf: assists with installment payments & WA reminders/receipts.
     // Auditor: read-only oversight across all financial & master records.
+    function hasActiveRole(profile, role) {
+      return profile.active == true && profile.role == role;
+    }
+
     function isAdmin() {
       return isBootstrappedAdmin() || (
-        isVerified() && hasStaffProfile() && getStaffData().active == true && getStaffData().role == 'admin'
+        isVerified() && hasStaffProfile() && hasActiveRole(getStaffData(), 'admin')
       );
     }
 
     function isBendahara() {
-      return isVerified() && hasStaffProfile() && getStaffData().active == true && getStaffData().role == 'bendahara';
+      return isVerified() && hasStaffProfile() && hasActiveRole(getStaffData(), 'bendahara');
     }
 
     function isStaf() {
-      return isVerified() && hasStaffProfile() && getStaffData().active == true && getStaffData().role == 'staf';
+      // Satu `get()` saja. Sebelumnya `getStaffData()` dipanggil dua kali dan,
+      // bersama validasi invoice di T-2, menabrak batas 1000 ekspresi emulator.
+      return isVerified() && hasStaffProfile() && hasActiveRole(getStaffData(), 'staf');
     }
 
     function isFinanceOperator() {
@@ -91,6 +137,36 @@ service cloud.firestore {
       );
     }
 
+    // T-4 — penjaga "admin terakhir".
+    //
+    // Aturan `users` mengizinkan admin mengubah `role` dan `active`. Tanpa
+    // penjaga, satu admin bisa men-demote dirinya sendiri atau admin lain
+    // sampai tidak ada admin aktif tersisa, dan sekolah terkunci total:
+    // tidak ada yang bisa mengelola staf, kategori, atau master data.
+    //
+    // Aturan Firestore tidak punya agregat/kueri hitung, jadi kita tidak bisa
+    // menghitung seluruh admin aktif. Yang bisa dipastikan:
+    //   (a) admin tidak boleh mencabut aksesnya sendiri — orang yang bekerja
+    //       harus digantikan lebih dulu oleh admin lain;
+    //   (b) bootstrap admin tidak boleh diturunkan lewat koleksi ini, karena
+    //       ia satu-satunya jalur pemulihan bila profil admin bermasalah.
+    // (a) berarti setiap perubahan jumlah admin harus lewat akun admin lain,
+    // sehingga penghapusan admin terakhir selalu membutuhkan dua pihak.
+    function isDemotingSelfToNonAdmin(uid) {
+      // Urutan penting: bandingkan uid lebih dulu. Bila bukan diri sendiri,
+      // ekspresi berhenti di `false` tanpa menyentuh `existing().role`, sehingga
+      // jalur admin-lain tidak pernah bergantung pada nilai yang bisa kosong.
+      return request.auth.uid == uid &&
+        existing().role == 'admin' &&
+        (incoming().role != 'admin' || incoming().active != true);
+    }
+
+    function isDemotingBootstrapAdmin() {
+      return existing().role == 'admin' &&
+        existing().email == 'lagadethan@gmail.com' &&
+        (incoming().role != 'admin' || incoming().active != true);
+    }
+
     // --- Validation Blueprints (Anti-Update-Gap) ---
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'active', 'schoolId', 'createdAt', 'updatedAt']) &&
@@ -101,7 +177,7 @@ service cloud.firestore {
         data.role in ['admin', 'bendahara', 'auditor', 'staf'] &&
         data.active is bool &&
         (!('inviteId' in data) || (data.inviteId is string && data.inviteId.size() <= 128)) &&
-        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        isSameSchool(data) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -115,7 +191,7 @@ service cloud.firestore {
         data.active is bool &&
         data.claimed is bool &&
         data.claimedByUid is string && data.claimedByUid.size() <= 128 &&
-        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        isSameSchool(data) &&
         isValidId(data.createdBy) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -126,11 +202,11 @@ service cloud.firestore {
         data.keys().hasOnly(['name', 'gradeLevel', 'major', 'homeroomTeacher', 'academicYear', 'active', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
         data.name is string && data.name.size() >= 2 && data.name.size() <= 30 &&
         data.gradeLevel in ['X', 'XI', 'XII'] &&
-        data.major in ['Nautika Kapal Niaga', 'Teknika Kapal Niaga', 'Agribisnis Perikanan'] &&
+        data.major is string && data.major.size() >= 2 && data.major.size() <= 60 &&
         data.homeroomTeacher is string && data.homeroomTeacher.size() <= 100 &&
         data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 20 &&
         data.active is bool &&
-        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        isSameSchool(data) &&
         isValidId(data.createdBy) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -147,7 +223,7 @@ service cloud.firestore {
         (!('billingCycle' in data) || data.billingCycle in ['bulanan', 'tahunan', 'saat_pkl', 'insidental']) &&
         data.active is bool &&
         data.description is string && data.description.size() <= 200 &&
-        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        isSameSchool(data) &&
         isValidId(data.createdBy) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -162,26 +238,40 @@ service cloud.firestore {
         data.openingBalance is number && data.openingBalance >= 0 && data.openingBalance <= 10000000000 &&
         data.active is bool &&
         data.description is string && data.description.size() <= 200 &&
-        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        isSameSchool(data) &&
         isValidId(data.createdBy) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
     function isValidCadet(data) {
-      return data.keys().hasAll(['nis', 'fullName', 'className', 'major', 'guardianName', 'guardianPhoneEnc', 'status', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['nis', 'fullName', 'classId', 'className', 'major', 'guardianName', 'guardianPhoneEnc', 'status', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+      // TEMUAN K-2: `guardianPhoneEnc` sudah dihapus dari dokumen `cadets`.
+      // Nomor wali hidup di koleksi `cadetContacts` (lihat isValidCadetContact).
+      return data.keys().hasAll(['nis', 'fullName', 'className', 'major', 'guardianName', 'status', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['nis', 'fullName', 'classId', 'className', 'major', 'guardianName', 'status', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
         data.nis is string && data.nis.size() >= 4 && data.nis.size() <= 30 && data.nis.matches('^[a-zA-Z0-9.\\-]+$') &&
         data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
         (!('classId' in data) || (data.classId is string && data.classId.size() <= 128)) &&
         data.className is string && data.className.size() >= 2 && data.className.size() <= 30 &&
-        data.major in ['Nautika Kapal Niaga', 'Teknika Kapal Niaga', 'Agribisnis Perikanan'] &&
+        data.major is string && data.major.size() >= 2 && data.major.size() <= 60 &&
         data.guardianName is string && data.guardianName.size() >= 2 && data.guardianName.size() <= 100 &&
-        data.guardianPhoneEnc is string && data.guardianPhoneEnc.size() >= 6 && data.guardianPhoneEnc.size() <= 300 &&
         data.status in ['aktif', 'pkl_kapal', 'pindah', 'lulus'] &&
-        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        isSameSchool(data) &&
         isValidId(data.createdBy) &&
         data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Kontak wali murid — dokumen terpisah dari `/cadets` (temuan K-2) dan
+    // kini tersimpan sebagai ciphertext AES-GCM, bukan digit plaintext.
+    function isValidCadetContact(data) {
+      return data.keys().hasAll(['phoneEnc', 'phoneIv', 'phoneAlg', 'schoolId', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['phoneEnc', 'phoneIv', 'phoneAlg', 'schoolId', 'updatedBy', 'updatedAt']) &&
+        data.phoneAlg == 'AES-GCM:v1' &&
+        data.phoneEnc is string && data.phoneEnc.size() >= 16 && data.phoneEnc.size() <= 512 &&
+        data.phoneIv is string && data.phoneIv.size() >= 16 && data.phoneIv.size() <= 64 &&
+        isSameSchool(data) &&
+        isValidId(data.updatedBy) &&
         data.updatedAt is timestamp;
     }
 
@@ -213,10 +303,20 @@ service cloud.firestore {
         data.waSentCount is number && data.waSentCount >= 0 && data.waSentCount <= 1000 &&
         data.lastWaSentAt is string && data.lastWaSentAt.size() <= 40 &&
         data.notes is string && data.notes.size() <= 300 &&
-        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        isSameSchool(data) &&
         isValidId(data.createdBy) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    // Ditempatkan di helper terpisah dan dipanggil LEBIH AWAL pada create/update
+    // agar jurnal koreksi cacat ditolak oleh alasan yang benar, bukan oleh batas
+    // 1000 ekspresi saat `isValidCashflow` dievaluasi.
+    function isValidCorrectionFields(data) {
+      return !('isCorrection' in data) || data.isCorrection == false || (
+        'correctionOfId' in data && data.correctionOfId is string && data.correctionOfId.size() > 0 &&
+        'correctionReason' in data && data.correctionReason is string && data.correctionReason.size() >= 5
+      );
     }
 
     function isValidCashflow(data) {
@@ -224,9 +324,9 @@ service cloud.firestore {
         data.keys().hasOnly([
           'type', 'categoryId', 'categoryName', 'amount', 'date', 'periodMonth', 'description', 'referenceNo', 'paymentMethod',
           'fundSourceId', 'fundSourceName', 'isCorrection', 'correctionOfId', 'correctionReason',
-          'proofStatus', 'proofDataUrl', 'proofFileName', 'proofReason',
+          'proofStatus', 'proofDataUrl', 'proofRefPath', 'proofFileName', 'proofReason',
           'bankReconciled', 'bankStatementRef', 'bankReconciledAt', 'bankReconciledBy',
-          'invoiceId', 'cadetId', 'recordedBy', 'recordedByName', 'integrityHash', 'schoolId', 'createdAt', 'updatedAt'
+          'invoiceId', 'cadetId', 'recordedBy', 'recordedByName', 'integrityHash', 'hashVersion', 'schoolId', 'createdAt', 'updatedAt'
         ]) &&
         data.type in ['pemasukan', 'pengeluaran'] &&
         isValidId(data.categoryId) &&
@@ -244,9 +344,13 @@ service cloud.firestore {
         (!('correctionReason' in data) || (data.correctionReason is string && data.correctionReason.size() <= 240)) &&
         (!('proofStatus' in data) || (data.proofStatus in ['ada_bukti', 'tanpa_bukti'])) &&
         (!('proofDataUrl' in data) || isValidProofDataUrl(data.proofDataUrl)) &&
+        (!('proofRefPath' in data) || isValidProofRefPath(data.proofRefPath)) &&
         (!('proofFileName' in data) || (data.proofFileName is string && data.proofFileName.size() <= 120)) &&
         (!('proofReason' in data) || (data.proofReason is string && data.proofReason.size() <= 200)) &&
-        (!('proofStatus' in data) || data.proofStatus != 'ada_bukti' || ('proofDataUrl' in data && data.proofDataUrl.size() >= 20)) &&
+        (!('proofStatus' in data) || data.proofStatus != 'ada_bukti' || (
+          ('proofRefPath' in data && data.proofRefPath.size() >= 20) ||
+          ('proofDataUrl' in data && data.proofDataUrl.size() >= 20)
+        )) &&
         (!('proofStatus' in data) || data.proofStatus != 'tanpa_bukti' || ('proofReason' in data && data.proofReason.size() >= 3)) &&
         (!('bankReconciled' in data) || (data.bankReconciled is bool)) &&
         (!('bankStatementRef' in data) || (data.bankStatementRef is string && data.bankStatementRef.size() <= 80)) &&
@@ -258,7 +362,10 @@ service cloud.firestore {
         isValidId(data.recordedBy) &&
         data.recordedByName is string && data.recordedByName.size() >= 2 && data.recordedByName.size() <= 100 &&
         data.integrityHash is string && data.integrityHash.size() >= 16 && data.integrityHash.size() <= 128 &&
-        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        // `hashVersion` opsional agar dokumen lama tetap bisa di-update; bila ada
+        // nilainya harus versi skema hash yang dikenal (3).
+        (!('hashVersion' in data) || data.hashVersion == 3) &&
+        isSameSchool(data) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -275,7 +382,7 @@ service cloud.firestore {
         data.description is string && data.description.size() >= 2 && data.description.size() <= 240 &&
         data.statementRef is string && data.statementRef.size() >= 1 && data.statementRef.size() <= 80 &&
         data.matchedCashflowId is string && data.matchedCashflowId.size() <= 128 &&
-        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        isSameSchool(data) &&
         isValidId(data.createdBy) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -290,7 +397,7 @@ service cloud.firestore {
         data.type in ['pemasukan', 'pengeluaran'] &&
         data.allocatedAmount is number && data.allocatedAmount >= 0 && data.allocatedAmount <= 10000000000 &&
         data.notes is string && data.notes.size() <= 240 &&
-        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        isSameSchool(data) &&
         isValidId(data.createdBy) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -312,7 +419,7 @@ service cloud.firestore {
         (data.status == 'draft' || (data.cashVariance == 0 && data.bankVariance == 0) || data.varianceNotes.size() >= 5) &&
         data.principalName is string && data.principalName.size() >= 2 && data.principalName.size() <= 100 &&
         data.treasurerName is string && data.treasurerName.size() >= 2 && data.treasurerName.size() <= 100 &&
-        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        isSameSchool(data) &&
         isValidId(data.createdBy) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -338,7 +445,7 @@ service cloud.firestore {
         data.settlementTxId is string && data.settlementTxId.size() <= 128 &&
         data.settlementDate is string && (data.settlementDate == '' || isValidDate(data.settlementDate)) &&
         data.settlementNotes is string && data.settlementNotes.size() <= 300 &&
-        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        isSameSchool(data) &&
         isValidId(data.createdBy) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -354,15 +461,15 @@ service cloud.firestore {
         data.completed is bool &&
         data.completedAt is string && data.completedAt.size() <= 40 &&
         data.notes is string && data.notes.size() <= 240 &&
-        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        isSameSchool(data) &&
         isValidId(data.createdBy) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
     function isValidAuditLog(data) {
-      return data.keys().hasAll(['actorUid', 'actorEmail', 'actorName', 'actorRole', 'action', 'entityType', 'entityId', 'summary', 'amount', 'integrityHash', 'schoolId', 'createdAt']) &&
-        data.keys().hasOnly(['actorUid', 'actorEmail', 'actorName', 'actorRole', 'action', 'entityType', 'entityId', 'summary', 'amount', 'integrityHash', 'schoolId', 'createdAt']) &&
+      return data.keys().hasAll(['actorUid', 'actorEmail', 'actorName', 'actorRole', 'action', 'entityType', 'entityId', 'summary', 'amount', 'integrityHash', 'hashVersion', 'prevLogId', 'prevHash', 'schoolId', 'createdAt']) &&
+        data.keys().hasOnly(['actorUid', 'actorEmail', 'actorName', 'actorRole', 'action', 'entityType', 'entityId', 'summary', 'amount', 'integrityHash', 'hashVersion', 'schoolId', 'createdAt', 'prevLogId', 'prevHash']) &&
         isValidId(data.actorUid) &&
         data.actorEmail is string && data.actorEmail.size() >= 5 && data.actorEmail.size() <= 160 &&
         data.actorName is string && data.actorName.size() >= 2 && data.actorName.size() <= 100 &&
@@ -392,8 +499,30 @@ service cloud.firestore {
         data.summary is string && data.summary.size() >= 3 && data.summary.size() <= 300 &&
         data.amount is number && data.amount >= 0 && data.amount <= 10000000000 &&
         data.integrityHash is string && data.integrityHash.size() >= 16 && data.integrityHash.size() <= 128 &&
-        data.schoolId is string && data.schoolId.size() <= 40 && data.schoolId == 'SMK-MARITIM-KUPANG' &&
+        // Versi hash juga wajib di create baru; entri lama tetap dapat dibaca.
+        data.hashVersion == 3 &&
+        // Field rantai wajib ada di setiap create baru. Entri lama tanpa field
+        // ini tetap bisa dibaca karena aturan create tidak berlaku surut.
+        data.prevLogId is string && data.prevLogId.size() <= 128 &&
+        (data.prevLogId.size() == 0 || isValidId(data.prevLogId)) &&
+        data.prevHash is string && data.prevHash.size() <= 128 &&
+        (data.prevHash.size() == 0 || data.prevHash.size() == 64) &&
+        isSameSchool(data) &&
         data.createdAt is timestamp;
+    }
+
+    // Rantai hash: bila klien menyertakan `prevLogId`, entri pendahulu harus
+    // benar-benar ada dan `integrityHash`-nya harus sama dengan `prevHash`.
+    // `prevHash` tanpa `prevLogId` juga ditolak agar tidak ada tautan yatim yang
+    // tidak bisa diverifikasi. Pemeriksaan ini berjalan di server Firestore.
+    function auditChainLinkValid() {
+      return (!('prevHash' in incoming()) ||
+          incoming().prevHash == '' ||
+          ('prevLogId' in incoming() && incoming().prevLogId != '')) &&
+        (!('prevLogId' in incoming()) ||
+          incoming().prevLogId == '' ||
+          (exists(/databases/$(database)/documents/auditLogs/$(incoming().prevLogId)) &&
+            get(/databases/$(database)/documents/auditLogs/$(incoming().prevLogId)).data.integrityHash == incoming().prevHash));
     }
 
     // --- Collection Rules ---
@@ -401,7 +530,7 @@ service cloud.firestore {
     // 1. Users (RBAC & PII Isolation)
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isAdmin() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+      allow list: if isAdmin() && isSameSchool(resource.data);
 
       allow create: if isVerified() &&
         isValidId(userId) &&
@@ -414,6 +543,10 @@ service cloud.firestore {
           // Existing admin registers another staff profile directly
           isAdmin() ||
           // Pre-created staff account claims exact role assigned by Admin via /staffInvites/{inviteId}
+          //
+          // PENTING: tidak ada lagi jalur pendaftaran mandiri tanpa undangan.
+          // Sebelumnya siapa pun yang punya akun Google bisa membuat profil
+          // `auditor` aktif dan membaca seluruh data keuangan serta PII taruna.
           (request.auth.uid == userId &&
             incoming().email == request.auth.token.email &&
             incoming().active == true &&
@@ -423,13 +556,7 @@ service cloud.firestore {
             get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.email == request.auth.token.email &&
             get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.active == true &&
             get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.claimed == false &&
-            get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.role == incoming().role) ||
-          // Uninvited self-registration is strictly restricted to read-only auditor role
-          (request.auth.uid == userId &&
-            incoming().email == request.auth.token.email &&
-            (!('inviteId' in incoming()) || incoming().inviteId == '') &&
-            incoming().role == 'auditor' &&
-            incoming().active == true)
+            get(/databases/$(database)/documents/staffInvites/$(incoming().inviteId)).data.role == incoming().role)
         );
 
       allow update: if isVerified() &&
@@ -437,7 +564,9 @@ service cloud.firestore {
         isValidUserProfile(incoming()) &&
         incoming().uid == existing().uid &&
         incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time && (
+        incoming().updatedAt == request.time &&
+        !isDemotingSelfToNonAdmin(userId) &&
+        !isDemotingBootstrapAdmin() && (
           // Action: Admin updates role or active status
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'active', 'displayName', 'updatedAt'])) ||
           // Action: Owner updates own displayName only (cannot escalate role)
@@ -449,11 +578,14 @@ service cloud.firestore {
 
     // 2. Admin Pre-Created Staff Accounts (Invites keyed by sanitized email)
     match /staffInvites/{inviteId} {
+      // R-3: `resource == null` dihapus. Tanpa itu, akun mana pun bisa menebak
+      // ID undangan (inv_ + email) dan membedakan "tidak ada" dari "ada tapi
+      // bukan email saya", sehingga email staf bocor.
       allow get: if isValidId(inviteId) && (
         isAdmin() ||
-        (isVerified() && (resource == null || resource.data.email == request.auth.token.email))
+        (isVerified() && resource.data.email == request.auth.token.email)
       );
-      allow list: if isAdmin() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+      allow list: if isAdmin() && isSameSchool(resource.data);
 
       allow create: if isVerified() &&
         isValidId(inviteId) &&
@@ -489,7 +621,7 @@ service cloud.firestore {
     // 3. Master Data Kelas (Admin-managed)
     match /classes/{classId} {
       allow get: if isValidId(classId) && isAuthorizedStaff();
-      allow list: if isAuthorizedStaff() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+      allow list: if isAuthorizedStaff() && isSameSchool(resource.data);
 
       allow create: if isVerified() &&
         isValidId(classId) &&
@@ -501,12 +633,20 @@ service cloud.firestore {
 
       allow update: if isVerified() &&
         isValidId(classId) &&
-        isValidSchoolClass(incoming()) &&
-        incoming().createdBy == existing().createdBy &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
         isAdmin() &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'gradeLevel', 'major', 'homeroomTeacher', 'academicYear', 'active', 'updatedAt']);
+        (
+          // Jalur normal: validasi penuh seluruh dokumen.
+          (isValidSchoolClass(incoming()) &&
+            incoming().createdBy == existing().createdBy &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'gradeLevel', 'major', 'homeroomTeacher', 'academicYear', 'active', 'updatedAt'])) ||
+          // Jalur ganti nama kompetensi: hanya menyentuh `major` + `updatedAt`.
+          // Tidak memvalidasi ulang field lama agar data warisan tetap bisa diganti namanya.
+          (incoming().diff(existing()).affectedKeys().hasOnly(['major', 'updatedAt']) &&
+            incoming().major is string && incoming().major.size() >= 2 && incoming().major.size() <= 60 &&
+            incoming().updatedAt == request.time)
+        );
 
       allow delete: if isValidId(classId) && isAdmin();
     }
@@ -514,7 +654,7 @@ service cloud.firestore {
     // 4. Dynamic Income & Expense Categories (Admin-managed)
     match /categories/{categoryId} {
       allow get: if isValidId(categoryId) && isAuthorizedStaff();
-      allow list: if isAuthorizedStaff() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+      allow list: if isAuthorizedStaff() && isSameSchool(resource.data);
 
       allow create: if isVerified() &&
         isValidId(categoryId) &&
@@ -539,7 +679,7 @@ service cloud.firestore {
     // 4b. Fund Sources / Kantong Kas Sekolah (Admin manages master; Bendahara may adjust openingBalance)
     match /fundSources/{fundId} {
       allow get: if isValidId(fundId) && isAuthorizedStaff();
-      allow list: if isAuthorizedStaff() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+      allow list: if isAuthorizedStaff() && isSameSchool(resource.data);
 
       allow create: if isVerified() &&
         isValidId(fundId) &&
@@ -567,7 +707,7 @@ service cloud.firestore {
     // 5. Master Data Taruna (Admin-managed, Encrypted Guardian Phone PII)
     match /cadets/{cadetId} {
       allow get: if isValidId(cadetId) && isAuthorizedStaff();
-      allow list: if isAuthorizedStaff() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+      allow list: if isAuthorizedStaff() && isSameSchool(resource.data);
 
       allow create: if isVerified() &&
         isValidId(cadetId) &&
@@ -579,12 +719,50 @@ service cloud.firestore {
 
       allow update: if isVerified() &&
         isValidId(cadetId) &&
-        isValidCadet(incoming()) &&
-        incoming().createdBy == existing().createdBy &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
         isAdmin() &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['nis', 'fullName', 'classId', 'className', 'major', 'guardianName', 'guardianPhoneEnc', 'status', 'updatedAt']);
+        (
+          // Jalur normal: validasi penuh seluruh dokumen.
+          (isValidCadet(incoming()) &&
+            incoming().createdBy == existing().createdBy &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['nis', 'fullName', 'classId', 'className', 'major', 'guardianName', 'status', 'updatedAt'])) ||
+          // Jalur ganti nama kompetensi: hanya menyentuh `major` + `updatedAt`.
+          (incoming().diff(existing()).affectedKeys().hasOnly(['major', 'updatedAt']) &&
+            incoming().major is string && incoming().major.size() >= 2 && incoming().major.size() <= 60 &&
+            incoming().updatedAt == request.time)
+        );
+
+      allow delete: if isValidId(cadetId) && isAdmin();
+    }
+
+    // 5b. Kontak wali murid (temuan K-2)
+    //
+    // Nomor WhatsApp wali sengaja DIPISAH dari `/cadets` supaya isolasinya bisa
+    // ditegakkan aturan, bukan oleh kripto klien yang kuncinya ikut ter-bundle.
+    // `auditor` boleh membaca seluruh data keuangan, TAPI tidak boleh membaca PII
+    // wali murid. Karena aturan Firestore bukan filter, `list` harus diberikan
+    // hanya kepada peran yang memang berhak — kalau tidak, isolasinya bocor lewat
+    // query koleksi.
+    match /cadetContacts/{cadetId} {
+      allow get: if isValidId(cadetId) && isOperationalActor() && isSameSchool(resource.data);
+      // S7: hanya admin yang boleh memanen seluruh koleksi. Bendahara/staf
+      // mengambil nomor per taruna lewat `get` saat diperlukan (WA reminder),
+      // sehingga daftar massal tidak bisa diunduh dengan satu query.
+      allow list: if isAdmin() && isSameSchool(resource.data);
+
+      allow create: if isVerified() &&
+        isValidId(cadetId) &&
+        isAdmin() &&
+        isValidCadetContact(incoming()) &&
+        incoming().updatedBy == request.auth.uid;
+
+      allow update: if isVerified() &&
+        isValidId(cadetId) &&
+        isAdmin() &&
+        isValidCadetContact(incoming()) &&
+        incoming().schoolId == existing().schoolId &&
+        incoming().updatedBy == request.auth.uid;
 
       allow delete: if isValidId(cadetId) && isAdmin();
     }
@@ -592,7 +770,7 @@ service cloud.firestore {
     // 6. Cadet Invoices & Installments (Bendahara creates/manages/discounts; Bendahara & Staf record payments & WA)
     match /invoices/{invoiceId} {
       allow get: if isValidId(invoiceId) && isAuthorizedStaff();
-      allow list: if isAuthorizedStaff() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+      allow list: if isAuthorizedStaff() && isSameSchool(resource.data);
 
       allow create: if isVerified() &&
         isValidId(invoiceId) &&
@@ -601,6 +779,7 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         isBendahara() &&
+        isPeriodOpen('close-' + incoming().periodMonth) &&
         exists(/databases/$(database)/documents/cadets/$(incoming().cadetId)) &&
         exists(/databases/$(database)/documents/categories/$(incoming().categoryId));
 
@@ -613,9 +792,14 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
           // Bendahara correction, scholarship/discount & invoice management
-          (isBendahara() && incoming().diff(existing()).affectedKeys().hasOnly(['totalAmount', 'discountAmount', 'discountReason', 'paidAmount', 'dueDate', 'status', 'allowInstallment', 'waSentCount', 'lastWaSentAt', 'notes', 'updatedAt'])) ||
-          // Action: Record installment payment by Bendahara or Staf (blocked once terminal status == 'lunas')
-          (isFinanceOperator() &&
+          (isBendahara() &&
+            isPeriodOpen('close-' + existing().periodMonth) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['totalAmount', 'discountAmount', 'discountReason', 'paidAmount', 'dueDate', 'status', 'allowInstallment', 'waSentCount', 'lastWaSentAt', 'notes', 'updatedAt'])) ||
+          // Action: Record installment payment by Bendahara only (blocked once terminal status == 'lunas').
+          // Staf tidak boleh menaikkan paidAmount tanpa cashflow; rules tidak bisa
+          // memaksa keduanya ditulis bersama, jadi hak ini eksklusif Bendahara.
+          (isBendahara() &&
+            isPeriodOpen('close-' + existing().periodMonth) &&
             existing().status != 'lunas' &&
             incoming().paidAmount > existing().paidAmount &&
             incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'status', 'notes', 'updatedAt'])) ||
@@ -625,48 +809,99 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['waSentCount', 'lastWaSentAt', 'updatedAt']))
         );
 
-      allow delete: if isValidId(invoiceId) && isBendahara();
+      // Invoice adalah bukti piutang. Menghapusnya menghilangkan riwayat
+      // pembayaran tanpa jejak audit; pembatalan harus lewat status, bukan delete.
+      allow delete: if false;
     }
 
-    // 7. School Cashflow Ledger (Bendahara daily operations, proof attachments, weekly bank verification & corrections; Staf invoice-linked payment receipts)
+    // 7. School Cashflow Ledger (Bendahara daily operations: cash, proof,
+    // weekly bank verification, corrections. Penerimaan invoice juga Bendahara.)
     match /cashflows/{txId} {
       allow get: if isValidId(txId) && isAuthorizedStaff();
-      allow list: if isAuthorizedStaff() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+      allow list: if isAuthorizedStaff() && isSameSchool(resource.data);
 
-      allow create: if isVerified() &&
+      allow create: if
+        // `isVerified()` sudah termasuk di isBendahara(); mengulangnya ikut
+        // menyumbang biaya ekspresi.
         isValidId(txId) &&
-        isValidCashflow(incoming()) &&
+        // Penerimaan hanya boleh ditulis Bendahara. Firestore Rules tidak bisa
+        // mengikat cashflow ke kenaikan paidAmount invoice secara atomik, jadi
+        // mengizinkan staf menulis penerimaan membuka celah penerimaan fiktif.
+        isBendahara() &&
+        // Cek murah dan penolakan periode ditutup didahulukan agar tidak
+        // tertutup oleh batas 1.000 ekspresi `isValidCashflow`.
+        dateMatchesPeriod(incoming()) &&
+        isPeriodOpen('close-' + incoming().periodMonth) &&
+        isValidCorrectionFields(incoming()) &&
         incoming().recordedBy == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        exists(/databases/$(database)/documents/categories/$(incoming().categoryId)) && (
-          isBendahara() ||
-          // Staf may only record cashflow linked to an invoice payment
-          (isStaf() && incoming().type == 'pemasukan' && incoming().invoiceId.size() > 0)
-        );
+        exists(/databases/$(database)/documents/categories/$(incoming().categoryId)) &&
+        // `isValidCashflow` sangat panjang; menaruhnya di akhir menjaga evaluasi
+        // penolakan tetap di bawah batas 1000 ekspresi emulator.
+        isValidCashflow(incoming());
 
       allow update: if isVerified() &&
         isValidId(txId) &&
+        isBendahara() &&
+        dateMatchesPeriod(incoming()) &&
+        isPeriodOpen('close-' + existing().periodMonth) &&
+        isValidCorrectionFields(incoming()) &&
         isValidCashflow(incoming()) &&
         incoming().recordedBy == existing().recordedBy &&
         incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        isBendahara() && (
+        incoming().updatedAt == request.time && (
           // Action: Bendahara corrects descriptive/fund/reference metadata
-          incoming().diff(existing()).affectedKeys().hasOnly(['description', 'paymentMethod', 'fundSourceId', 'fundSourceName', 'referenceNo', 'correctionReason', 'integrityHash', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['description', 'paymentMethod', 'fundSourceId', 'fundSourceName', 'referenceNo', 'correctionReason', 'integrityHash', 'hashVersion', 'updatedAt']) ||
           // Action: Bendahara attaches or updates SPJ receipt/transfer proof photo
-          incoming().diff(existing()).affectedKeys().hasOnly(['proofStatus', 'proofDataUrl', 'proofFileName', 'proofReason', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['proofStatus', 'proofDataUrl', 'proofRefPath', 'proofFileName', 'proofReason', 'updatedAt']) ||
           // Action: Bendahara verifies transfer & reconciles against weekly bank statement
           incoming().diff(existing()).affectedKeys().hasOnly(['bankReconciled', 'bankStatementRef', 'bankReconciledAt', 'bankReconciledBy', 'updatedAt'])
         );
 
-      allow delete: if isValidId(txId) && isBendahara();
+      // Transaksi keuangan tidak boleh dihapus. Yang benar adalah menulis
+      // jurnal pembalikan ber-`isCorrection: true` yang nilainya menutup
+      // transaksi lama, sementara dokumen lama tetap menjadi jejak audit.
+      allow delete: if false;
+    }
+
+    // 7a-bis. Lampiran bukti transaksi (foto nota / kuitansi / bukti transfer).
+    // Dokumen terpisah agar cashflows tetap ringkas dan daftar transaksi tidak
+    // ikut menarik gambar. Nama dokumen = id transaksi.
+    match /proofFiles/{fileId} {
+      // Hanya baca satuan. `list` sengaja ditolak agar bukti tidak bisa dipanen massal.
+      allow get: if isValidId(fileId) && isAuthorizedStaff() && isSameSchool(resource.data);
+
+      allow create: if isVerified() &&
+        isValidId(fileId) &&
+        (isBendahara() || isStaf()) &&
+        isValidProofFile(incoming()) &&
+        incoming().uploadedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      // S10: bukti hanya boleh diganti/dihapus oleh pengunggah aslinya.
+      // Sebelumnya siapa pun dengan peran yang sama bisa menimpa bukti orang
+      // lain lalu mengaku sebagai `uploadedBy` dirinya sendiri.
+      allow update: if isVerified() &&
+        isValidId(fileId) &&
+        isBendahara() &&
+        isValidProofFile(incoming()) &&
+        existing().uploadedBy == request.auth.uid &&
+        incoming().uploadedBy == existing().uploadedBy &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(fileId) &&
+        isBendahara() &&
+        existing().uploadedBy == request.auth.uid;
+
+      allow list: if false;
     }
 
     // 7b. Weekly Bank Statement Mutations (Bendahara imports/matches bank statement lines vs Buku Pembantu Bank)
     match /bankStatements/{stmtId} {
       allow get: if isValidId(stmtId) && isAuthorizedStaff();
-      allow list: if isAuthorizedStaff() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+      allow list: if isAuthorizedStaff() && isSameSchool(resource.data);
 
       allow create: if isVerified() &&
         isValidId(stmtId) &&
@@ -691,7 +926,7 @@ service cloud.firestore {
     // 8. School Budgets (Bendahara-managed)
     match /budgets/{budgetId} {
       allow get: if isValidId(budgetId) && isAuthorizedStaff();
-      allow list: if isAuthorizedStaff() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+      allow list: if isAuthorizedStaff() && isSameSchool(resource.data);
 
       allow create: if isVerified() &&
         isValidId(budgetId) &&
@@ -717,7 +952,7 @@ service cloud.firestore {
     // 9. Monthly Closings & Bank Reconciliation Minutes (Bendahara creates/finalizes; terminal 'closed' locked)
     match /monthlyClosings/{closingId} {
       allow get: if isValidId(closingId) && isAuthorizedStaff();
-      allow list: if isAuthorizedStaff() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+      allow list: if isAuthorizedStaff() && isSameSchool(resource.data);
 
       allow create: if isVerified() &&
         isValidId(closingId) &&
@@ -744,7 +979,7 @@ service cloud.firestore {
     // 10. Activity Cash Advances / Panjar (Bendahara disburses & settles LPJ; terminal states locked)
     match /cashAdvances/{advanceId} {
       allow get: if isValidId(advanceId) && isAuthorizedStaff();
-      allow list: if isAuthorizedStaff() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+      allow list: if isAuthorizedStaff() && isSameSchool(resource.data);
 
       allow create: if isVerified() &&
         isValidId(advanceId) &&
@@ -771,7 +1006,7 @@ service cloud.firestore {
     // 11. Financial Calendar Deadlines (Bendahara manages monthly schedule)
     match /calendarDeadlines/{deadlineId} {
       allow get: if isValidId(deadlineId) && isAuthorizedStaff();
-      allow list: if isAuthorizedStaff() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+      allow list: if isAuthorizedStaff() && isSameSchool(resource.data);
 
       allow create: if isVerified() &&
         isValidId(deadlineId) &&
@@ -793,17 +1028,35 @@ service cloud.firestore {
       allow delete: if isValidId(deadlineId) && isBendahara();
     }
 
+    // TEMUAN T-3: `isValidAuditLog` hanya memeriksa bahwa `actorRole` termasuk
+    // salah satu dari empat peran, bukan bahwa peran itu milik penulisnya.
+    // Seorang `staf` bisa menulis "actorRole: 'admin'". Identitas jejak audit
+    // sekarang diambil dari dokumen profil/token, bukan dari payload klien.
+    function auditActorMatchesProfile(profile) {
+      return incoming().actorRole == profile.role &&
+        incoming().actorEmail == profile.email;
+    }
+
+    function auditActorIdentityValid() {
+      return isBootstrappedAdmin()
+        ? (incoming().actorRole == 'admin' && incoming().actorEmail == request.auth.token.email)
+        : (hasStaffProfile() && auditActorMatchesProfile(getStaffData()));
+    }
+
     // 12. Immutable Internal Audit Logs (Created by Admin, Bendahara, or Staf; never modified or deleted)
     match /auditLogs/{logId} {
       allow get: if isValidId(logId) && isAuthorizedStaff();
-      allow list: if isAuthorizedStaff() && resource.data.schoolId == 'SMK-MARITIM-KUPANG';
+      allow list: if isAuthorizedStaff() && isSameSchool(resource.data);
 
       allow create: if isVerified() &&
         isValidId(logId) &&
         isValidAuditLog(incoming()) &&
+        auditChainLinkValid() &&
         incoming().actorUid == request.auth.uid &&
         incoming().createdAt == request.time &&
-        isOperationalActor();
+        isOperationalActor() &&
+        // T-3: peran dan email tidak boleh dikarang-karang oleh klien.
+        auditActorIdentityValid();
 
       allow update, delete: if false;
     }

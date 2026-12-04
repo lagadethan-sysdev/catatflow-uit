@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
+  addDaysISO,
   applyInstallmentPayment,
+  reverseInstallmentPayment,
   buildAcademicYearTrend,
   buildAnnualFeeInvoiceDrafts,
   buildDeadlineCalendarItems,
@@ -9,9 +14,11 @@ import {
   buildWhatsAppBillingMessage,
   buildWhatsAppReceiptMessage,
   calculateAdvanceSettlement,
+  canMatchBankStatement,
   canPerformAction,
   canVerifyBankTransfer,
   classifyArrearsAging,
+  composeFundAccountInfo,
   computeAcademicYearReport,
   computeArrearsAgingSummary,
   computeFundBalances,
@@ -21,8 +28,10 @@ import {
   evaluateCadetClearance,
   formatAcademicYearPeriod,
   formatCategorySchedule,
+  formatDateID,
   formatIDR,
   formatInvoicePeriodLabel,
+  formatTimeID,
   getAcademicYearLabel,
   getAcademicYearRange,
   getCategoryBillingCycle,
@@ -30,14 +39,31 @@ import {
   getInvoiceRemaining,
   getRoutineDueReminders,
   getStampDutyLabel,
+  getTodayISO,
+  hasProofAttachment,
+  isAcceptableProofUrl,
+  isCadetFeeCategory,
   listAvailableAcademicYears,
   normalizeWhatsAppPhone,
+  nextReferenceNo,
   parseBankStatementCsv,
   requiresStampDuty,
+  splitFundAccountInfo,
   suggestFundSourceForCategory,
   validateTransactionProof,
 } from './financeRules';
-import { computeIntegrityHash, decryptSensitiveField, encryptSensitiveField } from './crypto';
+import { computeIntegrityHash } from './crypto';
+import {
+  canReadGuardianContacts,
+  isValidGuardianPhone,
+  normalizeGuardianPhone,
+} from '../services/cadetContacts';
+import {
+  buildDataWindowState,
+  describeTruncation,
+  initialWindowLimits,
+  LISTENER_WINDOW,
+} from '../services/listenerWindow';
 import {
   STANDARD_CADET_FEE_PRESETS,
   type BankStatementMutation,
@@ -59,7 +85,7 @@ const baseCadet: Cadet = {
   className: 'XI NKN-A',
   major: 'Nautika Kapal Niaga',
   guardianName: 'Bpk. Markus Bili',
-  guardianPhoneEnc: '081234567890',
+  guardianPhonePlain: '081234567890',
   status: 'aktif',
   schoolId: 'SMK-MARITIM-KUPANG',
   createdBy: 'u1',
@@ -116,6 +142,24 @@ test('applyInstallmentPayment transitions belum_bayar -> cicilan -> lunas and re
   const alreadyPaidInv: Invoice = { ...baseInvoice, paidAmount: 450000, status: 'lunas' };
   const afterPaid = applyInstallmentPayment(alreadyPaidInv, 50000);
   assert.equal(afterPaid.valid, false);
+});
+
+test('reverseInstallmentPayment moves paidAmount back and restores the right status', () => {
+  const paidInv: Invoice = { ...baseInvoice, paidAmount: 200000, status: 'cicilan' };
+  const reverse = reverseInstallmentPayment(paidInv, 200000);
+  assert.equal(reverse.valid, true);
+  assert.equal(reverse.newPaidAmount, 0);
+  assert.equal(reverse.remainingAmount, 450000);
+  assert.equal(reverse.newStatus, 'belum_bayar');
+
+  const lunasInv: Invoice = { ...baseInvoice, paidAmount: 450000, status: 'lunas' };
+  const partialReverse = reverseInstallmentPayment(lunasInv, 100000);
+  assert.equal(partialReverse.valid, true);
+  assert.equal(partialReverse.newPaidAmount, 350000);
+  assert.equal(partialReverse.newStatus, 'cicilan');
+
+  assert.equal(reverseInstallmentPayment(paidInv, 250000).valid, false);
+  assert.equal(reverseInstallmentPayment(paidInv, 0).valid, false);
 });
 
 test('evaluateCadetClearance blocks Ujian Semester, PKL di Kapal, and Pindah Sekolah when arrears > 0', () => {
@@ -268,7 +312,7 @@ test('RBAC permission matrix enforces strict segregation between Admin (accounts
   assert.equal(canPerformAction('bendahara', 'manage_categories'), false);
 
   // Staf & Auditor
-  assert.equal(canPerformAction('staf', 'record_installment'), true);
+  assert.equal(canPerformAction('staf', 'record_installment'), false);
   assert.equal(canPerformAction('staf', 'record_cashflow'), false);
   assert.equal(canPerformAction('auditor', 'record_installment'), false);
   assert.equal(canPerformAction('auditor', 'export_pdf'), true);
@@ -280,13 +324,15 @@ test('emailToInviteId produces valid deterministic Firestore document IDs', () =
   assert.match(id, /^[a-zA-Z0-9_-]+$/);
 });
 
-test('AES-GCM encryption round-trip and SHA-256 integrity hash work deterministically', async () => {
-  const secret = '081238990011';
-  const encrypted = await encryptSensitiveField(secret);
-  assert.ok(encrypted.startsWith('enc:v1:'));
-  assert.notEqual(encrypted, secret);
-  const decrypted = await decryptSensitiveField(encrypted);
-  assert.equal(decrypted, secret);
+test('K-2: pemisahan nomor wali tidak lagi memakai enkripsi klien, dan SHA-256 tetap deterministik', async () => {
+  // Nomor wali kini disimpan sebagai digit di koleksi `cadetContacts`.
+  assert.equal(normalizeGuardianPhone('+62 812-3899-0011'), '6281238990011');
+  assert.equal(normalizeGuardianPhone('0812 3899 0011'), '081238990011');
+  assert.ok(isValidGuardianPhone('081238990011'));
+  assert.equal(isValidGuardianPhone('0812'), false);
+  assert.equal(isValidGuardianPhone('+6281238990011'), false, 'tanda + harus sudah dibuang normalizer');
+  assert.equal(canReadGuardianContacts('auditor'), false);
+  assert.equal(canReadGuardianContacts('staf'), true);
 
   const hashA = await computeIntegrityHash({ amount: 450000, ref: 'KM-01' });
   const hashB = await computeIntegrityHash({ ref: 'KM-01', amount: 450000 });
@@ -741,6 +787,39 @@ test('validateTransactionProof and canVerifyBankTransfer enforce mandatory recei
   );
 });
 
+test('nextReferenceNo memakai nomor tertinggi yang ada sehingga nomor kuitansi tidak dipakai ulang', () => {
+  assert.equal(
+    nextReferenceNo('KWT', '2026-11', ['KWT-202611-001', 'KWT-202611-007', 'KM-202611-099']),
+    'KWT-202611-008'
+  );
+  assert.equal(nextReferenceNo('KWT', '2026-12', ['KWT-202611-009']), 'KWT-202612-001');
+});
+
+test('parseBankStatementCsv menolak tanggal mustahil dan tidak membengkakkan nominal gaya Indonesia', () => {
+  const invalidDate = parseBankStatementCsv(
+    '2026-11-31, IURAN NOVEMBER, 1.500.000,00',
+    'fund-pkl',
+    'Dana Praktikum & PKL'
+  );
+  assert.equal(invalidDate.items.length, 0);
+  assert.match(invalidDate.errors[0], /tanggal tidak valid/i);
+
+  const parsed = parseBankStatementCsv(
+    [
+      '2026-11-30, IURAN NOVEMBER, 1.500.000,00',
+      '2026-11-30, BIAYA ADMIN, 15.000',
+      '2026-11-30, TRANSFER MASUK, 1500000',
+    ].join('\n'),
+    'fund-pkl',
+    'Dana Praktikum & PKL'
+  );
+  assert.deepEqual(parsed.errors, []);
+  assert.deepEqual(
+    parsed.items.map((item) => item.amount),
+    [1_500_000, 15_000, 1_500_000]
+  );
+});
+
 test('parseBankStatementCsv and computeWeeklyBankReconciliation detect auto-matches, missing transfer proofs, and bank fee variance', () => {
   const csv = [
     'Tanggal, Keterangan, Nominal, NoRef',
@@ -840,6 +919,32 @@ test('parseBankStatementCsv and computeWeeklyBankReconciliation detect auto-matc
   assert.equal(recon.suggestions.length, 1);
   assert.equal(recon.suggestions[0].cashflowId, 'tx-b1');
   assert.equal(recon.suggestions[0].statementId, 'st-1');
+});
+
+test('canMatchBankStatement rejects mismatched amount, type, fund, date, and double matching', () => {
+  const stmt = {
+    date: '2026-11-15',
+    fundSourceId: 'fund-pkl',
+    type: 'pengeluaran' as const,
+    amount: 5_400_000,
+    matchedCashflowId: '',
+  };
+  const tx = {
+    id: 'tx-b1',
+    date: '2026-11-15',
+    fundSourceId: 'fund-pkl',
+    type: 'pengeluaran' as const,
+    amount: 5_400_000,
+    bankReconciled: false,
+  };
+
+  assert.equal(canMatchBankStatement(stmt, tx).ok, true);
+  assert.equal(canMatchBankStatement(stmt, { ...tx, amount: 5_399_000 }).ok, false);
+  assert.equal(canMatchBankStatement(stmt, { ...tx, type: 'pemasukan' }).ok, false);
+  assert.equal(canMatchBankStatement(stmt, { ...tx, fundSourceId: 'fund-lain' }).ok, false);
+  assert.equal(canMatchBankStatement(stmt, { ...tx, date: '2026-11-25' }).ok, false);
+  assert.equal(canMatchBankStatement({ ...stmt, matchedCashflowId: 'tx-lain' }, tx).ok, false);
+  assert.equal(canMatchBankStatement(stmt, { ...tx, bankReconciled: true }).ok, false);
 });
 
 test('Academic Year (Jul-Jun) range mapping handles July-Dec and Jan-June boundaries accurately', () => {
@@ -1164,6 +1269,142 @@ test('buildAnnualFeeInvoiceDrafts generates Sarpras/Komite/OSIS for active cadet
     })),
   ];
   assert.equal(buildAnnualFeeInvoiceDrafts(cadets, categories, allInvoices, '2027-05').length, 0);
+});
+
+test('isAcceptableProofUrl menerima data URL dan rujukan proofFiles, menolak tautan asing', () => {
+  const dataUrl = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/';
+
+  assert.equal(isAcceptableProofUrl(dataUrl), true);
+  assert.equal(isAcceptableProofUrl('proofFiles/tx-mf3k2a-abc123'), true);
+  // Tautan bebas tidak boleh dianggap bukti sah.
+  assert.equal(isAcceptableProofUrl('https://evil.example.com/bukti.jpg'), false);
+  assert.equal(isAcceptableProofUrl('https://firebasestorage.googleapis.com/v0/b/x/o/y'), false);
+  assert.equal(isAcceptableProofUrl('proofs/SMK/tx/x.jpg'), false);
+  assert.equal(isAcceptableProofUrl(''), false);
+  assert.equal(isAcceptableProofUrl(undefined), false);
+});
+
+test('hasProofAttachment mensyaratkan status ada_bukti DAN rujukan bukti yang bisa dijangkau', () => {
+  const base = { proofStatus: 'ada_bukti' as const, proofDataUrl: '', proofRefPath: '' };
+
+  // Rujukan dokumen proofFiles dianggap lampiran sah.
+  assert.equal(hasProofAttachment({ ...base, proofRefPath: 'proofFiles/tx-1' }), true);
+  // Data URL (mode demo) juga sah.
+  assert.equal(
+    hasProofAttachment({ ...base, proofDataUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/' }),
+    true
+  );
+  // Status bilang ada bukti tapi rujukannya kosong → tidak sah.
+  assert.equal(hasProofAttachment(base), false);
+  // Rujukan ada tapi status bukan ada_bukti → tidak sah.
+  assert.equal(
+    hasProofAttachment({ proofStatus: 'tanpa_bukti', proofDataUrl: '', proofRefPath: 'proofFiles/tx-1' }),
+    false
+  );
+
+  // Verifikasi bank mengikuti aturan yang sama.
+  assert.equal(
+    canVerifyBankTransfer({ paymentMethod: 'transfer', ...base, proofRefPath: 'proofFiles/tx-1' }).ok,
+    true
+  );
+  assert.equal(canVerifyBankTransfer({ paymentMethod: 'transfer', ...base }).ok, false);
+});
+
+test('tanggal dan jam aplikasi selalu memakai Asia/Makassar (WITA)', () => {
+  assert.equal(getTodayISO(new Date('2026-12-31T15:59:00.000Z')), '2026-12-31');
+  assert.equal(getTodayISO(new Date('2026-12-31T16:00:00.000Z')), '2027-01-01');
+  assert.equal(formatDateID('2026-12-31'), '31 Des 2026');
+  assert.equal(formatDateID('2026-12-31T16:30:00.000Z'), '1 Jan 2027');
+  // Datetime tanpa zona tidak boleh dianggap instant.
+  assert.equal(formatDateID('2026-12-31T00:00:00'), '31 Des 2026');
+  assert.equal(formatTimeID('2026-12-31T08:30:00.000Z'), '16:30');
+  assert.equal(formatTimeID('2026-12-31T16:30:00.000Z'), '00:30');
+  assert.equal(formatTimeID('2026-12-31'), '--:--');
+  assert.equal(formatTimeID('bukan-jam'), '--:--');
+  assert.equal(addDaysISO('2026-12-31', 1), '2027-01-01');
+  assert.equal(addDaysISO('2024-02-28', 1), '2024-02-29');
+  assert.equal(addDaysISO('2026-01-31', 1), '2026-02-01');
+  // Tanggal mustahil tidak boleh dinormalkan diam-diam.
+  assert.equal(addDaysISO('2026-02-31', 0), '2026-02-31');
+  assert.equal(addDaysISO('2026-13-01', 0), '2026-13-01');
+});
+
+test('tidak ada format tanggal/jam lokal browser di src (wajib lewat helper WITA)', () => {
+  const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const files: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\.(ts|tsx)$/.test(entry.name)) {
+        files.push(full);
+      }
+    }
+  };
+  walk(srcDir);
+
+  // Format bawaan browser memakai zona perangkat, bukan Asia/Makassar.
+  const localFormatters = [
+    /\.toLocaleString\s*\(/,
+    /\.toLocaleDateString\s*\(/,
+    /\.toLocaleTimeString\s*\(/,
+    /\.toDateString\s*\(/,
+    /\.toTimeString\s*\(/,
+  ];
+  const offenders: string[] = [];
+  for (const file of files) {
+    const source = readFileSync(file, 'utf8');
+    const rel = file.slice(srcDir.length + 1).replace(/\\/g, '/');
+    for (const pattern of localFormatters) {
+      if (pattern.test(source)) offenders.push(`${rel} (${pattern})`);
+    }
+    for (const match of source.matchAll(/Intl\.DateTimeFormat\s*\([^)]*\)/g)) {
+      if (!/timeZone\s*:/.test(match[0])) offenders.push(`${rel} (Intl.DateTimeFormat tanpa timeZone)`);
+    }
+  }
+  assert.deepEqual(offenders, [], `Format tanggal/jam lokal ditemukan: ${offenders.join(', ')}`);
+});
+
+test('buildDataWindowState menandai total keuangan sebagai tidak lengkap hanya bila koleksi berdampak terpotong', () => {
+  const aman = buildDataWindowState({ auditLogs: true }, { auditLogs: 400 });
+  assert.deepEqual(aman.truncated, ['auditLogs']);
+  // Jejak audit terpotong tidak mengubah saldo, jadi total masih dianggap lengkap.
+  assert.equal(aman.totalsIncomplete, false);
+
+  const berisiko = buildDataWindowState({ cashflows: true, invoices: false }, { cashflows: 3000 });
+  assert.deepEqual(berisiko.truncated, ['cashflows']);
+  assert.equal(berisiko.totalsIncomplete, true);
+
+  const bersih = buildDataWindowState({}, {});
+  assert.equal(bersih.truncated.length, 0);
+  assert.equal(bersih.totalsIncomplete, false);
+
+  assert.equal(initialWindowLimits().cashflows, LISTENER_WINDOW.cashflows.limit);
+  assert.equal(describeTruncation(['cashflows', 'invoices']), 'transaksi arus kas, tagihan taruna');
+});
+
+test('splitFundAccountInfo memisahkan nama bank dan nomor rekening, termasuk data lama', () => {
+  assert.deepEqual(splitFundAccountInfo('Bank NTT · 20902832382038'), {
+    bankName: 'Bank NTT',
+    accountNumber: '20902832382038',
+  });
+  assert.deepEqual(splitFundAccountInfo('Bank NTT · 001-220-4811'), {
+    bankName: 'Bank NTT',
+    accountNumber: '001-220-4811',
+  });
+  assert.deepEqual(splitFundAccountInfo('Brankas Loket Bendahara'), {
+    bankName: 'Brankas Loket Bendahara',
+    accountNumber: '',
+  });
+  assert.equal(composeFundAccountInfo('Bank NTT', '20902832382038'), 'Bank NTT · 20902832382038');
+  assert.equal(composeFundAccountInfo('Brankas Loket Bendahara', ''), 'Brankas Loket Bendahara');
+});
+
+test('isCadetFeeCategory memisahkan iuran taruna dari pemasukan umum', () => {
+  assert.equal(isCadetFeeCategory('cat-spp'), true);
+  assert.equal(isCadetFeeCategory('cat-asuransi-pkl'), true);
+  assert.equal(isCadetFeeCategory('cat-bantuan'), false);
+  assert.equal(isCadetFeeCategory('cat-pendapatan-lain'), false);
 });
 
 

@@ -14,7 +14,8 @@ import {
   X,
 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
-import { EMBLEM_IMAGE_PATH, ROLE_LABELS, UserRole } from '../types/finance';
+import { EMBLEM_IMAGE_PATH } from '../assets/emblem';
+import { ROLE_LABELS, UserRole } from '../types/finance';
 
 export type NavSection =
   | 'dashboard'

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { CurrencyInput } from './CurrencyInput';
 import {
   AlertTriangle,
   BookCheck,
@@ -305,12 +306,12 @@ export function ClosingView() {
           <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="text-slate-600 font-medium">Saldo Buku Kas Tunai (s.d. {formatMonthLabel(selectedMonth)})</span>
-              <span className="font-mono tabular-nums font-bold text-slate-900">{formatIDR(effectiveBookCash)}</span>
+              <span className="num-amount font-bold text-slate-900">{formatIDR(effectiveBookCash)}</span>
             </div>
             {cashFunds.map((f) => (
               <div key={f.fundId} className="flex items-center justify-between text-xs text-slate-500 pl-2 border-l-2 border-slate-300">
                 <span>{f.fundName}</span>
-                <span className="font-mono tabular-nums">{formatIDR(f.currentBalance)}</span>
+                <span className="num-amount">{formatIDR(f.currentBalance)}</span>
               </div>
             ))}
           </div>
@@ -331,15 +332,12 @@ export function ClosingView() {
                 </button>
               )}
             </div>
-            <input
+            <CurrencyInput
               id="closing-physical-cash"
-              type="number"
-              min={0}
-              step={1}
               disabled={!canClose || periodLocked}
               value={physicalCashInput}
-              onChange={(e) => setPhysicalCashInput(e.target.value)}
-              className="w-full px-3 py-2 text-sm bg-white disabled:bg-slate-50 border border-slate-300 rounded-lg font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
+              onValueChange={setPhysicalCashInput}
+              className="w-full px-3 py-2 text-sm bg-white disabled:bg-slate-50 border border-slate-300 rounded-lg num-amount focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
             />
           </div>
 
@@ -361,7 +359,7 @@ export function ClosingView() {
                         setDenomCounts((prev) => ({ ...prev, [d.value]: e.target.value }))
                       }
                       placeholder="0"
-                      className="px-2 py-1 text-xs bg-white border border-slate-300 rounded font-mono tabular-nums"
+                      className="px-2 py-1 text-xs bg-white border border-slate-300 rounded num-amount"
                     />
                   </div>
                 ))}
@@ -369,20 +367,18 @@ export function ClosingView() {
                   <label htmlFor="denom-coins" className="text-[11px] text-slate-600 mb-0.5">
                     Uang Logam (Rp)
                   </label>
-                  <input
+                  <CurrencyInput
                     id="denom-coins"
-                    type="number"
-                    min={0}
                     value={coinsTotal}
-                    onChange={(e) => setCoinsTotal(e.target.value)}
+                    onValueChange={setCoinsTotal}
                     placeholder="0"
-                    className="px-2 py-1 text-xs bg-white border border-slate-300 rounded font-mono tabular-nums"
+                    className="px-2 py-1 text-xs bg-white border border-slate-300 rounded num-amount"
                   />
                 </div>
               </div>
               <div className="flex items-center justify-between pt-2 border-t border-slate-200">
                 <span className="text-xs text-slate-700">
-                  Total Pecahan: <strong className="font-mono tabular-nums">{formatIDR(denomCalculatedTotal)}</strong>
+                  Total Pecahan: <strong className="num-amount">{formatIDR(denomCalculatedTotal)}</strong>
                 </span>
                 <button
                   type="button"
@@ -410,7 +406,7 @@ export function ClosingView() {
               )}
               Selisih Kas Tunai (Fisik - Buku)
             </span>
-            <span className="font-mono tabular-nums font-bold">
+            <span className="num-amount font-bold">
               {cashVariance > 0 ? `+${formatIDR(cashVariance)}` : formatIDR(cashVariance)}
             </span>
           </div>
@@ -434,20 +430,20 @@ export function ClosingView() {
           <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="text-slate-600 font-medium">Total Buku Pembantu Bank ({bankFunds.length} rekening)</span>
-              <span className="font-mono tabular-nums font-bold text-slate-900">{formatIDR(effectiveBookBank)}</span>
+              <span className="num-amount font-bold text-slate-900">{formatIDR(effectiveBookBank)}</span>
             </div>
             {bankFunds.map((f) => (
               <div key={f.fundId} className="flex items-center justify-between text-xs text-slate-500 pl-2 border-l-2 border-slate-300 gap-2">
                 <span className="truncate">
                   {f.fundName} {f.accountInfo ? `(${f.accountInfo})` : ''}
                 </span>
-                <span className="font-mono tabular-nums shrink-0">{formatIDR(f.currentBalance)}</span>
+                <span className="num-amount shrink-0">{formatIDR(f.currentBalance)}</span>
               </div>
             ))}
             {otherFunds.length > 0 && (
               <div className="pt-1.5 mt-1.5 border-t border-slate-200 text-[11px] text-slate-500 flex items-center justify-between">
                 <span>Pos Dana Lainnya ({otherFunds.length} pos)</span>
-                <span className="font-mono tabular-nums">
+                <span className="num-amount">
                   {formatIDR(otherFunds.reduce((s, f) => s + f.currentBalance, 0))}
                 </span>
               </div>
@@ -458,15 +454,12 @@ export function ClosingView() {
             <label htmlFor="closing-bank-statement" className="block text-xs font-semibold text-slate-700 mb-1.5">
               Saldo Akhir Sesuai Rekening Koran Bank (Rp)
             </label>
-            <input
+            <CurrencyInput
               id="closing-bank-statement"
-              type="number"
-              min={0}
-              step={1}
               disabled={!canClose || periodLocked}
               value={bankStatementInput}
-              onChange={(e) => setBankStatementInput(e.target.value)}
-              className="w-full px-3 py-2 text-sm bg-white disabled:bg-slate-50 border border-slate-300 rounded-lg font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
+              onValueChange={setBankStatementInput}
+              className="w-full px-3 py-2 text-sm bg-white disabled:bg-slate-50 border border-slate-300 rounded-lg num-amount focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
             />
             <p className="text-[11px] text-slate-500 mt-1">
               Masukkan saldo akhir kumulatif dari cetakan rekening koran bank per akhir {formatMonthLabel(selectedMonth)}.
@@ -488,7 +481,7 @@ export function ClosingView() {
               )}
               Selisih Bank (Rek. Koran - Buku Bank)
             </span>
-            <span className="font-mono tabular-nums font-bold">
+            <span className="num-amount font-bold">
               {bankVariance > 0 ? `+${formatIDR(bankVariance)}` : formatIDR(bankVariance)}
             </span>
           </div>
@@ -525,7 +518,7 @@ export function ClosingView() {
             <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex flex-col justify-center">
               <span className="text-[11px] text-slate-500">Total Selisih Gabungan (Kas + Bank)</span>
               <span
-                className={`text-sm font-mono tabular-nums font-bold mt-0.5 ${
+                className={`text-sm num-amount font-bold mt-0.5 ${
                   totalVariance === 0 ? 'text-emerald-700' : 'text-amber-700'
                 }`}
               >
@@ -604,7 +597,7 @@ export function ClosingView() {
           <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1">
             <div className="flex items-center justify-between">
               <span>Saldo Total Seluruh Sumber Dana ({formatMonthLabel(selectedMonth)})</span>
-              <strong className="font-mono tabular-nums text-slate-900">{formatIDR(totalBookBalance)}</strong>
+              <strong className="num-amount text-slate-900">{formatIDR(totalBookBalance)}</strong>
             </div>
             <p className="text-[11px] text-slate-500">
               Setelah periode ditutup, transaksi pada bulan tersebut dikunci dari edit/hapus langsung. Penyesuaian di kemudian hari tetap dimungkinkan melalui <strong>Jurnal Koreksi / Pembalikan</strong> di menu Arus Kas &amp; BKU.
@@ -689,13 +682,13 @@ export function ClosingView() {
                   <td className="py-2.5 px-3 font-semibold text-slate-900">{f.fundName}</td>
                   <td className="py-2.5 px-3 text-slate-600">{FUND_KIND_LABELS[f.kind]}</td>
                   <td className="py-2.5 px-3 text-slate-500">{f.accountInfo || '-'}</td>
-                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-emerald-700">
+                  <td className="py-2.5 px-3 text-right num-amount text-emerald-700">
                     {formatIDR(f.monthIncome)}
                   </td>
-                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-red-700">
+                  <td className="py-2.5 px-3 text-right num-amount text-red-700">
                     {formatIDR(f.monthExpense)}
                   </td>
-                  <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-slate-900">
+                  <td className="py-2.5 px-3 text-right num-amount font-bold text-slate-900">
                     {formatIDR(f.currentBalance)}
                   </td>
                 </tr>
@@ -736,19 +729,19 @@ export function ClosingView() {
                     <td className="py-3 px-3 font-semibold text-slate-900 whitespace-nowrap">
                       {formatMonthLabel(item.periodMonth)}
                     </td>
-                    <td className="py-3 px-3 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                    <td className="py-3 px-3 num-amount text-slate-600 whitespace-nowrap">
                       {formatDateID(item.closingDate)}
                     </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                    <td className="py-3 px-3 text-right num-amount whitespace-nowrap">
                       <p className="font-semibold text-slate-900">{formatIDR(item.physicalCashCount)}</p>
                       <p className="text-[11px] text-slate-500">Buku: {formatIDR(item.bookCashBalance)}</p>
                     </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                    <td className="py-3 px-3 text-right num-amount whitespace-nowrap">
                       <p className="font-semibold text-slate-900">{formatIDR(item.bankStatementBalance)}</p>
                       <p className="text-[11px] text-slate-500">Buku: {formatIDR(item.bookBankBalance)}</p>
                     </td>
                     <td
-                      className={`py-3 px-3 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${
+                      className={`py-3 px-3 text-right num-amount font-semibold whitespace-nowrap ${
                         totVar === 0 ? 'text-emerald-700' : 'text-amber-700'
                       }`}
                     >

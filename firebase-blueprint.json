@@ -245,7 +245,7 @@
     },
     "Cadet": {
       "title": "Cadet",
-      "description": "Master data taruna SMK Maritim Nusantara Kupang yang dikelola Admin beserta kontak wali murid terenkripsi.",
+      "description": "Master data taruna SMK Maritim Nusantara Kupang yang dikelola Admin. Kontak wali murid TIDAK disimpan di sini melainkan di koleksi terpisah /cadetContacts (temuan K-2).",
       "type": "object",
       "properties": {
         "nis": {
@@ -277,11 +277,6 @@
           "minLength": 2,
           "maxLength": 100
         },
-        "guardianPhoneEnc": {
-          "type": "string",
-          "minLength": 6,
-          "maxLength": 300
-        },
         "status": {
           "type": "string",
           "enum": ["aktif", "pkl_kapal", "pindah", "lulus"]
@@ -303,7 +298,31 @@
           "format": "date-time"
         }
       },
-      "required": ["nis", "fullName", "classId", "className", "major", "guardianName", "guardianPhoneEnc", "status", "schoolId", "createdBy", "createdAt", "updatedAt"]
+      "required": ["nis", "fullName", "classId", "className", "major", "guardianName", "status", "schoolId", "createdBy", "createdAt", "updatedAt"]
+    },
+    "CadetContact": {
+      "title": "CadetContact",
+      "description": "Nomor WhatsApp wali murid, dipisah dari /cadets agar peran auditor tidak dapat membacanya (temuan K-2). Dokumen id = cadet id.",
+      "type": "object",
+      "properties": {
+        "phone": {
+          "type": "string",
+          "pattern": "^[0-9]{8,20}$"
+        },
+        "schoolId": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["phone", "schoolId", "updatedBy", "updatedAt"]
     },
     "Invoice": {
       "title": "Invoice",

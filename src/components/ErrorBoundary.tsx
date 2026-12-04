@@ -1,5 +1,6 @@
 import React from 'react';
 import { ShieldAlert, RotateCcw } from 'lucide-react';
+import { FirestoreOperationError } from '../services/firebase';
 
 interface State {
   hasError: boolean;
@@ -13,15 +14,10 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   }
 
   static getDerivedStateFromError(error: Error): State {
-    let friendly = error.message || 'Terjadi kesalahan sistem.';
-    try {
-      const parsed = JSON.parse(error.message) as { error?: string; operationType?: string; path?: string };
-      if (parsed && parsed.error) {
-        friendly = `Akses basis data ditolak (${parsed.operationType ?? 'operasi'} pada ${parsed.path ?? 'dokumen'}): ${parsed.error}`;
-      }
-    } catch {
-      // Plain error message
-    }
+    const friendly =
+      error instanceof FirestoreOperationError
+        ? `Akses basis data ditolak (${error.operationType} pada ${error.path ?? 'dokumen'}): ${error.message}`
+        : error.message || 'Terjadi kesalahan sistem.';
     return { hasError: true, message: friendly };
   }
 

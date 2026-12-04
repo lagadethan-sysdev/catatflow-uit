@@ -23,6 +23,21 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Angka uang: sans tabular agar terbaca sebagai nilai, bukan seperti kode. */
+.num-amount {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums lining-nums;
+  letter-spacing: -0.005em;
+}
+
+/* Nomor rekening: mono dengan jarak digit lega dan nol bergaris. */
+.num-account {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums lining-nums;
+  letter-spacing: 0.08em;
+  font-feature-settings: "zero" 1;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

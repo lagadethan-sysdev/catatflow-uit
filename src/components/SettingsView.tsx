@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { Edit3, Landmark, Plus, RefreshCw, Shield, Trash2, UserPlus, X } from 'lucide-react';
+import { CurrencyInput } from './CurrencyInput';
+import { Check, Copy, Edit3, Landmark, Plus, RefreshCw, Shield, Trash2, UserPlus, X } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import {
   BillingCycle,
+  Category,
   FUND_KIND_LABELS,
   FundSource,
   FundSourceKind,
@@ -12,19 +14,23 @@ import {
 } from '../types/finance';
 import {
   canPerformAction,
+  composeFundAccountInfo,
   computeAcademicYearReport,
   computeFundBalances,
   formatAcademicYearPeriod,
   formatCategorySchedule,
   formatIDR,
+  splitFundAccountInfo,
 } from '../utils/financeRules';
 
 const ROLE_HINTS: Record<UserRole, string> = {
-  bendahara: 'Pelaksana operasional keuangan harian: arus kas, tagihan & cicilan taruna, pagu anggaran, dan WA.',
-  staf: 'Membantu loket penerimaan cicilan taruna, pengingat WhatsApp wali murid, dan cetak kwitansi.',
-  auditor: 'Akses baca-saja penuh atas seluruh laporan, jejak audit SHA-256, dan ekspor PDF.',
-  admin: 'Membuat akun staf sesuai peran, mengelola master data taruna & kelas, sumber dana, serta kategori keuangan.',
+  bendahara: 'Mengelola keuangan harian: arus kas, tagihan taruna, dan anggaran.',
+  staf: 'Membantu menerima cicilan taruna, mengirim pengingat WA, dan mencetak kwitansi.',
+  auditor: 'Hanya dapat melihat laporan dan riwayat perubahan.',
+  admin: 'Mengelola akun staf, data taruna dan kelas, serta kategori keuangan.',
 };
+
+/** `accountInfo` disimpan sebagai "Nama Bank · Nomor Rekening" agar data lama tetap terbaca. */
 
 export function SettingsView() {
   const {
@@ -36,10 +42,12 @@ export function SettingsView() {
     users,
     staffInvites,
     addCategory,
+    updateCategory,
     toggleCategoryActive,
     deleteCategory,
     syncStandardCadetFeeCategories,
     addFundSource,
+    updateFundSourceDetails,
     updateFundSourceOpeningBalance,
     toggleFundSourceActive,
     deleteFundSource,
@@ -59,7 +67,8 @@ export function SettingsView() {
   const [showFundModal, setShowFundModal] = useState(false);
   const [fundName, setFundName] = useState('');
   const [fundKind, setFundKind] = useState<FundSourceKind>('rekening_bank');
-  const [fundAccountInfo, setFundAccountInfo] = useState('');
+  const [fundBankName, setFundBankName] = useState('');
+  const [fundAccountNumber, setFundAccountNumber] = useState('');
   const [fundOpeningBalance, setFundOpeningBalance] = useState('');
   const [fundDesc, setFundDesc] = useState('');
 
@@ -71,12 +80,23 @@ export function SettingsView() {
   const [catDueDay, setCatDueDay] = useState('10');
   const [catAmount, setCatAmount] = useState('');
   const [catDesc, setCatDesc] = useState('');
+  const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
   const [syncingStandardFees, setSyncingStandardFees] = useState(false);
 
   // Edit Opening Balance modal state (Admin & Bendahara)
   const [editingFund, setEditingFund] = useState<FundSource | null>(null);
   const [editOpeningValue, setEditOpeningValue] = useState('');
   const [savingOpening, setSavingOpening] = useState(false);
+
+  // Rename Fund Source modal state (Admin)
+  const [renamingFund, setRenamingFund] = useState<FundSource | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [renameDescription, setRenameDescription] = useState('');
+  const [renameKind, setRenameKind] = useState<FundSourceKind>('rekening_bank');
+  const [renameBankName, setRenameBankName] = useState('');
+  const [renameAccountNumber, setRenameAccountNumber] = useState('');
+  const [savingName, setSavingName] = useState(false);
+  const [copiedFundId, setCopiedFundId] = useState<string | null>(null);
 
   const canManageCategories = currentUser
     ? canPerformAction(currentUser.role, 'manage_categories')
@@ -121,10 +141,36 @@ export function SettingsView() {
     }
   };
 
-  const handleAddCategory = async (e: React.FormEvent) => {
+  const resetCategoryForm = () => {
+    setEditingCategoryId(null);
+    setCatName('');
+    setCatType('pemasukan');
+    setCatCycle('bulanan');
+    setCatDueDay('10');
+    setCatAmount('');
+    setCatDesc('');
+  };
+
+  const openAddCategoryModal = () => {
+    resetCategoryForm();
+    setShowCatModal(true);
+  };
+
+  const openEditCategory = (cat: Category) => {
+    setEditingCategoryId(cat.id);
+    setCatName(cat.name);
+    setCatType(cat.type);
+    setCatCycle(cat.billingCycle ?? (cat.isRoutine ? 'bulanan' : 'insidental'));
+    setCatDueDay(String(cat.dueDay || 10));
+    setCatAmount(String(cat.defaultAmount || ''));
+    setCatDesc(cat.description);
+    setShowCatModal(true);
+  };
+
+  const handleSaveCategory = async (e: React.FormEvent) => {
     e.preventDefault();
     const isMonthly = catCycle === 'bulanan';
-    const ok = await addCategory({
+    const input = {
       name: catName,
       type: catType,
       isRoutine: isMonthly,
@@ -132,13 +178,13 @@ export function SettingsView() {
       dueDay: isMonthly ? Number(catDueDay) : 0,
       defaultAmount: Number(catAmount) || 0,
       description: catDesc,
-    });
+    };
+    const ok = editingCategoryId
+      ? await updateCategory(editingCategoryId, input)
+      : await addCategory(input);
     if (ok) {
       setShowCatModal(false);
-      setCatName('');
-      setCatCycle('bulanan');
-      setCatAmount('');
-      setCatDesc('');
+      resetCategoryForm();
     }
   };
 
@@ -156,7 +202,7 @@ export function SettingsView() {
     const ok = await addFundSource({
       name: fundName,
       kind: fundKind,
-      accountInfo: fundAccountInfo,
+      accountInfo: composeFundAccountInfo(fundBankName, fundAccountNumber),
       openingBalance: Number(fundOpeningBalance) || 0,
       description: fundDesc,
     });
@@ -164,7 +210,8 @@ export function SettingsView() {
       setShowFundModal(false);
       setFundName('');
       setFundKind('rekening_bank');
-      setFundAccountInfo('');
+      setFundBankName('');
+      setFundAccountNumber('');
       setFundOpeningBalance('');
       setFundDesc('');
     }
@@ -173,6 +220,48 @@ export function SettingsView() {
   const openEditOpeningModal = (fund: FundSource) => {
     setEditingFund(fund);
     setEditOpeningValue(String(fund.openingBalance));
+  };
+
+  const openRenameModal = (fund: FundSource) => {
+    const account = splitFundAccountInfo(fund.accountInfo);
+    setRenamingFund(fund);
+    setRenameValue(fund.name);
+    setRenameDescription(fund.description);
+    setRenameKind(fund.kind);
+    setRenameBankName(account.bankName);
+    setRenameAccountNumber(account.accountNumber);
+  };
+
+  const handleRenameFund = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!renamingFund) return;
+    setSavingName(true);
+    try {
+      const ok = await updateFundSourceDetails(renamingFund.id, {
+        name: renameValue,
+        description: renameDescription,
+        kind: renameKind,
+        accountInfo: composeFundAccountInfo(renameBankName, renameAccountNumber),
+      });
+      if (ok) setRenamingFund(null);
+    } finally {
+      setSavingName(false);
+    }
+  };
+
+  const handleCopyAccountNumber = (fundId: string, accountNumber: string) => {
+    navigator.clipboard?.writeText(accountNumber).catch(() => {
+      const textarea = document.createElement('textarea');
+      textarea.value = accountNumber;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      textarea.remove();
+    });
+    setCopiedFundId(fundId);
+    window.setTimeout(() => setCopiedFundId((cur) => (cur === fundId ? null : cur)), 1500);
   };
 
   const handleSaveOpeningBalance = async (e: React.FormEvent) => {
@@ -202,9 +291,6 @@ export function SettingsView() {
               <h2 className="text-base font-bold text-slate-900">
                 Manajemen Akun Pengguna & Peran (RBAC)
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Admin Sistem membuatkan akun staf sekolah sesuai perannya masing-masing. Saat staf login Google untuk pertama kali, peran otomatis aktif sesuai penetapan Admin.
-              </p>
             </div>
           </div>
           {canManageRoles && (
@@ -221,7 +307,7 @@ export function SettingsView() {
 
         {!canManageRoles && (
           <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 mt-4">
-            Mode baca-saja: hanya Admin Sistem yang berwenang membuat akun pengguna baru dan mengubah hak akses peran staf.
+            Anda hanya dapat melihat. Hanya Admin Sistem yang bisa membuat akun dan mengubah peran staf.
           </p>
         )}
 
@@ -377,25 +463,25 @@ export function SettingsView() {
           <div>
             <p className="font-bold text-slate-900">Bendahara Sekolah</p>
             <p className="text-slate-600 mt-1">
-              Pelaksana penuh keuangan harian: input & koreksi arus kas, buat tagihan & cicilan taruna, atur pagu anggaran, kirim WA, dan cetak laporan PDF.
+              Pelaksana keuangan harian: input dan koreksi arus kas, buat tagihan dan cicilan taruna, atur anggaran, kirim WA, dan cetak laporan PDF.
             </p>
           </div>
           <div>
             <p className="font-bold text-slate-900">Admin Sistem</p>
             <p className="text-slate-600 mt-1">
-              Membuat akun pengguna baru sesuai peran, mengelola master data kelas & taruna, serta menentukan kategori pemasukan dan pengeluaran sekolah.
+              Membuat akun staf, mengelola data kelas dan taruna, serta menentukan kategori pemasukan dan pengeluaran sekolah.
             </p>
           </div>
           <div>
             <p className="font-bold text-slate-900">Staf Administrasi</p>
             <p className="text-slate-600 mt-1">
-              Membantu loket penerimaan cicilan taruna, mengirim pengingat WhatsApp ke wali murid, dan mencetak kwitansi pembayaran.
+              Membantu menerima cicilan taruna, mengirim pengingat WhatsApp ke wali murid, dan mencetak kwitansi pembayaran.
             </p>
           </div>
           <div>
             <p className="font-bold text-slate-900">Auditor Internal</p>
             <p className="text-slate-600 mt-1">
-              Akses baca-saja penuh atas dashboard, buku kas, tunggakan, jejak audit SHA-256, serta cetak laporan PDF.
+              Hanya dapat melihat dashboard, buku kas, tunggakan, riwayat audit, dan mencetak laporan PDF.
             </p>
           </div>
         </div>
@@ -411,7 +497,7 @@ export function SettingsView() {
                 Sumber Dana / Kantong Kas Sekolah
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Pisahkan pencatatan saldo berdasarkan pos dana dan periode {formatAcademicYearPeriod(selectedMonth)}. Mutasi sebelum 1 Juli {ayReport.range.startYear} otomatis ditambahkan ke Saldo Awal Tahun Ajaran.
+                Pisahkan saldo tiap pos dana untuk {formatAcademicYearPeriod(selectedMonth)}. Transaksi sebelum 1 Juli {ayReport.range.startYear} otomatis masuk Saldo Awal Tahun Ajaran.
               </p>
             </div>
           </div>
@@ -431,7 +517,7 @@ export function SettingsView() {
           <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 mt-4">
             {canManageOpeningBalance
               ? 'Bendahara Sekolah dapat menyesuaikan Saldo Awal setiap kantong kas. Penambahan atau penghapusan master sumber dana dilakukan oleh Admin Sistem.'
-              : 'Mode baca-saja: hanya Admin Sistem yang berwenang menambah sumber dana dan Admin/Bendahara yang berwenang menyesuaikan saldo awal.'}
+              : 'Anda hanya dapat melihat. Admin Sistem dapat menambah sumber dana, sedangkan Admin dan Bendahara dapat menyesuaikan saldo awal.'}
           </p>
         )}
 
@@ -454,6 +540,7 @@ export function SettingsView() {
               {fundSources.map((fund) => {
                 const bal = fundBalanceMap.get(fund.id);
                 const ayRow = ayFundMap.get(fund.id);
+                const account = splitFundAccountInfo(fund.accountInfo);
                 return (
                   <tr key={fund.id} className="hover:bg-slate-50/70">
                     <td className="py-3 px-3 min-w-[200px]">
@@ -464,15 +551,38 @@ export function SettingsView() {
                     </td>
                     <td className="py-3 px-3 text-xs text-slate-700 whitespace-nowrap">
                       <p className="font-medium text-slate-900">{FUND_KIND_LABELS[fund.kind]}</p>
-                      <p className="text-slate-500 mt-0.5">{fund.accountInfo || '-'}</p>
+                      {account.bankName && (
+                        <p className="text-slate-500 mt-0.5">{account.bankName}</p>
+                      )}
+                      {account.accountNumber && (
+                        <div className="mt-0.5 inline-flex items-center gap-1">
+                          <span className="num-account text-[13px] text-slate-800">{account.accountNumber}</span>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyAccountNumber(fund.id, account.accountNumber)}
+                            aria-label={`Salin nomor rekening ${account.bankName || fund.name}`}
+                            title="Salin nomor rekening"
+                            className="p-0.5 text-slate-400 hover:text-[#0F3D73] rounded"
+                          >
+                            {copiedFundId === fund.id ? (
+                              <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                            )}
+                          </button>
+                          {copiedFundId === fund.id && (
+                            <span className="text-[10px] font-semibold text-emerald-700">Tersalin</span>
+                          )}
+                        </div>
+                      )}
                     </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums text-xs text-slate-600 whitespace-nowrap">
+                    <td className="py-3 px-3 text-right num-amount text-xs text-slate-600 whitespace-nowrap">
                       {formatIDR(fund.openingBalance)}
                     </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums text-xs font-semibold text-[#0F3D73] whitespace-nowrap">
+                    <td className="py-3 px-3 text-right num-amount text-xs font-semibold text-[#0F3D73] whitespace-nowrap">
                       {formatIDR(ayRow?.openingBalanceAY ?? fund.openingBalance)}
                     </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                    <td className="py-3 px-3 text-right num-amount font-semibold text-slate-900 whitespace-nowrap">
                       {formatIDR(bal?.currentBalance ?? fund.openingBalance)}
                     </td>
                     <td className="py-3 px-3 text-xs whitespace-nowrap">
@@ -495,6 +605,14 @@ export function SettingsView() {
                           )}
                           {canManageCategories && (
                             <>
+                              <button
+                                type="button"
+                                onClick={() => openRenameModal(fund)}
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F3D73] hover:underline"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+                                Ubah
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => void toggleFundSourceActive(fund.id)}
@@ -538,10 +656,10 @@ export function SettingsView() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-200">
           <div>
             <h2 className="text-base font-bold text-slate-900">
-              Kategori Pemasukan & Pengeluaran Dinamis
+              Kategori Pemasukan & Pengeluaran
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Khusus pengelolaan keuangan sekolah mandiri — atur tarif resmi pemasukan taruna (SPP bulanan Rp 250rb, Sarpras tahunan Rp 450rb, Komite tahunan Rp 300rb, OSIS tahunan Rp 100rb, Asuransi PKL kapal/darat Rp 75rb) dan pos pengeluaran operasional.
+              Atur jenis pemasukan dan pengeluaran sekolah beserta tarif standarnya.
             </p>
           </div>
           {canManageCategories && (
@@ -557,7 +675,7 @@ export function SettingsView() {
               </button>
               <button
                 type="button"
-                onClick={() => setShowCatModal(true)}
+                onClick={openAddCategoryModal}
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#142F54] rounded-lg whitespace-nowrap"
               >
                 <Plus className="w-4 h-4" aria-hidden="true" />
@@ -569,7 +687,7 @@ export function SettingsView() {
 
         {!canManageCategories && (
           <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 mt-4">
-            Mode baca-saja: hanya Admin Sistem yang berwenang menambah atau mengubah kategori pemasukan dan pengeluaran.
+            Anda hanya dapat melihat. Hanya Admin Sistem yang bisa menambah atau mengubah kategori.
           </p>
         )}
 
@@ -600,7 +718,7 @@ export function SettingsView() {
                   <td className="py-3 px-3 text-xs text-slate-600 whitespace-nowrap">
                     {formatCategorySchedule(cat)}
                   </td>
-                  <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-800 whitespace-nowrap">
+                  <td className="py-3 px-3 text-right num-amount text-slate-800 whitespace-nowrap">
                     {cat.defaultAmount > 0 ? formatIDR(cat.defaultAmount) : '-'}
                   </td>
                   <td className="py-3 px-3 text-xs whitespace-nowrap">
@@ -611,6 +729,13 @@ export function SettingsView() {
                   {canManageCategories && (
                     <td className="py-3 px-3 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => openEditCategory(cat)}
+                          className="text-xs font-semibold text-[#0F3D73] hover:underline"
+                        >
+                          Ubah
+                        </button>
                         <button
                           type="button"
                           onClick={() => void toggleCategoryActive(cat.id)}
@@ -738,18 +863,18 @@ export function SettingsView() {
           <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md p-6">
             <div className="flex items-center justify-between pb-4 border-b border-slate-200">
               <h3 id="modal-cat-title" className="text-base font-bold text-slate-900">
-                Tambah Kategori Pemasukan / Pengeluaran
+                {editingCategoryId ? 'Ubah Kategori Pemasukan / Pengeluaran' : 'Tambah Kategori Pemasukan / Pengeluaran'}
               </h3>
               <button
                 type="button"
                 onClick={() => setShowCatModal(false)}
-                aria-label="Tutup dialog tambah kategori"
+                aria-label="Tutup dialog kategori"
                 className="p-1 text-slate-400 hover:text-slate-700"
               >
                 <X className="w-5 h-5" aria-hidden="true" />
               </button>
             </div>
-            <form onSubmit={handleAddCategory} className="mt-4 space-y-3.5">
+            <form onSubmit={handleSaveCategory} className="mt-4 space-y-3.5">
               <div>
                 <label htmlFor="cat-name" className="block text-xs font-semibold text-slate-700 mb-1">
                   Nama Kategori
@@ -815,15 +940,12 @@ export function SettingsView() {
                   <label htmlFor="cat-amt" className="block text-xs font-semibold text-slate-700 mb-1">
                     Tarif Standar (Rp)
                   </label>
-                  <input
+                  <CurrencyInput
                     id="cat-amt"
-                    type="number"
-                    min={0}
-                    step={1}
                     value={catAmount}
-                    onChange={(e) => setCatAmount(e.target.value)}
+                    onValueChange={setCatAmount}
                     placeholder="0"
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono tabular-nums"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg num-amount"
                   />
                 </div>
               </div>
@@ -917,33 +1039,46 @@ export function SettingsView() {
                   <label htmlFor="fund-opening" className="block text-xs font-semibold text-slate-700 mb-1">
                     Saldo Awal Basis (Rp)
                   </label>
-                  <input
+                  <CurrencyInput
                     id="fund-opening"
-                    type="number"
-                    min={0}
-                    step={1}
                     value={fundOpeningBalance}
-                    onChange={(e) => setFundOpeningBalance(e.target.value)}
+                    onValueChange={setFundOpeningBalance}
                     placeholder="0"
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono tabular-nums"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg num-amount"
                   />
                   <p className="text-[11px] text-slate-500 mt-1">
-                    Mutasi sebelum 1 Juli otomatis diakumulasi menjadi Saldo Awal Tahun Ajaran.
+                    Transaksi sebelum 1 Juli otomatis masuk Saldo Awal Tahun Ajaran.
                   </p>
                 </div>
               </div>
-              <div>
-                <label htmlFor="fund-account" className="block text-xs font-semibold text-slate-700 mb-1">
-                  Info Rekening / Lokasi Brankas (Opsional)
-                </label>
-                <input
-                  id="fund-account"
-                  maxLength={100}
-                  value={fundAccountInfo}
-                  onChange={(e) => setFundAccountInfo(e.target.value)}
-                  placeholder="Mis. Bank BRI · 0039-01-005512 atau Brankas Bendahara"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="fund-bank-name" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Nama Bank / Lokasi
+                  </label>
+                  <input
+                    id="fund-bank-name"
+                    maxLength={56}
+                    value={fundBankName}
+                    onChange={(e) => setFundBankName(e.target.value)}
+                    placeholder="Mis. Bank NTT"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="fund-account" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Nomor Rekening
+                  </label>
+                  <input
+                    id="fund-account"
+                    maxLength={40}
+                    inputMode="numeric"
+                    value={fundAccountNumber}
+                    onChange={(e) => setFundAccountNumber(e.target.value)}
+                    placeholder="Mis. 20902832382038"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg num-account"
+                  />
+                </div>
               </div>
               <div>
                 <label htmlFor="fund-desc" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -1011,20 +1146,17 @@ export function SettingsView() {
                 >
                   Saldo Awal Basis (Rp)
                 </label>
-                <input
+                <CurrencyInput
                   id="settings-edit-opening"
-                  type="number"
-                  min={0}
-                  step={1}
                   required
                   value={editOpeningValue}
-                  onChange={(e) => setEditOpeningValue(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
+                  onValueChange={setEditOpeningValue}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg num-amount focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
                 />
                 <p className="text-[11px] text-slate-500 mt-1.5 leading-relaxed">
-                  Perubahan dicatat ke jejak audit SHA-256. Estimasi Saldo Awal per 1 Juli{' '}
+                  Perubahan dicatat di riwayat audit. Estimasi Saldo Awal per 1 Juli{' '}
                   {ayReport.range.startYear}:{' '}
-                  <strong className="font-mono text-slate-800">
+                  <strong className="num-amount text-slate-800">
                     {formatIDR(
                       (Number.isFinite(Number(editOpeningValue)) ? Math.round(Number(editOpeningValue)) : 0) +
                         (ayFundMap.get(editingFund.id)?.priorNetBeforeAY ?? 0)
@@ -1047,6 +1179,138 @@ export function SettingsView() {
                   className="px-4 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#142F54] rounded-lg disabled:opacity-60"
                 >
                   {savingOpening ? 'Menyimpan...' : 'Simpan Saldo Awal'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Rename Fund Source Modal (Admin) */}
+      {renamingFund && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-rename-fund-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50"
+        >
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md p-6">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-200">
+              <div>
+                <h3 id="modal-rename-fund-title" className="text-base font-bold text-slate-900">
+                  Ubah Sumber Dana
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">{renamingFund.name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRenamingFund(null)}
+                aria-label="Tutup dialog ubah nama sumber dana"
+                className="p-1 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+            <form onSubmit={handleRenameFund} className="mt-4 space-y-4">
+              <div>
+                <label
+                  htmlFor="settings-rename-fund"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
+                  Nama Sumber Dana
+                </label>
+                <input
+                  id="settings-rename-fund"
+                  required
+                  maxLength={80}
+                  value={renameValue}
+                  onChange={(e) => setRenameValue(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="settings-rename-kind"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
+                  Jenis Kantong Kas
+                </label>
+                <select
+                  id="settings-rename-kind"
+                  value={renameKind}
+                  onChange={(e) => setRenameKind(e.target.value as FundSourceKind)}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="rekening_bank">Rekening Bank</option>
+                  <option value="pos_dana">Pos Dana Khusus</option>
+                  <option value="kas_tunai">Kas Tunai</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="settings-rename-bank"
+                    className="block text-xs font-semibold text-slate-700 mb-1"
+                  >
+                    Nama Bank / Lokasi
+                  </label>
+                  <input
+                    id="settings-rename-bank"
+                    maxLength={56}
+                    value={renameBankName}
+                    onChange={(e) => setRenameBankName(e.target.value)}
+                    placeholder="Mis. Bank NTT"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="settings-rename-account"
+                    className="block text-xs font-semibold text-slate-700 mb-1"
+                  >
+                    Nomor Rekening
+                  </label>
+                  <input
+                    id="settings-rename-account"
+                    maxLength={40}
+                    inputMode="numeric"
+                    value={renameAccountNumber}
+                    onChange={(e) => setRenameAccountNumber(e.target.value)}
+                    placeholder="Mis. 20902832382038"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg num-account"
+                  />
+                </div>
+              </div>
+              <div>
+                <label
+                  htmlFor="settings-rename-desc"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
+                  Keterangan
+                </label>
+                <textarea
+                  id="settings-rename-desc"
+                  rows={3}
+                  maxLength={200}
+                  value={renameDescription}
+                  onChange={(e) => setRenameDescription(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setRenamingFund(null)}
+                  className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingName}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#142F54] rounded-lg disabled:opacity-60"
+                >
+                  {savingName ? 'Menyimpan...' : 'Simpan'}
                 </button>
               </div>
             </form>

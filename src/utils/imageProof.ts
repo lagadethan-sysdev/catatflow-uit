@@ -7,8 +7,33 @@ export const MAX_PROOF_DATA_URL_LENGTH = 185000;
 
 export interface CompressedProofImage {
   dataUrl: string;
+  /** Blob siap unggah ke Cloud Storage (tidak disimpan di Firestore). */
+  blob: Blob;
   fileName: string;
   sizeBytes: number;
+}
+
+/** Mengubah data URL base64 hasil kompresi kanvas menjadi Blob siap unggah. */
+export function dataUrlToBlob(dataUrl: string): Blob {
+  const trimmed = dataUrl.trim();
+  const commaIdx = trimmed.indexOf(',');
+  if (commaIdx < 0) {
+    throw new Error('Lampiran bukti tidak dapat dibaca (format data URL tidak valid).');
+  }
+  const meta = trimmed.slice(0, commaIdx);
+  const body = trimmed.slice(commaIdx + 1);
+  const contentType = meta.slice(5).split(';')[0] || 'image/jpeg';
+
+  if (!meta.includes(';base64')) {
+    return new Blob([decodeURIComponent(body)], { type: contentType });
+  }
+
+  const binary = atob(body);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: contentType });
 }
 
 /**
@@ -92,6 +117,7 @@ export async function compressProofImage(
   const safeName = (file.name || 'bukti-transaksi.jpg').replace(/\.[^.]+$/, '.jpg').slice(0, 120);
   return {
     dataUrl: resultUrl,
+    blob: dataUrlToBlob(resultUrl),
     fileName: safeName,
     sizeBytes: Math.round((resultUrl.length * 3) / 4),
   };

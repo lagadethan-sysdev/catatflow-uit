@@ -1,0 +1,91 @@
+/**
+ * Batas jendela listener realtime.
+ *
+ * Latar belakang: setiap login sebelumnya menarik SELURUH isi koleksi tanpa batas,
+ * sehingga biaya baca Firestore tumbuh linear terhadap riwayat sekolah dan menembus
+ * kuota harian setelah beberapa tahun ajaran.
+ *
+ * Koleksi yang tidak memengaruhi perhitungan uang (master data kecil) sengaja
+ * dibiarkan tanpa batas. Koleksi besar dibatasi, dan keterpotongan datanya
+ * DILAPORKAN ke UI — bukan disembunyikan — karena saldo kumulatif
+ * (computeFundBalances) menjumlahkan seluruh transaksi sampai periode terpilih.
+ */
+export interface ListenerWindowConfig {
+  /** Jumlah dokumen awal yang dilanggan. */
+  limit: number;
+  /** Field pengurutan menurun; wajib punya composite index dengan schoolId. */
+  orderBy: string;
+  /** Label manusiawi untuk pesan di UI. */
+  label: string;
+  /**
+   * true bila keterpotongan data membuat angka keuangan menjadi tidak akurat
+   * (mis. saldo kumulatif). UI wajib menampilkan peringatan keras.
+   */
+  affectsTotals: boolean;
+}
+
+export const LISTENER_WINDOW: Record<string, ListenerWindowConfig> = {
+  cashflows: {
+    limit: 3000,
+    orderBy: 'date',
+    label: 'transaksi arus kas',
+    affectsTotals: true,
+  },
+  invoices: {
+    limit: 3000,
+    orderBy: 'periodMonth',
+    label: 'tagihan taruna',
+    affectsTotals: true,
+  },
+  auditLogs: {
+    limit: 400,
+    orderBy: 'createdAt',
+    label: 'jejak audit',
+    affectsTotals: false,
+  },
+  bankStatements: {
+    limit: 1000,
+    orderBy: 'date',
+    label: 'mutasi bank',
+    affectsTotals: false,
+  },
+};
+
+/** Tambahan dokumen setiap kali pengguna menekan "muat lebih banyak". */
+export const PAGE_STEP = 2000;
+
+export function initialWindowLimits(): Record<string, number> {
+  const result: Record<string, number> = {};
+  for (const [name, cfg] of Object.entries(LISTENER_WINDOW)) {
+    result[name] = cfg.limit;
+  }
+  return result;
+}
+
+export interface DataWindowState {
+  /** Nama koleksi yang datanya terpotong. */
+  truncated: string[];
+  /** true bila ada koleksi yang memengaruhi total dan datanya terpotong. */
+  totalsIncomplete: boolean;
+  /** Jumlah dokumen yang sedang dimuat per koleksi. */
+  loaded: Record<string, number>;
+}
+
+export function buildDataWindowState(
+  truncatedMap: Record<string, boolean>,
+  loadedMap: Record<string, number>
+): DataWindowState {
+  const truncated = Object.entries(truncatedMap)
+    .filter(([, isTruncated]) => isTruncated)
+    .map(([name]) => name);
+
+  const totalsIncomplete = truncated.some((name) => LISTENER_WINDOW[name]?.affectsTotals === true);
+
+  return { truncated, totalsIncomplete, loaded: loadedMap };
+}
+
+export function describeTruncation(names: string[]): string {
+  return names
+    .map((name) => LISTENER_WINDOW[name]?.label ?? name)
+    .join(', ');
+}

@@ -1,8 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Lock, Search, ShieldCheck } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
+import {
+  INTEGRITY_LABELS,
+  IntegrityVerdict,
+  summarizeVerdicts,
+  verifyAuditChain,
+  verifyAuditLogIntegrity,
+  verifyCashflowIntegrity,
+} from '../services/integrity';
 import { AuditAction, ROLE_LABELS } from '../types/finance';
-import { formatDateID, formatIDR } from '../utils/financeRules';
+import { formatDateID, formatIDR, formatTimeID } from '../utils/financeRules';
 
 const ACTION_LABELS: Record<AuditAction, string> = {
   catat_transaksi: 'Transaksi Arus Kas',
@@ -25,11 +33,51 @@ const ACTION_LABELS: Record<AuditAction, string> = {
   ubah_peran: 'Hak Akses RBAC',
 };
 
+const INTEGRITY_STYLES: Record<string, string> = {
+  cocok: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  tidak_cocok: 'bg-red-50 text-red-800 border-red-200',
+  tanpa_hash: 'bg-amber-50 text-amber-800 border-amber-200',
+  gagal: 'bg-slate-100 text-slate-700 border-slate-300',
+};
+
+function IntegrityCell({
+  verdict,
+  verifying,
+}: {
+  verdict: IntegrityVerdict | undefined;
+  verifying: boolean;
+}) {
+  if (verifying || !verdict) {
+    return <span className="text-slate-400">memeriksa…</span>;
+  }
+  const status = verdict.status;
+  const title =
+    status === 'cocok'
+      ? `Sidik tersimpan sama dengan hitung ulang: ${verdict.computed}`
+      : status === 'tidak_cocok'
+        ? `Tersimpan: ${verdict.stored}\nHitung ulang: ${verdict.computed}`
+        : status === 'gagal'
+          ? 'Verifikasi entri ini gagal dijalankan. Coba buka ulang halaman ini.'
+          : 'Entri lama tidak memiliki sidik SHA-256 yang dapat diverifikasi.';
+  return (
+    <span className="inline-flex flex-col items-end gap-0.5" title={title}>
+      <span className={`inline-block px-1.5 py-0.5 rounded border text-[10px] font-semibold ${INTEGRITY_STYLES[status]}`}>
+        {INTEGRITY_LABELS[status]}
+      </span>
+      <span className="text-[10px] text-slate-400">{verdict.stored.slice(0, 12) || '—'}…</span>
+    </span>
+  );
+}
+
 export function AuditView() {
-  const { auditLogs, cashflows } = useFinance();
+  const { auditLogs, cashflows, dataWindow } = useFinance();
   const [viewMode, setViewMode] = useState<'audit' | 'pembayaran'>('audit');
   const [actionFilter, setActionFilter] = useState<'semua' | AuditAction>('semua');
   const [searchQuery, setSearchQuery] = useState('');
+  const [verifiedLogs, setVerifiedLogs] = useState<Record<string, IntegrityVerdict>>({});
+  const [verifiedPayments, setVerifiedPayments] = useState<Record<string, IntegrityVerdict>>({});
+  const [verifying, setVerifying] = useState(true);
+  const [verifyProgress, setVerifyProgress] = useState({ done: 0, total: 0 });
 
   const filteredLogs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -64,24 +112,103 @@ export function AuditView() {
     });
   }, [cashflows, searchQuery]);
 
+  // K-4: hitung ulang sidik saat data dibaca. Diverifikasi bertahap agar satu
+  // entri gagal tidak membuang seluruh hasil dan UI tidak terkunci "memeriksa…".
+  useEffect(() => {
+    let cancelled = false;
+    const logVerdicts: Record<string, IntegrityVerdict> = {};
+    const txVerdicts: Record<string, IntegrityVerdict> = {};
+
+    const logTasks = auditLogs.map((log) => async () => {
+      try {
+        logVerdicts[log.id] = await verifyAuditLogIntegrity(log);
+      } catch {
+        logVerdicts[log.id] = { status: 'gagal', stored: log.integrityHash, computed: '' };
+      }
+    });
+    const txTasks = paymentHistory.map((tx) => async () => {
+      try {
+        txVerdicts[tx.id] = await verifyCashflowIntegrity(tx);
+      } catch {
+        txVerdicts[tx.id] = { status: 'gagal', stored: tx.integrityHash, computed: '' };
+      }
+    });
+    const tasks = [...logTasks, ...txTasks];
+    const CHUNK = 25;
+
+    setVerifying(true);
+    setVerifiedLogs({});
+    setVerifiedPayments({});
+    setVerifyProgress({ done: 0, total: tasks.length });
+
+    const run = async () => {
+      for (let i = 0; i < tasks.length; i += CHUNK) {
+        await Promise.all(tasks.slice(i, i + CHUNK).map((task) => task()));
+        if (cancelled) return;
+        setVerifiedLogs({ ...logVerdicts });
+        setVerifiedPayments({ ...txVerdicts });
+        setVerifyProgress({ done: Math.min(i + CHUNK, tasks.length), total: tasks.length });
+      }
+      if (!cancelled) setVerifying(false);
+    };
+    void run();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [auditLogs, paymentHistory]);
+
+  const integritySummary = useMemo(
+    () =>
+      summarizeVerdicts(
+        auditLogs.map((log) => verifiedLogs[log.id]).filter((v): v is IntegrityVerdict => Boolean(v))
+      ),
+    [auditLogs, verifiedLogs]
+  );
+
+  const chainVerdict = useMemo(() => verifyAuditChain(auditLogs), [auditLogs]);
+
   return (
     <div className="space-y-6">
-      {/* Encryption & Immutable Audit Trust Strip */}
       <section className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-start gap-3">
           <ShieldCheck className="w-5 h-5 text-[#0F3D73] shrink-0 mt-0.5" aria-hidden="true" />
           <div>
             <h2 className="text-sm font-bold text-slate-900">
-              Transparansi Audit Internal & Integritas Data Terenkripsi
+              Transparansi Audit Internal & Integritas Data
             </h2>
             <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-              Setiap transaksi dan perubahan dicatat permanen (immutable — tidak dapat dihapus atau diubah melalui aturan keamanan Cloud Firestore) dengan sidik hash SHA-256 dan enkripsi AES-GCM untuk data sensitif wali murid.
+              Setiap transaksi dan perubahan dicatat permanen (immutable — tidak dapat dihapus atau diubah melalui aturan keamanan Cloud Firestore). Sidik SHA-256 dihitung ulang saat halaman ini dibuka: status <b>Konsisten</b> berarti isi dokumen masih sama dengan sidik yang tersimpan — bukan bukti keaslian atau tanda tangan digital. Kontak wali murid dipisahkan ke koleksi tersendiri yang tidak dapat dibaca peran Auditor.
             </p>
+            <p className="text-[11px] text-slate-500 mt-1.5">
+              Batas jujur: rantai hash dan tautan pendahulu diperiksa ulang, tetapi keduanya belum ditandatangani dengan rahasia server. Orang yang memiliki akses tulis masih dapat membuat entri baru yang tampak sah; yang tidak bisa lagi adalah mengubah atau menghapus entri lama tanpa rantai terdeteksi. Jaminan keaslian penuh tetap butuh penandatanganan di server.
+            </p>
+            <p className="text-xs text-slate-700 mt-2 font-semibold" aria-live="polite">
+              {verifying
+                ? `Memeriksa sidik jejak audit… (${verifyProgress.done}/${verifyProgress.total})`
+                : `Jejak audit: ${integritySummary.cocok} cocok · ${integritySummary.tidakCocok} tidak cocok · ${integritySummary.tanpaHash} tanpa hash${integritySummary.gagal > 0 ? ` · ${integritySummary.gagal} gagal diperiksa` : ''} (${integritySummary.persenCocok}% dari yang dapat diverifikasi)`}
+            </p>
+            <p
+              className={`text-[11px] mt-1 ${
+                chainVerdict.status === 'putus'
+                  ? 'text-red-700 font-semibold'
+                  : chainVerdict.status === 'bercabang'
+                    ? 'text-amber-700 font-semibold'
+                    : 'text-slate-500'
+              }`}
+            >
+              Rantai hash: {chainVerdict.status.replace('_', ' ')} — {chainVerdict.detail}
+            </p>
+            {dataWindow.truncated.includes('auditLogs') && (
+              <p className="text-[11px] text-amber-700 mt-1">
+                Hanya {dataWindow.loaded.auditLogs ?? 400} entri audit terbaru yang dimuat. Tautan ke entri di luar jendela ini tidak dapat diperiksa, jadi status “utuh” berlaku untuk jendela tersebut — bukan seluruh riwayat.
+              </p>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-2 text-xs font-mono text-slate-600 shrink-0">
           <Lock className="w-4 h-4 text-emerald-700" aria-hidden="true" />
-          <span>AES-GCM-256 · SHA-256</span>
+          <span>SHA-256 · PII terisolasi</span>
         </div>
       </section>
 
@@ -148,14 +275,14 @@ export function AuditView() {
                   <th className="py-3 px-3">Petugas & Peran</th>
                   <th className="py-3 px-3">Aktivitas & Rincian</th>
                   <th className="py-3 px-3 text-right">Nominal</th>
-                  <th className="py-3 px-3 text-right">Sidik SHA-256</th>
+                  <th className="py-3 px-3 text-right">Verifikasi Sidik</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
                 {filteredLogs.map((log) => (
                   <tr key={log.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-3 text-xs font-mono tabular-nums text-slate-600 whitespace-nowrap">
-                      {formatDateID(log.createdAt)} · {log.createdAt.slice(11, 16)}
+                    <td className="py-3 px-3 text-xs num-amount text-slate-600 whitespace-nowrap">
+                      {formatDateID(log.createdAt)} · {formatTimeID(log.createdAt)}
                     </td>
                     <td className="py-3 px-3 min-w-[170px]">
                       <p className="font-semibold text-slate-900 text-xs">{log.actorName}</p>
@@ -165,11 +292,11 @@ export function AuditView() {
                       <p className="text-xs font-semibold text-[#0F3D73]">{ACTION_LABELS[log.action]}</p>
                       <p className="text-xs text-slate-700 mt-0.5">{log.summary}</p>
                     </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums text-xs font-semibold text-slate-900 whitespace-nowrap">
+                    <td className="py-3 px-3 text-right num-amount text-xs font-semibold text-slate-900 whitespace-nowrap">
                       {log.amount > 0 ? formatIDR(log.amount) : '-'}
                     </td>
-                    <td className="py-3 px-3 text-right font-mono text-xs text-slate-500 whitespace-nowrap">
-                      {log.integrityHash.slice(0, 12)}…
+                    <td className="py-3 px-3 text-right font-mono text-xs whitespace-nowrap">
+                      <IntegrityCell verdict={verifiedLogs[log.id]} verifying={verifying} />
                     </td>
                   </tr>
                 ))}
@@ -193,13 +320,13 @@ export function AuditView() {
                   <th className="py-3 px-3">Rincian Pembayaran Taruna</th>
                   <th className="py-3 px-3">Metode · Penerima</th>
                   <th className="py-3 px-3 text-right">Nominal</th>
-                  <th className="py-3 px-3 text-right">Hash Integritas</th>
+                  <th className="py-3 px-3 text-right">Verifikasi Sidik</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
                 {paymentHistory.map((tx) => (
                   <tr key={tx.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-3 text-xs font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                    <td className="py-3 px-3 text-xs num-amount text-slate-600 whitespace-nowrap">
                       {formatDateID(tx.date)}
                     </td>
                     <td className="py-3 px-3 text-xs font-mono text-slate-800 whitespace-nowrap">
@@ -212,11 +339,11 @@ export function AuditView() {
                     <td className="py-3 px-3 text-xs text-slate-600 whitespace-nowrap">
                       {tx.paymentMethod.toUpperCase()} · {tx.recordedByName}
                     </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold text-emerald-700 whitespace-nowrap">
+                    <td className="py-3 px-3 text-right num-amount font-semibold text-emerald-700 whitespace-nowrap">
                       {formatIDR(tx.amount)}
                     </td>
-                    <td className="py-3 px-3 text-right font-mono text-xs text-slate-500 whitespace-nowrap">
-                      {tx.integrityHash.slice(0, 12)}…
+                    <td className="py-3 px-3 text-right font-mono text-xs whitespace-nowrap">
+                      <IntegrityCell verdict={verifiedPayments[tx.id]} verifying={verifying} />
                     </td>
                   </tr>
                 ))}

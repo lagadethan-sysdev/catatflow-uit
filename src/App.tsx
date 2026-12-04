@@ -3,6 +3,7 @@ import { FileDown, Menu, X } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FinanceProvider, useFinance } from './context/FinanceContext';
 import { LoginScreen } from './components/LoginScreen';
+import { AccessDeniedScreen } from './components/AccessDeniedScreen';
 import { NavSection, Sidebar } from './components/Sidebar';
 import { DashboardView } from './components/DashboardView';
 import { CashflowView } from './components/CashflowView';
@@ -14,6 +15,7 @@ import { AuditView } from './components/AuditView';
 import { MasterDataView } from './components/MasterDataView';
 import { SettingsView } from './components/SettingsView';
 import { SCHOOL_NAME } from './types/finance';
+import { describeTruncation } from './services/listenerWindow';
 import {
   computeFundBalances,
   computeMonthlyRecap,
@@ -48,6 +50,11 @@ function WorkspaceShell() {
     clearStatusMessage,
     errorMessage,
     clearErrorMessage,
+    demoStorageError,
+    clearDemoStorageError,
+    dataWindow,
+    loadMoreData,
+    loadAllData,
   } = useFinance();
 
   const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
@@ -69,6 +76,10 @@ function WorkspaceShell() {
         <p className="text-sm font-medium text-slate-600">Memuat sistem keuangan sekolah...</p>
       </div>
     );
+  }
+
+  if (mode === 'unregistered') {
+    return <AccessDeniedScreen />;
   }
 
   if (mode === 'unauthenticated' || !currentUser) {
@@ -99,9 +110,11 @@ function WorkspaceShell() {
               <Menu className="w-5 h-5" aria-hidden="true" />
             </button>
             <div className="min-w-0">
-              <p className="text-xs text-slate-500 truncate hidden sm:block">
-                {SCHOOL_NAME} / {meta.breadcrumb}
-              </p>
+              {activeSection !== 'dashboard' && (
+                <p className="text-xs text-slate-500 truncate hidden sm:block">
+                  {SCHOOL_NAME} / {meta.breadcrumb}
+                </p>
+              )}
               <h1 className="text-base sm:text-lg font-bold text-slate-900 truncate">
                 {meta.title}
               </h1>
@@ -131,6 +144,12 @@ function WorkspaceShell() {
 
             <button
               type="button"
+              disabled={dataWindow.totalsIncomplete}
+              title={
+                dataWindow.totalsIncomplete
+                  ? 'Laporan dinonaktifkan karena data belum lengkap. Muat seluruh data terlebih dahulu.'
+                  : 'Unduh rekap PDF bulan terpilih'
+              }
               onClick={() =>
                 exportCashflowRecapPDF(
                   selectedMonth,
@@ -140,7 +159,7 @@ function WorkspaceShell() {
                   fundBalances
                 )
               }
-              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#142F54] rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#142F54] rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
               Unduh PDF Bulanan
@@ -150,6 +169,43 @@ function WorkspaceShell() {
 
         {/* Main Viewport */}
         <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-[1440px] w-full mx-auto">
+          {dataWindow.truncated.length > 0 && (
+            <div
+              role="alert"
+              className="mb-5 px-4 py-3 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-900"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-semibold mb-1">
+                    Data dimuat sebagian: {describeTruncation(dataWindow.truncated)}
+                  </p>
+                  <p className="leading-relaxed">
+                    {dataWindow.totalsIncomplete
+                      ? 'Saldo kantong kas dan laporan tahunan belum dihitung dari seluruh riwayat. Muat seluruh data sebelum membaca angka saldo atau mengunduh laporan.'
+                      : 'Daftar dibatasi pada dokumen terbaru untuk menghemat kuota baca. Data lama dapat dimuat bila diperlukan.'}
+                  </p>
+                </div>
+                <div className="flex gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => dataWindow.truncated.forEach((col) => loadMoreData(col))}
+                    className="px-3 py-1.5 text-xs font-semibold text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-lg whitespace-nowrap"
+                  >
+                    Muat lebih banyak
+                  </button>
+                  <button
+                    type="button"
+                    onClick={loadAllData}
+                    title="Memuat seluruh riwayat. Kuota baca Firestore akan terpakai lebih besar."
+                    className="px-3 py-1.5 text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-lg whitespace-nowrap"
+                  >
+                    Muat semua
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {statusMessage && (
             <div
               role="status"
@@ -184,8 +240,25 @@ function WorkspaceShell() {
             </div>
           )}
 
+          {demoStorageError && (
+            <div
+              role="alert"
+              className="mb-5 px-4 py-3 rounded-lg bg-red-50 border border-red-200 text-xs font-medium text-red-900 flex items-center justify-between gap-3"
+            >
+              <span>{demoStorageError}</span>
+              <button
+                type="button"
+                onClick={clearDemoStorageError}
+                aria-label="Tutup peringatan penyimpanan demo"
+                className="text-red-700 hover:text-red-950"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
           {activeSection === 'dashboard' && <DashboardView onNavigate={setActiveSection} />}
-          {activeSection === 'cashflow' && <CashflowView />}
+          {activeSection === 'cashflow' && <CashflowView onNavigate={setActiveSection} />}
           {activeSection === 'closing' && <ClosingView />}
           {activeSection === 'cadets' && <CadetDuesView />}
           {activeSection === 'advances' && <AdvancesCalendarView />}

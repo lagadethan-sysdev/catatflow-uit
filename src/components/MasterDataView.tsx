@@ -5,6 +5,7 @@ import {
   Cadet,
   CadetMajor,
   CadetStatus,
+  DEFAULT_CADET_MAJORS,
   GradeLevel,
   SchoolClass,
 } from '../types/finance';
@@ -27,12 +28,13 @@ export function MasterDataView() {
     updateClass,
     toggleClassActive,
     deleteClass,
+    renameMajor,
     addCadet,
     updateCadet,
     deleteCadet,
   } = useFinance();
 
-  const [subTab, setSubTab] = useState<'taruna' | 'kelas'>('taruna');
+  const [subTab, setSubTab] = useState<'taruna' | 'kelas' | 'kompetensi'>('taruna');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Cadet modal state (Add / Edit)
@@ -54,6 +56,11 @@ export function MasterDataView() {
   const [clsMajor, setClsMajor] = useState<CadetMajor>('Nautika Kapal Niaga');
   const [clsHomeroom, setClsHomeroom] = useState('');
   const [clsYear, setClsYear] = useState('2026/2027');
+
+  // Kompetensi keahlian modal state (rename in one go)
+  const [editingMajor, setEditingMajor] = useState<string | null>(null);
+  const [majorName, setMajorName] = useState('');
+  const [savingMajor, setSavingMajor] = useState(false);
 
   const canManageMaster = currentUser
     ? canPerformAction(currentUser.role, 'manage_master_data')
@@ -116,13 +123,45 @@ export function MasterDataView() {
       .sort((a, b) => a.gradeLevel.localeCompare(b.gradeLevel) || a.name.localeCompare(b.name));
   }, [classes, searchQuery]);
 
+  const majorRows = useMemo(() => {
+    const map = new Map<string, { classes: number; cadets: number }>();
+    for (const cls of classes) {
+      if (!cls.major) continue;
+      const row = map.get(cls.major) ?? { classes: 0, cadets: 0 };
+      row.classes += 1;
+      map.set(cls.major, row);
+    }
+    for (const cadet of cadets) {
+      if (!cadet.major) continue;
+      const row = map.get(cadet.major) ?? { classes: 0, cadets: 0 };
+      row.cadets += 1;
+      map.set(cadet.major, row);
+    }
+    return [...map.entries()]
+      .map(([name, counts]) => ({ name, ...counts }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [classes, cadets]);
+
+  const majorOptions = useMemo(() => {
+    const names = new Set<string>(DEFAULT_CADET_MAJORS);
+    for (const row of majorRows) names.add(row.name);
+    if (cMajor) names.add(cMajor);
+    if (clsMajor) names.add(clsMajor);
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }, [majorRows, cMajor, clsMajor]);
+
+  const filteredMajors = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return majorRows.filter((row) => !q || row.name.toLowerCase().includes(q));
+  }, [majorRows, searchQuery]);
+
   const openAddCadetModal = () => {
     const defaultClass = activeClasses[0] ?? classes[0];
     setEditingCadet(null);
     setCNis('');
     setCName('');
     setCClassId(defaultClass?.id ?? '');
-    setCMajor(defaultClass?.major ?? 'Nautika Kapal Niaga');
+    setCMajor(defaultClass?.major ?? majorOptions[0] ?? DEFAULT_CADET_MAJORS[0]);
     setCGuardian('');
     setCPhone('');
     setCStatus('aktif');
@@ -189,7 +228,7 @@ export function MasterDataView() {
     setEditingClass(null);
     setClsName('');
     setClsGrade('X');
-    setClsMajor('Nautika Kapal Niaga');
+    setClsMajor(majorOptions[0] ?? DEFAULT_CADET_MAJORS[0]);
     setClsHomeroom('');
     setClsYear('2026/2027');
     setShowClassModal(true);
@@ -223,13 +262,28 @@ export function MasterDataView() {
     }
   };
 
+  const openRenameMajorModal = (major: string) => {
+    setEditingMajor(major);
+    setMajorName(major);
+    setSavingMajor(false);
+  };
+
+  const handleRenameMajorSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingMajor) return;
+    setSavingMajor(true);
+    const ok = await renameMajor(editingMajor, majorName);
+    setSavingMajor(false);
+    if (ok) setEditingMajor(null);
+  };
+
   return (
     <div className="space-y-6">
       {/* Overview Strip */}
       <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <p className="text-xs font-medium text-slate-500">Total Taruna Terdaftar</p>
-          <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1.5">
+          <p className="text-2xl font-bold num-amount text-slate-900 mt-1.5">
             {cadets.length} Taruna
           </p>
           <p className="text-xs text-slate-500 mt-1">
@@ -238,7 +292,7 @@ export function MasterDataView() {
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <p className="text-xs font-medium text-slate-500">Total Rombongan Kelas</p>
-          <p className="text-2xl font-bold font-mono tabular-nums text-[#0F3D73] mt-1.5">
+          <p className="text-2xl font-bold num-amount text-[#0F3D73] mt-1.5">
             {classes.length} Kelas
           </p>
           <p className="text-xs text-slate-500 mt-1">
@@ -276,6 +330,15 @@ export function MasterDataView() {
             >
               Master Data Kelas ({classes.length})
             </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('kompetensi')}
+              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                subTab === 'kompetensi' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Kompetensi Keahlian ({majorRows.length})
+            </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -312,8 +375,10 @@ export function MasterDataView() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-4">
           <p className="text-xs text-slate-500">
             {subTab === 'taruna'
-              ? 'Data induk taruna dan kontak wali murid terenkripsi AES-GCM.'
-              : 'Daftar rombongan kelas, tingkat, program keahlian, dan wali kelas.'}
+              ? 'Data induk taruna; kontak wali murid terpisah dan tidak dapat dibaca Auditor.'
+              : subTab === 'kompetensi'
+                ? 'Daftar kompetensi keahlian beserta jumlah kelas dan taruna. Ubah nama di sini akan memperbarui semua kelas dan taruna terkait.'
+                : 'Daftar rombongan kelas, tingkat, kompetensi keahlian, dan wali kelas.'}
           </p>
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
@@ -321,7 +386,13 @@ export function MasterDataView() {
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={subTab === 'taruna' ? 'Cari nama taruna, NIS, kelas...' : 'Cari nama kelas, wali kelas...'}
+              placeholder={
+                subTab === 'taruna'
+                  ? 'Cari nama taruna, NIS, kelas...'
+                  : subTab === 'kompetensi'
+                    ? 'Cari kompetensi keahlian...'
+                    : 'Cari nama kelas, wali kelas...'
+              }
               aria-label="Cari master data"
               className="pl-9 pr-3 py-2 text-xs w-full sm:w-64 bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
             />
@@ -336,8 +407,8 @@ export function MasterDataView() {
                 <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
                   <th className="py-3 px-2.5">Taruna</th>
                   <th className="py-3 px-2.5 whitespace-nowrap">Kelas</th>
-                  <th className="py-3 px-2.5">Program Keahlian</th>
-                  <th className="py-3 px-2.5">Wali Murid & WA (Terenkripsi)</th>
+                  <th className="py-3 px-2.5">Kompetensi Keahlian</th>
+                  <th className="py-3 px-2.5">Wali Murid & WA</th>
                   <th className="py-3 px-2.5 whitespace-nowrap">Status</th>
                   {canManageMaster && <th className="py-3 px-2.5 text-right whitespace-nowrap">Aksi</th>}
                 </tr>
@@ -358,7 +429,9 @@ export function MasterDataView() {
                     <td className="py-3 px-2.5">
                       <p className="font-medium text-slate-900 text-xs leading-snug">{cadet.guardianName}</p>
                       <p className="text-xs font-mono text-slate-500 mt-0.5">
-                        {maskPhoneNumber(cadet.guardianPhonePlain || '')} · AES-GCM
+                        {cadet.guardianPhonePlain
+                          ? `${maskPhoneNumber(cadet.guardianPhonePlain)} · terkunci`
+                          : 'Tidak berhak melihat nomor'}
                       </p>
                     </td>
                     <td className="py-3 px-2.5 text-xs whitespace-nowrap">
@@ -419,7 +492,7 @@ export function MasterDataView() {
                 <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
                   <th className="py-3 px-2.5 whitespace-nowrap">Nama Kelas</th>
                   <th className="py-3 px-2.5 whitespace-nowrap">Tingkat</th>
-                  <th className="py-3 px-2.5">Program Keahlian</th>
+                  <th className="py-3 px-2.5">Kompetensi Keahlian</th>
                   <th className="py-3 px-2.5">Wali Kelas</th>
                   <th className="py-3 px-2.5 whitespace-nowrap">Tahun Ajaran</th>
                   <th className="py-3 px-2.5 text-right whitespace-nowrap">Taruna</th>
@@ -447,7 +520,7 @@ export function MasterDataView() {
                       <td className="py-3 px-2.5 text-xs font-mono text-slate-600 whitespace-nowrap">
                         {cls.academicYear}
                       </td>
-                      <td className="py-3 px-2.5 text-right text-xs font-mono tabular-nums font-semibold text-slate-800 whitespace-nowrap">
+                      <td className="py-3 px-2.5 text-right text-xs num-amount font-semibold text-slate-800 whitespace-nowrap">
                         {memberCount}
                       </td>
                       <td className="py-3 px-2.5 text-xs whitespace-nowrap">
@@ -498,9 +571,55 @@ export function MasterDataView() {
             </table>
           </div>
         )}
+        {/* TAB 3: Kompetensi Keahlian */}
+        {subTab === 'kompetensi' && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
+                  <th className="py-3 px-2.5">Kompetensi Keahlian</th>
+                  <th className="py-3 px-2.5 text-right whitespace-nowrap">Kelas</th>
+                  <th className="py-3 px-2.5 text-right whitespace-nowrap">Taruna</th>
+                  {canManageMaster && <th className="py-3 px-2.5 text-right whitespace-nowrap">Aksi</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-sm">
+                {filteredMajors.map((row) => (
+                  <tr key={row.name} className="hover:bg-slate-50/70">
+                    <td className="py-3 px-2.5 font-semibold text-slate-900">{row.name}</td>
+                    <td className="py-3 px-2.5 text-right text-xs num-amount text-slate-700 whitespace-nowrap">
+                      {row.classes}
+                    </td>
+                    <td className="py-3 px-2.5 text-right text-xs num-amount text-slate-700 whitespace-nowrap">
+                      {row.cadets}
+                    </td>
+                    {canManageMaster && (
+                      <td className="py-3 px-2.5 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => openRenameMajorModal(row.name)}
+                          aria-label={`Ubah nama kompetensi keahlian ${row.name}`}
+                          className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-[#0F3D73] hover:bg-slate-100 rounded-md transition-colors"
+                        >
+                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                          Ubah Nama
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+                {filteredMajors.length === 0 && (
+                  <tr>
+                    <td colSpan={canManageMaster ? 4 : 3} className="py-10 text-center text-sm text-slate-500">
+                      Belum ada kompetensi keahlian yang sesuai.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
-
-      {/* Add / Edit Cadet Modal */}
       {showCadetModal && (
         <div
           role="dialog"
@@ -572,7 +691,7 @@ export function MasterDataView() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="mc-major" className="block text-xs font-semibold text-slate-700 mb-1">
-                    Program Keahlian
+                    Kompetensi Keahlian
                   </label>
                   <select
                     id="mc-major"
@@ -580,9 +699,11 @@ export function MasterDataView() {
                     onChange={(e) => setCMajor(e.target.value as CadetMajor)}
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                   >
-                    <option value="Nautika Kapal Niaga">Nautika Kapal Niaga</option>
-                    <option value="Teknika Kapal Niaga">Teknika Kapal Niaga</option>
-                    <option value="Agribisnis Perikanan">Agribisnis Perikanan</option>
+                    {majorOptions.map((major) => (
+                      <option key={major} value={major}>
+                        {major}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
@@ -616,14 +737,13 @@ export function MasterDataView() {
               </div>
               <div>
                 <label htmlFor="mc-phone" className="block text-xs font-semibold text-slate-700 mb-1">
-                  Nomor WhatsApp Wali (Terenkripsi AES-GCM)
+                  Nomor WhatsApp Wali (hanya Admin, Bendahara & Staf TU)
                 </label>
                 <input
                   id="mc-phone"
-                  required={!editingCadet}
+                  placeholder={editingCadet ? 'Kosongkan jika nomor WA tetap' : '0812xxxxxxxx'}
                   value={cPhone}
                   onChange={(e) => setCPhone(e.target.value)}
-                  placeholder={editingCadet ? 'Kosongkan jika nomor WA tetap' : '0812xxxxxxxx'}
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono"
                 />
               </div>
@@ -706,7 +826,7 @@ export function MasterDataView() {
               </div>
               <div>
                 <label htmlFor="cls-major" className="block text-xs font-semibold text-slate-700 mb-1">
-                  Program Keahlian
+                  Kompetensi Keahlian
                 </label>
                 <select
                   id="cls-major"
@@ -714,9 +834,11 @@ export function MasterDataView() {
                   onChange={(e) => setClsMajor(e.target.value as CadetMajor)}
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                 >
-                  <option value="Nautika Kapal Niaga">Nautika Kapal Niaga</option>
-                  <option value="Teknika Kapal Niaga">Teknika Kapal Niaga</option>
-                  <option value="Agribisnis Perikanan">Agribisnis Perikanan</option>
+                  {majorOptions.map((major) => (
+                    <option key={major} value={major}>
+                      {major}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div>
@@ -759,6 +881,67 @@ export function MasterDataView() {
                   className="px-4 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#142F54] rounded-lg"
                 >
                   {editingClass ? 'Simpan Perubahan' : 'Simpan Kelas'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Rename Kompetensi Keahlian Modal */}
+      {editingMajor && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-rename-major-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50"
+        >
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md p-6">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-200">
+              <h3 id="modal-rename-major-title" className="text-base font-bold text-slate-900">
+                Ubah Nama Kompetensi Keahlian
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingMajor(null)}
+                aria-label="Tutup dialog kompetensi keahlian"
+                className="p-1 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+            <form onSubmit={handleRenameMajorSubmit} className="mt-4 space-y-3.5">
+              <div>
+                <label htmlFor="major-name" className="block text-xs font-semibold text-slate-700 mb-1">
+                  Nama Kompetensi Keahlian
+                </label>
+                <input
+                  id="major-name"
+                  required
+                  maxLength={60}
+                  value={majorName}
+                  onChange={(e) => setMajorName(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                />
+                <p className="text-xs text-slate-500 mt-1">
+                  Nama ini dipakai di {majorRows.find((r) => r.name === editingMajor)?.classes ?? 0} kelas dan{' '}
+                  {majorRows.find((r) => r.name === editingMajor)?.cadets ?? 0} taruna. Semua akan diperbarui sekaligus.
+                </p>
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setEditingMajor(null)}
+                  className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingMajor}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#142F54] rounded-lg disabled:opacity-60"
+                >
+                  {savingMajor ? 'Menyimpan...' : 'Simpan Nama'}
                 </button>
               </div>
             </form>

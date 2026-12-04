@@ -1,5 +1,29 @@
-import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
+import type { jsPDF as JsPdfClass } from 'jspdf';
+
+type JsPdfDocument = InstanceType<typeof JsPdfClass>;
+type AutoTableFn = typeof import('jspdf-autotable').default;
+
+let pdfLibPromise: Promise<{ jsPDF: typeof JsPdfClass; autoTable: AutoTableFn }> | null = null;
+
+/**
+ * M-4 — jspdf dan jspdf-autotable dimuat hanya saat pengguna benar-benar
+ * mencetak. Hasilnya di-cache supaya cetak berikutnya tidak mengunduh ulang.
+ */
+async function loadPdfLibs() {
+  if (!pdfLibPromise) {
+    pdfLibPromise = Promise.all([import('jspdf'), import('jspdf-autotable')])
+      .then(([jspdf, autotable]) => ({
+        jsPDF: jspdf.jsPDF,
+        autoTable: autotable.default,
+      }))
+      .catch((err) => {
+        // Kegagalan jaringan bersifat sementara; jangan simpan cache negatif.
+        pdfLibPromise = null;
+        throw err;
+      });
+  }
+  return pdfLibPromise;
+}
 import {
   AcademicYearReport,
   BankStatementMutation,
@@ -31,7 +55,7 @@ import {
   requiresStampDuty,
 } from './financeRules';
 
-function renderLetterhead(doc: jsPDF, title: string, subtitle: string): number {
+function renderLetterhead(doc: JsPdfDocument, title: string, subtitle: string): number {
   const pageWidth = doc.internal.pageSize.getWidth();
 
   doc.setFont('helvetica', 'bold');
@@ -66,7 +90,7 @@ function renderLetterhead(doc: jsPDF, title: string, subtitle: string): number {
   return 49;
 }
 
-function renderSignatureBlock(doc: jsPDF, startY: number, signerName: string) {
+function renderSignatureBlock(doc: JsPdfDocument, startY: number, signerName: string) {
   const pageHeight = doc.internal.pageSize.getHeight();
   const pageWidth = doc.internal.pageSize.getWidth();
   let y = startY + 12;
@@ -94,13 +118,14 @@ function renderSignatureBlock(doc: jsPDF, startY: number, signerName: string) {
   doc.text(signerName || 'Bendahara Sekolah', pageWidth - 82, y + 30);
 }
 
-export function exportCashflowRecapPDF(
+export async function exportCashflowRecapPDF(
   periodMonth: string,
   recap: MonthlyRecap,
   cashflows: Cashflow[],
   signerName: string,
   fundBalances: FundBalanceSummary[] = []
 ) {
+  const { jsPDF, autoTable } = await loadPdfLibs();
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const startY = renderLetterhead(
     doc,
@@ -206,11 +231,12 @@ export function exportCashflowRecapPDF(
   doc.save(`Rekap_Arus_Kas_${periodMonth}_SMK_Maritim_Kupang.pdf`);
 }
 
-export function exportBudgetReportPDF(
+export async function exportBudgetReportPDF(
   periodMonth: string,
   recap: MonthlyRecap,
   signerName: string
 ) {
+  const { jsPDF, autoTable } = await loadPdfLibs();
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const startY = renderLetterhead(
     doc,
@@ -249,12 +275,13 @@ export function exportBudgetReportPDF(
   doc.save(`Laporan_Anggaran_${periodMonth}_SMK_Maritim_Kupang.pdf`);
 }
 
-export function exportArrearsReportPDF(
+export async function exportArrearsReportPDF(
   cadets: Cadet[],
   invoices: Invoice[],
   clearances: Map<string, CadetClearance>,
   signerName: string
 ) {
+  const { jsPDF, autoTable } = await loadPdfLibs();
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const today = getTodayISO();
   const startY = renderLetterhead(
@@ -343,7 +370,7 @@ export function exportArrearsReportPDF(
   doc.save(`Laporan_Tunggakan_Taruna_${today}_SMK_Maritim_Kupang.pdf`);
 }
 
-export function exportPaymentReceiptPDF(params: {
+export async function exportPaymentReceiptPDF(params: {
   invoice: Invoice;
   cadet?: Cadet;
   paymentAmount: number;
@@ -351,6 +378,7 @@ export function exportPaymentReceiptPDF(params: {
   paymentMethod: string;
   receiverName: string;
 }) {
+  const { jsPDF, autoTable } = await loadPdfLibs();
   const { invoice, cadet, paymentAmount, referenceNo, paymentMethod, receiverName } = params;
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a5' });
   const startY = renderLetterhead(
@@ -464,12 +492,13 @@ export function exportPaymentReceiptPDF(params: {
   doc.save(`Kwitansi_${referenceNo}_${invoice.cadetNis}.pdf`);
 }
 
-export function exportGeneralLedgerPDF(
+export async function exportGeneralLedgerPDF(
   title: string,
   subtitleDetail: string,
   ledger: GeneralLedgerResult,
   signerName: string
 ) {
+  const { jsPDF, autoTable } = await loadPdfLibs();
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const startY = renderLetterhead(
     doc,
@@ -538,11 +567,12 @@ export function exportGeneralLedgerPDF(
   doc.save(`${safeName}_${ledger.periodMonth}_SMK_Maritim_Kupang.pdf`);
 }
 
-export function exportCashInspectionMinutesPDF(
+export async function exportCashInspectionMinutesPDF(
   closing: MonthlyClosing,
   fundBalances: FundBalanceSummary[],
   signerName: string
 ) {
+  const { jsPDF, autoTable } = await loadPdfLibs();
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const startY = renderLetterhead(
     doc,
@@ -634,13 +664,14 @@ export function exportCashInspectionMinutesPDF(
   doc.save(`Berita_Acara_Pemeriksaan_Kas_${closing.periodMonth}_SMK_Maritim_Kupang.pdf`);
 }
 
-export function exportCadetPaymentCardPDF(
+export async function exportCadetPaymentCardPDF(
   cadet: Cadet,
   invoices: Invoice[],
   payments: Cashflow[],
   clearance: CadetClearance,
   signerName: string
 ) {
+  const { jsPDF, autoTable } = await loadPdfLibs();
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const today = getTodayISO();
   const startY = renderLetterhead(
@@ -730,12 +761,13 @@ export function exportCadetPaymentCardPDF(
   doc.save(`Kartu_Pembayaran_${cadet.nis}_${cadet.fullName.replace(/\s+/g, '_')}.pdf`);
 }
 
-export function exportClearanceCertificatePDF(
+export async function exportClearanceCertificatePDF(
   cadet: Cadet,
   clearance: CadetClearance,
   purpose: 'Ujian Semester' | 'PKL di Kapal' | 'Pindah Sekolah',
   signerName: string
 ) {
+  const { jsPDF, autoTable } = await loadPdfLibs();
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const startY = renderLetterhead(
     doc,
@@ -759,7 +791,7 @@ export function exportClearanceCertificatePDF(
     body: [
       ['Nama Taruna', `: ${cadet.fullName}`],
       ['NIS', `: ${cadet.nis}`],
-      ['Kelas / Program Keahlian', `: ${cadet.className} / ${cadet.major}`],
+      ['Kelas / Kompetensi Keahlian', `: ${cadet.className} / ${cadet.major}`],
       ['Nama Orang Tua / Wali', `: ${cadet.guardianName}`],
       ['Total Tunggakan Aktif', `: ${formatIDR(clearance.totalArrears)}`],
       [
@@ -784,7 +816,7 @@ export function exportClearanceCertificatePDF(
   doc.save(`Surat_Kelayakan_${purpose.replace(/\s+/g, '_')}_${cadet.nis}.pdf`);
 }
 
-export function exportWeeklyBankReconciliationPDF(
+export async function exportWeeklyBankReconciliationPDF(
   periodMonth: string,
   bankLabel: string,
   summary: WeeklyBankReconciliationSummary,
@@ -792,6 +824,7 @@ export function exportWeeklyBankReconciliationPDF(
   statements: BankStatementMutation[],
   signerName: string
 ) {
+  const { jsPDF, autoTable } = await loadPdfLibs();
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const startY = renderLetterhead(
     doc,
@@ -879,10 +912,11 @@ export function exportWeeklyBankReconciliationPDF(
   doc.save(`Rekonsiliasi_Mingguan_Bank_${periodMonth}_SMK_Maritim_Kupang.pdf`);
 }
 
-export function exportAcademicYearReportPDF(
+export async function exportAcademicYearReportPDF(
   report: AcademicYearReport,
   signerName: string
 ) {
+  const { jsPDF, autoTable } = await loadPdfLibs();
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const { range } = report;
   const startY = renderLetterhead(

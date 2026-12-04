@@ -2,17 +2,21 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import {
   collection,
-  deleteDoc,
   doc,
   getDoc,
+  getDocs,
+  limit,
   onSnapshot,
+  orderBy,
   query,
+  runTransaction,
   serverTimestamp,
-  setDoc,
   Timestamp,
+  Transaction,
   updateDoc,
   where,
   writeBatch,
+  WriteBatch,
 } from 'firebase/firestore';
 import {
   AuditAction,
@@ -47,13 +51,58 @@ import {
   UserProfile,
   UserRole,
 } from '../types/finance';
-import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../services/firebase';
-import { computeIntegrityHash, decryptSensitiveField, encryptSensitiveField } from '../utils/crypto';
+import {
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  OperationType,
+  FirestoreOperationError,
+  setFirestoreErrorReporter,
+  clearFirestoreLocalCache,
+} from '../services/firebase';
+import {
+  buildDataWindowState,
+  initialWindowLimits,
+  LISTENER_WINDOW,
+  PAGE_STEP,
+} from '../services/listenerWindow';
+import {
+  buildProofDoc,
+  isDataUrl,
+  isProofRefPath,
+  PROOF_COLLECTION,
+  proofRefPath,
+} from '../services/proofStore';
+import {
+  buildCadetContactDoc,
+  CADET_CONTACT_COLLECTION,
+  canReadGuardianContacts,
+  isValidGuardianPhone,
+  normalizeGuardianPhone,
+  readCadetContactPhone,
+} from '../services/cadetContacts';
+import {
+  createAuditEntry,
+  getAuditChainHead,
+  headOf,
+  resetAuditChainHead,
+  setAuditChainHead,
+  syncAuditChainHead,
+  withAuditChainLock,
+} from './auditChain';
+import {
+  computeCashflowHash,
+  HASH_VERSION,
+  isVerifiableHash,
+} from '../services/integrity';
 import {
   applyInstallmentPayment,
+  reverseInstallmentPayment,
   buildAnnualFeeInvoiceDrafts,
   calculateAdvanceSettlement,
   canPerformAction,
+  canMatchBankStatement,
   canVerifyBankTransfer,
   emailToInviteId,
   evaluateCadetClearance,
@@ -63,15 +112,37 @@ import {
   getCurrentMonthISO,
   getInvoiceRemaining,
   getTodayISO,
+  isCadetFeeCategory,
+  nextReferenceNo,
   ParsedBankStatementDraft,
   suggestFundSourceForCategory,
   validateTransactionProof,
 } from '../utils/financeRules';
 import { buildInitialSeedData, SeedBundle } from '../data/seedData';
-
-export type AppMode = 'unauthenticated' | 'demo' | 'cloud';
+import {
+  AccessBlockInfo,
+  AddCadetInput,
+  AddCalendarDeadlineInput,
+  AddCashflowInput,
+  AddCategoryInput,
+  AddFundSourceInput,
+  AddInvoiceInput,
+  AppMode,
+  CorrectCashflowInput,
+  CreateCashAdvanceInput,
+  CreateStaffAccountInput,
+  FinanceContextValue,
+  SaveMonthlyClosingInput,
+  SchoolClassInput,
+  SettleCashAdvanceInput,
+  UpdateCadetInput,
+  UpdateTransactionProofInput,
+  UpsertBudgetInput,
+} from './financeContextTypes';
 
 const DEMO_STORAGE_KEY = 'sikeu_maritim_kupang_demo_v8';
+const DEMO_STORAGE_ERROR =
+  'Data demo gagal disimpan di browser (penyimpanan penuh atau diblokir). Perubahan tetap ada selama tab ini terbuka; ekspor data penting sebelum menutup tab.';
 
 function toIsoString(value: unknown): string {
   if (!value) return new Date().toISOString();
@@ -88,238 +159,92 @@ function makeDocId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${rand}`;
 }
 
-export interface AddCashflowInput {
-  type: TransactionType;
-  categoryId: string;
-  amount: number;
-  date: string;
-  description: string;
-  paymentMethod: PaymentMethod;
-  fundSourceId?: string;
-  referenceNo?: string;
-  proofStatus?: ProofStatus;
-  proofDataUrl?: string;
-  proofFileName?: string;
-  proofReason?: string;
+/**
+ * Ambil kepala rantai langsung dari server saat snapshot listener belum tiba.
+ * Tanpa ini, tulisan pertama setelah reload (jaringan lambat) bisa menjadi akar
+ * kedua padahal rantai sudah berjalan.
+ */
+async function fetchAuditChainHead(): Promise<{ id: string; hash: string } | null> {
+  const snapshot = await getDocs(
+    query(
+      collection(db, 'auditLogs'),
+      where('schoolId', '==', SCHOOL_ID),
+      orderBy('createdAt', 'desc'),
+      limit(1)
+    )
+  );
+  const latest = snapshot.docs[0];
+  if (!latest) return null;
+  const hash = String(latest.data().integrityHash ?? '');
+  return isVerifiableHash(hash) ? { id: latest.id, hash } : null;
 }
 
-export interface UpdateTransactionProofInput {
-  proofStatus: ProofStatus;
-  proofDataUrl: string;
-  proofFileName: string;
-  proofReason: string;
+/**
+ * Membangun dokumen `auditLogs` untuk ditulis di dalam batch yang sama dengan
+ * operasi yang dicatat — termasuk operasi HAPUS.
+ *
+ * Temuan K-3: sebelumnya tujuh jalur hapus memakai `deleteDoc` telanjang tanpa
+ * menulis jejak apa pun, sehingga transaksi pengeluaran bisa hilang tanpa bukti.
+ * Karena `auditLogs` bersifat `allow update, delete: if false`, satu-satunya cara
+ * menghilangkan jejak adalah tidak pernah menulisnya — dan itu yang ditutup di sini.
+ *
+ * `actor` dioper eksplisit (bukan dari closure) supaya tidak menambah dependensi
+ * pada setiap `useCallback`. Kepala rantai dibaca dari modul dan diambil langsung
+ * dari server bila listener belum sempat mengisinya.
+ */
+async function buildAuditLogEntry(
+  actor: UserProfile,
+  action: AuditAction,
+  entityType: string,
+  entityId: string,
+  summary: string,
+  amount: number
+): Promise<{ logId: string; data: Record<string, unknown> }> {
+  return withAuditChainLock(async () => {
+    const logId = makeDocId('log');
+    // Rantai hash: tautkan ke entri terakhir yang sudah diketahui. Bila listener
+    // belum mengisi kepala rantai, ambil dulu dari server agar tidak membuat akar kedua.
+    if (!getAuditChainHead()) {
+      setAuditChainHead(await fetchAuditChainHead());
+    }
+    const head = getAuditChainHead();
+    const entry = await createAuditEntry({
+      logId,
+      actor,
+      action,
+      entityType,
+      entityId,
+      summary,
+      amount,
+      prevLogId: head?.id ?? '',
+      prevHash: head?.hash ?? '',
+      schoolId: SCHOOL_ID,
+      createdAt: serverTimestamp(),
+    });
+    // Majukan kepala sekarang agar build berikutnya (yang sudah menunggu antrean)
+    // tidak memakai prevHash lama. Bila commit gagal, reporter mereset ke null.
+    setAuditChainHead({ id: entry.logId, hash: entry.integrityHash });
+    return { logId: entry.logId, data: entry.data };
+  });
 }
 
-export interface AddCategoryInput {
-  name: string;
-  type: TransactionType;
-  isRoutine: boolean;
-  billingCycle?: BillingCycle;
-  dueDay: number;
-  defaultAmount: number;
-  description: string;
+/**
+ * Satu-satunya pintu penulisan `auditLogs` di jalur cloud. Dipisahkan agar
+ * test penjaga bisa memastikan tidak ada batch yang menulis audit langsung
+ * tanpa hash/rantai dari `buildAuditLogEntry`.
+ */
+function stageAuditLog(writer: WriteBatch, entry: AuditLogEntry): void;
+function stageAuditLog(writer: Transaction, entry: AuditLogEntry): void;
+function stageAuditLog(writer: WriteBatch | Transaction, entry: AuditLogEntry): void {
+  (writer as WriteBatch).set(doc(db, 'auditLogs', entry.logId), entry.data);
 }
-
-export interface AddFundSourceInput {
-  name: string;
-  kind: FundSourceKind;
-  accountInfo: string;
-  openingBalance: number;
-  description: string;
-}
-
-export interface AddCadetInput {
-  nis: string;
-  fullName: string;
-  classId?: string;
-  className: string;
-  major: CadetMajor;
-  guardianName: string;
-  guardianPhone: string;
-  status: CadetStatus;
-}
-
-export interface UpdateCadetInput {
-  nis: string;
-  fullName: string;
-  classId?: string;
-  className: string;
-  major: CadetMajor;
-  guardianName: string;
-  guardianPhone?: string;
-  status: CadetStatus;
-}
-
-export interface SchoolClassInput {
-  name: string;
-  gradeLevel: GradeLevel;
-  major: CadetMajor;
-  homeroomTeacher: string;
-  academicYear: string;
-}
-
-export interface CreateStaffAccountInput {
-  displayName: string;
-  email: string;
-  role: UserRole;
-}
-
-export interface AddInvoiceInput {
-  cadetId: string;
-  categoryId: string;
-  periodMonth: string;
-  totalAmount: number;
-  discountAmount?: number;
-  discountReason?: string;
-  dueDate: string;
-  allowInstallment: boolean;
-  notes: string;
-}
-
-export interface CorrectCashflowInput {
-  description: string;
-  paymentMethod: PaymentMethod;
-  fundSourceId: string;
-  referenceNo: string;
-  correctionReason: string;
-}
-
-export interface SaveMonthlyClosingInput {
-  periodMonth: string;
-  closingDate: string;
-  bookCashBalance: number;
-  physicalCashCount: number;
-  bookBankBalance: number;
-  bankStatementBalance: number;
-  varianceNotes: string;
-  status: MonthlyClosingStatus;
-  principalName: string;
-  treasurerName: string;
-}
-
-export interface CreateCashAdvanceInput {
-  activityName: string;
-  recipientName: string;
-  fundSourceId: string;
-  categoryId: string;
-  disbursementDate: string;
-  dueDate: string;
-  advanceAmount: number;
-  paymentMethod: PaymentMethod;
-  notes?: string;
-}
-
-export interface SettleCashAdvanceInput {
-  realizedAmount: number;
-  settlementDate: string;
-  settlementNotes: string;
-}
-
-export interface AddCalendarDeadlineInput {
-  title: string;
-  category: CalendarDeadlineCategory;
-  dueDate: string;
-  notes: string;
-}
-
-export interface UpsertBudgetInput {
-  periodMonth: string;
-  categoryId: string;
-  allocatedAmount: number;
-  notes: string;
-}
-
-interface FinanceContextValue {
-  mode: AppMode;
-  authReady: boolean;
-  loadingData: boolean;
-  currentUser: UserProfile | null;
-  selectedMonth: string;
-  setSelectedMonth: (month: string) => void;
-  users: UserProfile[];
-  staffInvites: StaffInvite[];
-  classes: SchoolClass[];
-  categories: Category[];
-  fundSources: FundSource[];
-  cadets: Cadet[];
-  invoices: Invoice[];
-  cashflows: Cashflow[];
-  bankStatements: BankStatementMutation[];
-  budgets: Budget[];
-  monthlyClosings: MonthlyClosing[];
-  cashAdvances: CashAdvance[];
-  calendarDeadlines: CalendarDeadline[];
-  auditLogs: AuditLog[];
-  clearances: Map<string, CadetClearance>;
-  isMonthClosed: (periodMonth: string) => boolean;
-  statusMessage: string | null;
-  clearStatusMessage: () => void;
-  errorMessage: string | null;
-  clearErrorMessage: () => void;
-  signInWithGoogle: () => Promise<void>;
-  enterDemoMode: (role?: UserRole) => Promise<void>;
-  switchDemoRole: (role: UserRole) => void;
-  logout: () => Promise<void>;
-  seedCloudData: () => Promise<void>;
-  addCashflow: (input: AddCashflowInput) => Promise<boolean>;
-  correctCashflow: (txId: string, input: CorrectCashflowInput) => Promise<boolean>;
-  createContraCashflow: (txId: string, reason: string, date?: string) => Promise<boolean>;
-  deleteCashflow: (txId: string) => Promise<boolean>;
-  updateTransactionProof: (txId: string, input: UpdateTransactionProofInput) => Promise<boolean>;
-  toggleBankReconciled: (txId: string, reconciled: boolean, bankStatementRef?: string) => Promise<boolean>;
-  addBankStatementMutations: (items: ParsedBankStatementDraft[]) => Promise<number>;
-  matchBankStatementToCashflow: (statementId: string, cashflowId: string) => Promise<boolean>;
-  unmatchBankStatement: (statementId: string) => Promise<boolean>;
-  deleteBankStatementMutation: (statementId: string) => Promise<boolean>;
-  addCategory: (input: AddCategoryInput) => Promise<boolean>;
-  toggleCategoryActive: (categoryId: string) => Promise<boolean>;
-  deleteCategory: (categoryId: string) => Promise<boolean>;
-  syncStandardCadetFeeCategories: () => Promise<boolean>;
-  addFundSource: (input: AddFundSourceInput) => Promise<boolean>;
-  updateFundSourceOpeningBalance: (fundId: string, openingBalance: number) => Promise<boolean>;
-  toggleFundSourceActive: (fundId: string) => Promise<boolean>;
-  deleteFundSource: (fundId: string) => Promise<boolean>;
-  addClass: (input: SchoolClassInput) => Promise<boolean>;
-  updateClass: (classId: string, input: SchoolClassInput) => Promise<boolean>;
-  toggleClassActive: (classId: string) => Promise<boolean>;
-  deleteClass: (classId: string) => Promise<boolean>;
-  addCadet: (input: AddCadetInput) => Promise<boolean>;
-  updateCadet: (cadetId: string, input: UpdateCadetInput) => Promise<boolean>;
-  deleteCadet: (cadetId: string) => Promise<boolean>;
-  updateCadetStatus: (cadetId: string, status: CadetStatus) => Promise<boolean>;
-  addInvoice: (input: AddInvoiceInput) => Promise<boolean>;
-  applyInvoiceDiscount: (invoiceId: string, discountAmount: number, discountReason: string) => Promise<boolean>;
-  generateMonthlySppInvoices: (periodMonth: string) => Promise<number>;
-  generateAnnualCadetInvoices: (periodMonth: string) => Promise<number>;
-  recordInstallment: (params: {
-    invoiceId: string;
-    amount: number;
-    paymentMethod: PaymentMethod;
-    fundSourceId?: string;
-    notes?: string;
-    proofStatus?: ProofStatus;
-    proofDataUrl?: string;
-    proofFileName?: string;
-    proofReason?: string;
-  }) => Promise<{ ok: boolean; referenceNo?: string; updatedInvoice?: Invoice; error?: string }>;
-  logWhatsAppSent: (invoiceId: string, recipientName: string) => Promise<boolean>;
-  upsertBudget: (input: UpsertBudgetInput) => Promise<boolean>;
-  saveMonthlyClosing: (input: SaveMonthlyClosingInput) => Promise<MonthlyClosing | null>;
-  createCashAdvance: (input: CreateCashAdvanceInput) => Promise<boolean>;
-  settleCashAdvance: (advanceId: string, input: SettleCashAdvanceInput) => Promise<boolean>;
-  addCalendarDeadline: (input: AddCalendarDeadlineInput) => Promise<boolean>;
-  toggleCalendarDeadline: (deadlineId: string) => Promise<boolean>;
-  deleteCalendarDeadline: (deadlineId: string) => Promise<boolean>;
-  createStaffAccount: (input: CreateStaffAccountInput) => Promise<boolean>;
-  updateStaffInvite: (inviteId: string, role: UserRole, active: boolean) => Promise<boolean>;
-  deleteStaffInvite: (inviteId: string) => Promise<boolean>;
-  updateUserRole: (targetUid: string, role: UserRole, active: boolean) => Promise<boolean>;
-}
+type AuditLogEntry = { logId: string; data: Record<string, unknown> };
 
 const FinanceContext = createContext<FinanceContextValue | null>(null);
 
 export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const [mode, setMode] = useState<AppMode>('unauthenticated');
+  const [accessBlock, setAccessBlock] = useState<AccessBlockInfo | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [loadingData, setLoadingData] = useState(false);
   const [fbUser, setFbUser] = useState<User | null>(null);
@@ -342,7 +267,52 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
 
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Pesan kegagalan logout (mis. cache tidak bisa dibersihkan) bertahan satu reload.
+  const [errorMessage, setErrorMessage] = useState<string | null>(() => {
+    const warning =
+      typeof sessionStorage === 'undefined'
+        ? null
+        : sessionStorage.getItem('catatflow:cacheClearWarning');
+    if (warning && typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem('catatflow:cacheClearWarning');
+    }
+    return warning;
+  });
+  const [demoStorageError, setDemoStorageError] = useState<string | null>(null);
+
+  // Jendela listener realtime: batas jumlah dokumen per koleksi besar.
+  const [windowLimits, setWindowLimits] = useState<Record<string, number>>(initialWindowLimits);
+  const [truncatedCols, setTruncatedCols] = useState<Record<string, boolean>>({});
+  const [loadedCounts, setLoadedCounts] = useState<Record<string, number>>({});
+
+  const dataWindow = useMemo(
+    () => buildDataWindowState(truncatedCols, loadedCounts),
+    [truncatedCols, loadedCounts]
+  );
+
+  // Sinkronkan kepala rantai audit dengan data terbaru yang sudah dimuat.
+  useEffect(() => {
+    syncAuditChainHead(auditLogs);
+  }, [auditLogs]);
+
+  const loadMoreData = useCallback((colName: string) => {
+    const cfg = LISTENER_WINDOW[colName];
+    if (!cfg) return;
+    setWindowLimits((prev) => ({
+      ...prev,
+      [colName]: (prev[colName] ?? cfg.limit) + PAGE_STEP,
+    }));
+  }, []);
+
+  const loadAllData = useCallback(() => {
+    setWindowLimits((prev) => {
+      const next: Record<string, number> = { ...prev };
+      for (const name of Object.keys(LISTENER_WINDOW)) {
+        next[name] = 50000;
+      }
+      return next;
+    });
+  }, []);
 
   const notify = useCallback((msg: string) => {
     setStatusMessage(msg);
@@ -352,6 +322,28 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const notifyError = useCallback((msg: string) => {
     setErrorMessage(msg);
   }, []);
+
+  // Banyak operasi tulis berjalan dari event handler async. `handleFirestoreError`
+  // sengaja melempar agar jalur sukses tidak ikut berjalan; tanpa penangkap global
+  // kegagalan itu hanya jadi unhandled rejection dan pengguna tidak melihat apa pun.
+  useEffect(() => {
+    setFirestoreErrorReporter((error) => {
+      // Build sudah memajukan kepala secara optimistis. Bila commit gagal,
+      // entri itu tidak ada di server; paksa build berikutnya membaca ulang.
+      resetAuditChainHead();
+      notifyError(
+        `Operasi ${error.operationType} gagal pada ${error.path ?? 'dokumen'}: ${error.message}`
+      );
+    });
+    const suppressHandledRejection = (event: PromiseRejectionEvent) => {
+      if (event.reason instanceof FirestoreOperationError) event.preventDefault();
+    };
+    window.addEventListener('unhandledrejection', suppressHandledRejection);
+    return () => {
+      setFirestoreErrorReporter(null);
+      window.removeEventListener('unhandledrejection', suppressHandledRejection);
+    };
+  }, [notifyError]);
 
   const isMonthClosed = useCallback(
     (periodMonth: string) =>
@@ -369,6 +361,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           categories: partial.categories ?? categories,
           fundSources: partial.fundSources ?? fundSources,
           cadets: partial.cadets ?? cadets,
+          // Mode demo tidak memakai `cadetContacts`: nomor sudah di `guardianPhonePlain`.
+          cadetContacts: partial.cadetContacts ?? [],
           invoices: partial.invoices ?? invoices,
           cashflows: partial.cashflows ?? cashflows,
           bankStatements: partial.bankStatements ?? bankStatements,
@@ -379,8 +373,11 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           auditLogs: partial.auditLogs ?? auditLogs,
         };
         localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(merged));
+        setDemoStorageError(null);
       } catch {
-        // Ignore storage quota errors in sandboxed iframes
+        // Jangan diam: pengguna harus tahu data demo tidak tersimpan permanen.
+        // State terpisah agar toast sukses (`notify`) tidak menghapus peringatan ini.
+        setDemoStorageError(DEMO_STORAGE_ERROR);
       }
     },
     [
@@ -405,31 +402,47 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     setLoadingData(true);
     try {
       const savedRaw = localStorage.getItem(DEMO_STORAGE_KEY);
-      let bundle = savedRaw ? (JSON.parse(savedRaw) as SeedBundle) : null;
-      if (
-        !bundle ||
-        !Array.isArray(bundle.categories) ||
-        bundle.categories.length === 0 ||
-        !Array.isArray(bundle.classes) ||
-        !Array.isArray(bundle.fundSources) ||
-        bundle.fundSources.length === 0 ||
-        !Array.isArray(bundle.monthlyClosings) ||
-        !Array.isArray(bundle.cashAdvances) ||
-        !Array.isArray(bundle.calendarDeadlines) ||
-        !Array.isArray(bundle.bankStatements)
-      ) {
+      let bundle: SeedBundle | null = null;
+      if (savedRaw) {
+        try {
+          bundle = JSON.parse(savedRaw) as SeedBundle;
+        } catch {
+          // localStorage adalah input tidak tepercaya; data rusak mulai bersih.
+          localStorage.removeItem(DEMO_STORAGE_KEY);
+        }
+      }
+      const requiredArrays = [
+        'users',
+        'classes',
+        'categories',
+        'fundSources',
+        'cadets',
+        'invoices',
+        'cashflows',
+        'bankStatements',
+        'budgets',
+        'monthlyClosings',
+        'cashAdvances',
+        'calendarDeadlines',
+        'auditLogs',
+      ] as const satisfies ReadonlyArray<keyof SeedBundle>;
+      const candidate = bundle;
+      const isComplete =
+        candidate !== null &&
+        requiredArrays.every((key) => Array.isArray(candidate[key])) &&
+        candidate.users.length > 0 &&
+        candidate.categories.length > 0 &&
+        candidate.fundSources.length > 0;
+      if (!isComplete) {
         bundle = await buildInitialSeedData('demo-admin');
       } else {
-        // Ensure decrypted plain phone numbers are hydrated
-        bundle.cadets = await Promise.all(
-          bundle.cadets.map(async (c) => ({
-            ...c,
-            guardianPhonePlain: c.guardianPhonePlain || (await decryptSensitiveField(c.guardianPhoneEnc)),
-          }))
-        );
-        if (!Array.isArray(bundle.staffInvites)) {
-          bundle.staffInvites = [];
-        }
+        bundle = candidate;
+      }
+      // K-2: setelah enkripsi semu dihapus, tidak ada lagi `guardianPhoneEnc` yang
+      // perlu didekripsi. Nomor wali di mode demo sudah berupa plaintext di memori,
+      // dan di mode cloud ia hidup di koleksi `cadetContacts`.
+      if (!Array.isArray(bundle.staffInvites)) {
+        bundle.staffInvites = [];
       }
 
       setUsers(bundle.users);
@@ -450,7 +463,12 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       const matched = bundle.users.find((u) => u.role === role) ?? bundle.users[0];
       setCurrentUser({ ...matched, role });
       setMode('demo');
-      localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(bundle));
+      try {
+        localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(bundle));
+        setDemoStorageError(null);
+      } catch {
+        setDemoStorageError(DEMO_STORAGE_ERROR);
+      }
     } finally {
       setLoadingData(false);
     }
@@ -490,19 +508,23 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase() && user.emailVerified;
 
           if (!snap.exists()) {
-            let assignedRole: UserRole = isBootAdmin ? 'admin' : 'auditor';
+            // --- TEMUAN K-1: TIDAK ADA LAGI PENDAFTARAN MANDIRI ---
+            // Dulu blok ini membuat profil `auditor` aktif untuk siapa pun yang
+            // berhasil login Google, sehingga orang luar bisa membaca seluruh
+            // data keuangan dan PII taruna. Sekarang satu-satunya jalan masuk
+            // adalah undangan yang dibuat Admin Sistem di /staffInvites.
             let assignedName = (user.displayName || user.email?.split('@')[0] || 'Staf Sekolah').slice(0, 100);
             let claimedInviteId = '';
+            let invitedRole: UserRole | null = null;
 
             if (!isBootAdmin && user.email) {
               const candidateId = emailToInviteId(user.email);
               try {
-                const inviteRef = doc(db, 'staffInvites', candidateId);
-                const inviteSnap = await getDoc(inviteRef);
+                const inviteSnap = await getDoc(doc(db, 'staffInvites', candidateId));
                 if (inviteSnap.exists()) {
                   const invData = inviteSnap.data();
                   if (invData.active === true && invData.claimed === false) {
-                    assignedRole = invData.role as UserRole;
+                    invitedRole = invData.role as UserRole;
                     if (typeof invData.displayName === 'string' && invData.displayName.trim().length >= 2) {
                       assignedName = invData.displayName.trim().slice(0, 100);
                     }
@@ -510,57 +532,68 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
                   }
                 }
               } catch {
-                // No valid pre-registered invite; fall back to read-only auditor
+                // Undangan tidak terbaca / tidak ada — diperlakukan sebagai belum terdaftar.
               }
             }
 
+            const effectiveRole: UserRole | null = isBootAdmin ? 'admin' : invitedRole;
+
+            if (!effectiveRole) {
+              // Login Google sah, tetapi tidak ada undangan yang bisa diklaim.
+              // Jangan menulis apa pun ke Firestore; cukup tampilkan penjelasan.
+              setCurrentUser(null);
+              setAccessBlock({ reason: 'not_registered', email: user.email ?? '' });
+              setMode('unregistered');
+              return;
+            }
+
+            const batch = writeBatch(db);
+            batch.set(userRef, {
+              uid: user.uid,
+              email: user.email ?? '',
+              displayName: assignedName,
+              role: effectiveRole,
+              active: true,
+              inviteId: claimedInviteId,
+              schoolId: SCHOOL_ID,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
             if (claimedInviteId) {
-              const batch = writeBatch(db);
-              batch.set(userRef, {
-                uid: user.uid,
-                email: user.email ?? '',
-                displayName: assignedName,
-                role: assignedRole,
-                active: true,
-                inviteId: claimedInviteId,
-                schoolId: SCHOOL_ID,
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp(),
-              });
               batch.update(doc(db, 'staffInvites', claimedInviteId), {
                 claimed: true,
                 claimedByUid: user.uid,
                 updatedAt: serverTimestamp(),
               });
-              await batch.commit();
-            } else {
-              await setDoc(userRef, {
-                uid: user.uid,
-                email: user.email ?? '',
-                displayName: assignedName,
-                role: assignedRole,
-                active: true,
-                inviteId: '',
-                schoolId: SCHOOL_ID,
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp(),
-              });
             }
+            await batch.commit();
 
             setCurrentUser({
               id: user.uid,
               uid: user.uid,
               email: user.email ?? '',
               displayName: assignedName,
-              role: assignedRole,
+              role: effectiveRole,
               active: true,
               inviteId: claimedInviteId,
               schoolId: SCHOOL_ID,
               createdAt: new Date().toISOString(),
               updatedAt: new Date().toISOString(),
             });
+            setAccessBlock(null);
+            setMode('cloud');
           } else {
             const d = snap.data();
+
+            // Profil ada tetapi dinonaktifkan Admin: aturan Firestore menolak
+            // seluruh pembacaan, jadi jangan lanjut ke mode cloud.
+            if (!isBootAdmin && d.active !== true) {
+              setCurrentUser(null);
+              setAccessBlock({ reason: 'inactive', email: String(d.email ?? user.email ?? '') });
+              setMode('unregistered');
+              return;
+            }
+
             setCurrentUser({
               id: snap.id,
               uid: d.uid,
@@ -573,8 +606,9 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
               createdAt: toIsoString(d.createdAt),
               updatedAt: toIsoString(d.updatedAt),
             });
+            setAccessBlock(null);
+            setMode('cloud');
           }
-          setMode('cloud');
         } catch (err) {
           handleFirestoreError(err, OperationType.GET, `users/${user.uid}`);
         } finally {
@@ -584,13 +618,17 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       } else {
         setAuthReady(true);
         if (shouldAutostart) {
-          void enterDemoMode(initialDemoRole);
+          void enterDemoMode(initialDemoRole).catch((err) => {
+            notifyError(
+              `Gagal membuka mode demo: ${err instanceof Error ? err.message : 'data demo rusak'}`
+            );
+          });
         }
       }
     });
 
     return () => unsub();
-  }, [enterDemoMode]);
+  }, [enterDemoMode, notifyError]);
 
   // Attach real-time Firestore listeners only when authenticated in cloud mode
   useEffect(() => {
@@ -603,12 +641,30 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       mapper: (id: string, data: Record<string, unknown>) => T,
       setter: (items: T[]) => void
     ) => {
-      const q = query(collection(db, colName), where('schoolId', '==', SCHOOL_ID));
+      const cfg = LISTENER_WINDOW[colName];
+      const windowSize = cfg ? Math.max(1, windowLimits[colName] ?? cfg.limit) : 0;
+
+      const baseQuery = query(collection(db, colName), where('schoolId', '==', SCHOOL_ID));
+      // Ambil satu dokumen ekstra untuk mendeteksi apakah masih ada data di luar jendela.
+      const q = cfg
+        ? query(baseQuery, orderBy(cfg.orderBy, 'desc'), limit(windowSize + 1))
+        : baseQuery;
+
       const u = onSnapshot(
         q,
         (snap) => {
-          const items = snap.docs.map((d) => mapper(d.id, d.data() as Record<string, unknown>));
-          setter(items);
+          const hasMore = cfg ? snap.docs.length > windowSize : false;
+          const visible = hasMore ? snap.docs.slice(0, windowSize) : snap.docs;
+          setter(visible.map((d) => mapper(d.id, d.data() as Record<string, unknown>)));
+
+          if (cfg) {
+            setTruncatedCols((prev) =>
+              prev[colName] === hasMore ? prev : { ...prev, [colName]: hasMore }
+            );
+            setLoadedCounts((prev) =>
+              prev[colName] === visible.length ? prev : { ...prev, [colName]: visible.length }
+            );
+          }
         },
         (err) => {
           handleFirestoreError(err, OperationType.LIST, colName);
@@ -679,39 +735,92 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       setFundSources
     );
 
+    // Dua listener (`cadets` & `cadetContacts`) berlomba. Simpan nomor di map
+    // terpisah agar snapshot yang datang lebih dulu tidak menghapus nomor.
+    let guardianPhones = new Map<string, string>();
+    let contactRequestSeq = 0;
+
     const cadetsQuery = query(collection(db, 'cadets'), where('schoolId', '==', SCHOOL_ID));
     unsubs.push(
       onSnapshot(
         cadetsQuery,
-        async (snap) => {
-          const decoded = await Promise.all(
-            snap.docs.map(async (docSnap) => {
-              const d = docSnap.data();
-              const enc = String(d.guardianPhoneEnc ?? '');
-              const plain = await decryptSensitiveField(enc);
-              return {
-                id: docSnap.id,
-                nis: String(d.nis ?? ''),
-                fullName: String(d.fullName ?? ''),
-                classId: String(d.classId ?? ''),
-                className: String(d.className ?? ''),
-                major: d.major as CadetMajor,
-                guardianName: String(d.guardianName ?? ''),
-                guardianPhoneEnc: enc,
-                guardianPhonePlain: plain,
-                status: d.status as CadetStatus,
-                schoolId: String(d.schoolId ?? SCHOOL_ID),
-                createdBy: String(d.createdBy ?? ''),
-                createdAt: toIsoString(d.createdAt),
-                updatedAt: toIsoString(d.updatedAt),
-              } as Cadet;
-            })
-          );
-          setCadets(decoded);
+        (snap) => {
+          // K-2: dokumen `cadets` tidak lagi memuat nomor wali. Nomor diambil dari
+          // koleksi `cadetContacts` dan hanya untuk peran yang berhak membacanya.
+          const decoded = snap.docs.map((docSnap) => {
+            const d = docSnap.data();
+            return {
+              id: docSnap.id,
+              nis: String(d.nis ?? ''),
+              fullName: String(d.fullName ?? ''),
+              classId: String(d.classId ?? ''),
+              className: String(d.className ?? ''),
+              major: d.major as CadetMajor,
+              guardianName: String(d.guardianName ?? ''),
+              status: d.status as CadetStatus,
+              schoolId: String(d.schoolId ?? SCHOOL_ID),
+              createdBy: String(d.createdBy ?? ''),
+              createdAt: toIsoString(d.createdAt),
+              updatedAt: toIsoString(d.updatedAt),
+            } as Cadet;
+          });
+          setCadets((prev) => {
+            const phoneById = new Map(prev.map((c) => [c.id, c.guardianPhonePlain ?? '']));
+            return decoded.map((c) => {
+              const phone = guardianPhones.has(c.id)
+                ? guardianPhones.get(c.id) ?? ''
+                : phoneById.get(c.id) ?? '';
+              return phone === (c.guardianPhonePlain ?? '') ? c : { ...c, guardianPhonePlain: phone };
+            });
+          });
         },
         (err) => handleFirestoreError(err, OperationType.LIST, 'cadets')
       )
     );
+
+    // K-2/S7: nomor wali hidup di koleksi terpisah yang menolak `auditor`.
+    // Hanya admin yang boleh `list`; peran lain memakai `get` per taruna di
+    // effect terpisah agar tidak bisa mengunduh seluruh nomor dengan satu query.
+    const readerRole = (currentUser?.role as string | undefined) ?? '';
+    if (readerRole === 'admin') {
+      const contactsQuery = query(
+        collection(db, CADET_CONTACT_COLLECTION),
+        where('schoolId', '==', SCHOOL_ID)
+      );
+      unsubs.push(
+        onSnapshot(
+          contactsQuery,
+          async (snap) => {
+            const requestId = ++contactRequestSeq;
+            const phoneByCadet = new Map<string, string>();
+            let decryptionFailed = false;
+            for (const docSnap of snap.docs) {
+              try {
+                phoneByCadet.set(docSnap.id, await readCadetContactPhone(docSnap.data()));
+              } catch {
+                decryptionFailed = true;
+                phoneByCadet.set(docSnap.id, '');
+              }
+            }
+            // Hasil dekripsi lama tidak boleh menimpa snapshot yang lebih baru.
+            if (requestId !== contactRequestSeq) return;
+            guardianPhones = phoneByCadet;
+            if (decryptionFailed) {
+              notifyError('Kunci enkripsi kontak wali belum tersedia. Isi VITE_CADET_CONTACT_KEY.');
+            }
+            setCadets((prev) =>
+              prev.map((c) => {
+                const phone = phoneByCadet.get(c.id) ?? '';
+                return phone === (c.guardianPhonePlain ?? '')
+                  ? c
+                  : { ...c, guardianPhonePlain: phone };
+              })
+            );
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, CADET_CONTACT_COLLECTION)
+        )
+      );
+    }
 
     subscribeCol<Invoice>(
       'invoices',
@@ -761,6 +870,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           ? d.proofStatus
           : undefined) as ProofStatus | undefined,
         proofDataUrl: typeof d.proofDataUrl === 'string' ? d.proofDataUrl : '',
+        proofRefPath: typeof d.proofRefPath === 'string' ? d.proofRefPath : '',
         proofFileName: typeof d.proofFileName === 'string' ? d.proofFileName : '',
         proofReason: typeof d.proofReason === 'string' ? d.proofReason : '',
         bankReconciled: Boolean(d.bankReconciled),
@@ -775,6 +885,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         recordedBy: String(d.recordedBy ?? ''),
         recordedByName: String(d.recordedByName ?? ''),
         integrityHash: String(d.integrityHash ?? ''),
+        hashVersion: Number(d.hashVersion ?? 0),
         schoolId: String(d.schoolId ?? SCHOOL_ID),
         createdAt: toIsoString(d.createdAt),
         updatedAt: toIsoString(d.updatedAt),
@@ -907,6 +1018,10 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         summary: String(d.summary ?? ''),
         amount: Number(d.amount ?? 0),
         integrityHash: String(d.integrityHash ?? ''),
+        // Entri lama belum punya field rantai; biarkan kosong.
+        prevLogId: String(d.prevLogId ?? ''),
+        prevHash: String(d.prevHash ?? ''),
+        hashVersion: Number(d.hashVersion ?? 0),
         schoolId: String(d.schoolId ?? SCHOOL_ID),
         createdAt: toIsoString(d.createdAt),
       }),
@@ -954,9 +1069,49 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     }
 
     return () => {
+      contactRequestSeq++;
       unsubs.forEach((u) => u());
     };
-  }, [mode, fbUser, currentUser]);
+    // windowLimits ikut jadi dependensi: menaikkan batas = langganan ulang dengan limit baru.
+  }, [mode, fbUser, currentUser, windowLimits]);
+
+  // S7: peran selain admin hanya boleh `get` kontak per taruna. Ambil sekali
+  // saat daftar taruna berubah, bukan lewat query `list` yang bisa memanen semua.
+  const contactCadetIdsKey = useMemo(
+    () => cadets.map((c) => c.id).sort().join(','),
+    [cadets]
+  );
+  useEffect(() => {
+    if (mode !== 'cloud' || !currentUser || currentUser.role === 'admin') return;
+    if (!canReadGuardianContacts(currentUser.role)) return;
+    const ids = contactCadetIdsKey ? contactCadetIdsKey.split(',') : [];
+    if (ids.length === 0) return;
+    let cancelled = false;
+    void Promise.all(
+      ids.map(async (id) => {
+        try {
+          const snap = await getDoc(doc(db, CADET_CONTACT_COLLECTION, id));
+          return [id, snap.exists() ? await readCadetContactPhone(snap.data()) : ''] as const;
+        } catch {
+          return [id, ''] as const;
+        }
+      })
+    ).then((pairs) => {
+      if (cancelled) return;
+      const phoneByCadet = new Map(pairs);
+      setCadets((prev) =>
+        prev.map((c) => {
+          const phone = phoneByCadet.get(c.id) ?? '';
+          return phone === (c.guardianPhonePlain ?? '')
+            ? c
+            : { ...c, guardianPhonePlain: phone };
+        })
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, currentUser, contactCadetIdsKey]);
 
   const signInWithGoogle = useCallback(async () => {
     try {
@@ -969,10 +1124,26 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   }, [notifyError]);
 
   const logout = useCallback(async () => {
-    if (mode === 'cloud') {
-      await signOut(auth);
+    if (mode === 'cloud' || mode === 'unregistered') {
+      try {
+        await signOut(auth);
+      } catch (err) {
+        console.error('Gagal sign out:', err instanceof Error ? err.message : String(err));
+      }
+      // S8: cache Firestore berisi dokumen keuangan yang sudah dibaca. Hapus
+      // sebelum halaman di-reload agar pengguna berikutnya tidak membacanya.
+      const cleared = await clearFirestoreLocalCache();
+      if (!cleared.ok) {
+        sessionStorage.setItem(
+          'catatflow:cacheClearWarning',
+          `Cache lokal mungkin belum terhapus: ${cleared.error ?? 'penyebab tidak diketahui'}`
+        );
+      }
+      window.location.reload();
+      return;
     }
     setCurrentUser(null);
+    setAccessBlock(null);
     setMode('unauthenticated');
     setStatusMessage(null);
   }, [mode]);
@@ -1024,27 +1195,22 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           updatedAt: serverTimestamp(),
         });
       }
-      const logId = makeDocId('log');
-      const initHash = await computeIntegrityHash({
-        id: logId,
-        actorUid: currentUser.uid,
-        action: 'kelola_kelas',
-        amount: 0,
-      });
-      batch.set(doc(db, 'auditLogs', logId), {
-        actorUid: currentUser.uid,
-        actorEmail: currentUser.email,
-        actorName: currentUser.displayName,
-        actorRole: currentUser.role,
-        action: 'kelola_kelas',
-        entityType: 'system',
-        entityId: 'seed-master',
-        summary: 'Memuat master data kelas, kategori, sumber dana/kantong kas, dan data taruna awal SMK Maritim Nusantara Kupang.',
-        amount: 0,
-        integrityHash: initHash,
-        schoolId: SCHOOL_ID,
-        createdAt: serverTimestamp(),
-      });
+      // K-2: nomor wali punya dokumen sendiri agar `auditor` tidak bisa membacanya.
+      for (const contact of seed.cadetContacts) {
+        batch.set(doc(db, CADET_CONTACT_COLLECTION, contact.cadetId), {
+          ...(await buildCadetContactDoc(contact.phone, currentUser.uid)),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      const initLog = await buildAuditLogEntry(
+        currentUser,
+        'kelola_kelas',
+        'system',
+        'seed-master',
+        'Memuat master data kelas, kategori, sumber dana/kantong kas, dan data taruna awal SMK Maritim Nusantara Kupang.',
+        0
+      );
+      stageAuditLog(batch, initLog);
       await batch.commit();
       notify('Master data awal (kelas, kategori, sumber dana, dan taruna) berhasil dimuat ke Cloud Firestore. Bendahara kini siap mencatat transaksi.');
     } catch (err) {
@@ -1064,30 +1230,21 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       amount: number
     ): Promise<AuditLog[]> => {
       if (!currentUser) return prevLogs;
-      const id = makeDocId('log');
-      const hash = await computeIntegrityHash({
-        id,
-        actorUid: currentUser.uid,
-        action,
-        entityId,
-        amount,
-      });
-      const log: AuditLog = {
-        id,
-        actorUid: currentUser.uid,
-        actorEmail: currentUser.email,
-        actorName: currentUser.displayName,
-        actorRole: currentUser.role,
+      const head = headOf(prevLogs);
+      const entry = await createAuditEntry({
+        logId: makeDocId('log'),
+        actor: currentUser,
         action,
         entityType,
         entityId,
-        summary: summary.slice(0, 300),
+        summary,
         amount,
-        integrityHash: hash,
+        prevLogId: head?.id ?? '',
+        prevHash: head?.hash ?? '',
         schoolId: SCHOOL_ID,
         createdAt: new Date().toISOString(),
-      };
-      return [log, ...prevLogs];
+      });
+      return [{ ...entry.data, id: entry.logId } as unknown as AuditLog, ...prevLogs];
     },
     [currentUser]
   );
@@ -1101,6 +1258,12 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       const cat = categories.find((c) => c.id === input.categoryId);
       if (!cat) {
         notifyError('Kategori transaksi tidak ditemukan.');
+        return false;
+      }
+      if (input.type === 'pemasukan' && isCadetFeeCategory(cat.id)) {
+        notifyError(
+          'Iuran taruna dicatat lewat menu Iuran Taruna agar tagihan taruna ikut lunas dan tidak terhitung dua kali.'
+        );
         return false;
       }
       if (!Number.isFinite(input.amount) || input.amount <= 0) {
@@ -1123,16 +1286,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       }
       const refPrefix = input.type === 'pemasukan' ? 'KM' : 'KK';
       const referenceNo = (
-        input.referenceNo?.trim() || `${refPrefix}-${periodMonth.replace('-', '')}-${String(cashflows.length + 1).padStart(3, '0')}`
+        input.referenceNo?.trim() ||
+        nextReferenceNo(
+          refPrefix,
+          periodMonth,
+          cashflows.map((c) => c.referenceNo)
+        )
       ).slice(0, 50);
 
-      const integrityHash = await computeIntegrityHash({
-        id,
-        type: input.type,
-        amount: input.amount,
-        date: input.date,
-        referenceNo,
-      });
       const nowIso = new Date().toISOString();
 
       const proofStatus: ProofStatus = input.proofStatus ?? 'tanpa_bukti';
@@ -1160,6 +1321,23 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         input.fundSourceId || suggestFundSourceForCategory(cat.id, fundSources);
       const selectedFund = fundSources.find((f) => f.id === resolvedFundId);
 
+      // K-4: hash dihitung setelah kategori & sumber dana ditentukan, memakai
+      // kanonikalisasi yang sama dengan verifikasi (services/integrity.ts).
+      const integrityHash = await computeCashflowHash({
+        id,
+        type: input.type,
+        amount: Math.round(input.amount),
+        date: input.date,
+        referenceNo,
+        categoryId: cat.id,
+        fundSourceId: selectedFund?.id ?? '',
+      });
+
+      // Di mode cloud, gambar disimpan di dokumen terpisah `proofFiles/{id}`
+      // dan ditulis dalam batch yang sama — jadi transaksi & buktinya selalu
+      // konsisten, tanpa langkah unggah terpisah yang bisa gagal separuh jalan.
+      const storeProofInCloud = mode === 'cloud' && proofStatus === 'ada_bukti' && isDataUrl(proofDataUrl);
+
       const newTx: Cashflow = {
         id,
         type: input.type,
@@ -1174,7 +1352,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         fundSourceId: selectedFund?.id ?? '',
         fundSourceName: selectedFund?.name ?? '',
         proofStatus,
-        proofDataUrl: proofStatus === 'ada_bukti' ? proofDataUrl : '',
+        proofDataUrl: proofStatus === 'ada_bukti' && !storeProofInCloud ? proofDataUrl : '',
+        proofRefPath: storeProofInCloud ? proofRefPath(id) : '',
         proofFileName: proofStatus === 'ada_bukti' ? proofFileName : '',
         proofReason,
         bankReconciled: false,
@@ -1186,6 +1365,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         recordedBy: currentUser.uid,
         recordedByName: currentUser.displayName,
         integrityHash,
+        hashVersion: HASH_VERSION,
         schoolId: SCHOOL_ID,
         createdAt: nowIso,
         updatedAt: nowIso,
@@ -1202,23 +1382,30 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
-          const logId = makeDocId('log');
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'catat_transaksi',
-            entityType: 'cashflow',
-            entityId: id,
-            summary: `Mencatat ${input.type} ${cat.name}${fundLabel} (${referenceNo}) sebesar ${formatIDR(newTx.amount)}`.slice(0, 300),
-            amount: newTx.amount,
-            integrityHash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
-          });
+          if (storeProofInCloud) {
+            batch.set(doc(db, PROOF_COLLECTION, id), {
+              ...buildProofDoc({
+                dataUrl: proofDataUrl,
+                fileName: proofFileName,
+                uploadedBy: currentUser.uid,
+              }),
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          const txLog = await buildAuditLogEntry(
+            currentUser,
+            'catat_transaksi',
+            'cashflow',
+            id,
+            `Mencatat ${input.type} ${cat.name}${fundLabel} (${referenceNo}) sebesar ${formatIDR(newTx.amount)}`,
+            newTx.amount
+          );
+          stageAuditLog(batch, txLog);
           await batch.commit();
         } catch (err) {
+          // Batch bersifat atomik: bila gagal, transaksi maupun buktinya
+          // sama-sama tidak tersimpan — tidak ada berkas yatim.
           handleFirestoreError(err, OperationType.CREATE, `cashflows/${id}`);
         }
       } else {
@@ -1270,13 +1457,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       const selectedFund = fundSources.find((f) => f.id === input.fundSourceId);
       const fundSourceId = selectedFund?.id ?? target.fundSourceId ?? '';
       const fundSourceName = selectedFund?.name ?? target.fundSourceName ?? '';
-      const integrityHash = await computeIntegrityHash({
+      const integrityHash = await computeCashflowHash({
         id: target.id,
         type: target.type,
         amount: target.amount,
         date: target.date,
         referenceNo: refNo,
-        correctionReason: reason,
+        categoryId: target.categoryId,
+        fundSourceId,
       });
 
       if (mode === 'cloud') {
@@ -1290,23 +1478,18 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             referenceNo: refNo,
             correctionReason: reason,
             integrityHash,
+            hashVersion: HASH_VERSION,
             updatedAt: serverTimestamp(),
           });
-          const logId = makeDocId('log');
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'koreksi_transaksi',
-            entityType: 'cashflow',
-            entityId: txId,
-            summary: `Koreksi catatan ${refNo} (${target.categoryName}): ${reason}`.slice(0, 300),
-            amount: target.amount,
-            integrityHash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
-          });
+          const correctionLog = await buildAuditLogEntry(
+            currentUser,
+            'koreksi_transaksi',
+            'cashflow',
+            txId,
+            `Koreksi catatan ${refNo} (${target.categoryName}): ${reason}`,
+            target.amount
+          );
+          stageAuditLog(batch, correctionLog);
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.UPDATE, `cashflows/${txId}`);
@@ -1323,6 +1506,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
                 referenceNo: refNo,
                 correctionReason: reason,
                 integrityHash,
+                hashVersion: HASH_VERSION,
                 updatedAt: new Date().toISOString(),
               }
             : t
@@ -1365,18 +1549,44 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
 
+      // Penerimaan cicilan menaikkan paidAmount invoice. Membalik kasnya saja
+      // membuat piutang tetap "lunas"; keduanya harus bergerak bersama.
+      const linkedInvoice =
+        target.type === 'pemasukan' && target.invoiceId
+          ? invoices.find((i) => i.id === target.invoiceId)
+          : undefined;
+      let invoiceReversal: ReturnType<typeof reverseInstallmentPayment> | null = null;
+      if (linkedInvoice) {
+        if (isMonthClosed(linkedInvoice.periodMonth)) {
+          notifyError(
+            `Invoice ${linkedInvoice.cadetName} - ${linkedInvoice.categoryName} berada pada periode ${linkedInvoice.periodMonth} yang sudah ditutup. Pembalikan kas tidak boleh mengubah piutang periode tertutup.`
+          );
+          return false;
+        }
+        invoiceReversal = reverseInstallmentPayment(linkedInvoice, target.amount);
+        if (!invoiceReversal.valid) {
+          notifyError(invoiceReversal.error ?? 'Pembalikan cicilan tidak valid.');
+          return false;
+        }
+      }
+
       const id = makeDocId('kor');
       const contraType: TransactionType = target.type === 'pemasukan' ? 'pengeluaran' : 'pemasukan';
-      const referenceNo = `KOR-${periodMonth.replace('-', '')}-${String(cashflows.length + 1).padStart(3, '0')}`;
+      const referenceNo = nextReferenceNo(
+        'KOR',
+        periodMonth,
+        cashflows.map((c) => c.referenceNo)
+      );
       const desc = `[JURNAL KOREKSI ${target.referenceNo}] ${target.description}`.slice(0, 240);
       const nowIso = new Date().toISOString();
-      const integrityHash = await computeIntegrityHash({
+      const integrityHash = await computeCashflowHash({
         id,
         type: contraType,
         amount: target.amount,
         date: txDate,
         referenceNo,
-        correctionOfId: target.id,
+        categoryId: target.categoryId,
+        fundSourceId: target.fundSourceId ?? '',
       });
 
       const contraTx: Cashflow = {
@@ -1400,6 +1610,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         recordedBy: currentUser.uid,
         recordedByName: currentUser.displayName,
         integrityHash,
+        hashVersion: HASH_VERSION,
         schoolId: SCHOOL_ID,
         createdAt: nowIso,
         updatedAt: nowIso,
@@ -1414,84 +1625,82 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
-          const logId = makeDocId('log');
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'koreksi_transaksi',
-            entityType: 'cashflow',
-            entityId: id,
-            summary: `Jurnal pembalikan ${referenceNo} terhadap ${target.referenceNo} (${formatIDR(target.amount)}): ${cleanReason}`.slice(0, 300),
-            amount: target.amount,
-            integrityHash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
-          });
+          if (linkedInvoice && invoiceReversal) {
+            batch.update(doc(db, 'invoices', linkedInvoice.id), {
+              paidAmount: invoiceReversal.newPaidAmount,
+              status: invoiceReversal.newStatus,
+              updatedAt: serverTimestamp(),
+            });
+          }
+          const reversalSummary = `Jurnal pembalikan ${referenceNo} terhadap ${target.referenceNo} (${formatIDR(target.amount)}): ${cleanReason}` +
+            (linkedInvoice && invoiceReversal
+              ? ` — invoice ${linkedInvoice.cadetName} ${linkedInvoice.categoryName} kembali ${formatIDR(invoiceReversal.remainingAmount)}`
+              : '');
+          const reversalLog = await buildAuditLogEntry(
+            currentUser,
+            'koreksi_transaksi',
+            'cashflow',
+            id,
+            reversalSummary,
+            target.amount
+          );
+          stageAuditLog(batch, reversalLog);
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.CREATE, `cashflows/${id}`);
         }
       } else {
         const nextCashflows = [contraTx, ...cashflows];
+        const nextInvoices =
+          linkedInvoice && invoiceReversal
+            ? invoices.map((i) =>
+                i.id === linkedInvoice.id
+                  ? {
+                      ...i,
+                      paidAmount: invoiceReversal!.newPaidAmount,
+                      status: invoiceReversal!.newStatus,
+                      updatedAt: new Date().toISOString(),
+                    }
+                  : i
+              )
+            : invoices;
+        const reversalSummary = `Jurnal pembalikan ${referenceNo} terhadap ${target.referenceNo} (${formatIDR(target.amount)}): ${cleanReason}` +
+          (linkedInvoice && invoiceReversal
+            ? ` — invoice ${linkedInvoice.cadetName} ${linkedInvoice.categoryName} kembali ${formatIDR(invoiceReversal.remainingAmount)}`
+            : '');
         const nextLogs = await appendDemoAudit(
           auditLogs,
           'koreksi_transaksi',
           'cashflow',
           id,
-          `Jurnal pembalikan ${referenceNo} terhadap ${target.referenceNo} (${formatIDR(target.amount)}): ${cleanReason}`,
+          reversalSummary,
           target.amount
         );
         setCashflows(nextCashflows);
+        if (linkedInvoice && invoiceReversal) setInvoices(nextInvoices);
         setAuditLogs(nextLogs);
-        persistDemo({ cashflows: nextCashflows, auditLogs: nextLogs });
+        persistDemo({ cashflows: nextCashflows, invoices: nextInvoices, auditLogs: nextLogs });
       }
       notify(`Jurnal koreksi ${referenceNo} berhasil dibukukan (${contraType} ${formatIDR(target.amount)}).`);
       return true;
     },
-    [currentUser, cashflows, isMonthClosed, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, cashflows, invoices, isMonthClosed, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
+  /**
+   * Kompatibilitas UI: tombol lama "hapus" kini tidak menghapus dokumen.
+   * Transaksi keuangan bersifat permanen; pembatalan dilakukan dengan
+   * membukukan jurnal pembalikan ber-`isCorrection: true`.
+   */
   const deleteCashflow = useCallback(
     async (txId: string): Promise<boolean> => {
-      if (!currentUser || !canPerformAction(currentUser.role, 'delete_records')) {
-        notifyError('Hanya Bendahara Sekolah yang berwenang menghapus catatan arus kas.');
-        return false;
-      }
-      const target = cashflows.find((t) => t.id === txId);
-      if (!target) return false;
-      if (isMonthClosed(target.periodMonth)) {
-        notifyError(
-          `Transaksi pada periode ${target.periodMonth} tidak dapat dihapus karena buku sudah ditutup. Gunakan Jurnal Koreksi / Pembalikan.`
-        );
-        return false;
-      }
-
-      if (mode === 'cloud') {
-        try {
-          await deleteDoc(doc(db, 'cashflows', txId));
-        } catch (err) {
-          handleFirestoreError(err, OperationType.DELETE, `cashflows/${txId}`);
-        }
-      } else {
-        const nextCashflows = cashflows.filter((t) => t.id !== txId);
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'koreksi_transaksi',
-          'cashflow',
-          txId,
-          `Menghapus transaksi ${target.referenceNo} (${target.categoryName}) sebesar ${formatIDR(target.amount)}`,
-          target.amount
-        );
-        setCashflows(nextCashflows);
-        setAuditLogs(nextLogs);
-        persistDemo({ cashflows: nextCashflows, auditLogs: nextLogs });
-      }
-      notify(`Transaksi ${target.referenceNo} telah dihapus.`);
-      return true;
+      return createContraCashflow(
+        txId,
+        'Pembalikan dari tombol hapus: transaksi lama tetap disimpan sebagai jejak audit.',
+        getTodayISO()
+      );
     },
-    [currentUser, cashflows, isMonthClosed, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [createContraCashflow]
   );
 
   const addCategory = useCallback(
@@ -1535,22 +1744,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
-          const logId = makeDocId('log');
-          const hash = await computeIntegrityHash({ id: logId, action: 'kelola_kategori', entityId: id });
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'kelola_kategori',
-            entityType: 'category',
-            entityId: id,
-            summary: `Menambahkan kategori ${input.type} baru: ${name}`.slice(0, 300),
-            amount: newCat.defaultAmount,
-            integrityHash: hash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
-          });
+          const catLog = await buildAuditLogEntry(
+            currentUser,
+            'kelola_kategori',
+            'category',
+            id,
+            `Menambahkan kategori ${input.type} baru: ${name}`,
+            newCat.defaultAmount
+          );
+          stageAuditLog(batch, catLog);
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.CREATE, `categories/${id}`);
@@ -1571,6 +1773,101 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       }
 
       notify(`Kategori "${name}" berhasil ditambahkan.`);
+      return true;
+    },
+    [currentUser, mode, categories, auditLogs, users, cadets, invoices, cashflows, budgets, appendDemoAudit, persistDemo, notify, notifyError]
+  );
+
+  const updateCategory = useCallback(
+    async (categoryId: string, input: AddCategoryInput): Promise<boolean> => {
+      if (!currentUser || !canPerformAction(currentUser.role, 'manage_categories')) {
+        notifyError('Akses ditolak: hanya Admin Keuangan yang dapat mengatur kategori.');
+        return false;
+      }
+      const target = categories.find((c) => c.id === categoryId);
+      if (!target) {
+        notifyError('Kategori tidak ditemukan.');
+        return false;
+      }
+      const name = input.name.trim().slice(0, 80);
+      if (name.length < 2) {
+        notifyError('Nama kategori wajib diisi minimal 2 karakter.');
+        return false;
+      }
+      if (categories.some((c) => c.id !== categoryId && c.name.toLowerCase() === name.toLowerCase())) {
+        notifyError(`Kategori "${name}" sudah terdaftar.`);
+        return false;
+      }
+      const resolvedCycle: BillingCycle =
+        input.billingCycle ?? (input.isRoutine ? 'bulanan' : 'insidental');
+      const resolvedRoutine = resolvedCycle === 'bulanan' ? true : Boolean(input.isRoutine);
+      const dueDay = resolvedRoutine ? Math.max(1, Math.min(28, Math.round(input.dueDay || 10))) : 0;
+      const defaultAmount = Math.max(
+        0,
+        Math.min(10_000_000_000, Math.round(input.defaultAmount || 0))
+      );
+      const description = input.description.trim().slice(0, 200);
+      const summaryText = `Mengubah kategori ${target.name} menjadi ${name} (tarif ${formatIDR(defaultAmount)})`.slice(
+        0,
+        300
+      );
+
+      if (mode === 'cloud') {
+        try {
+          const batch = writeBatch(db);
+          batch.update(doc(db, 'categories', categoryId), {
+            name,
+            type: input.type,
+            isRoutine: resolvedRoutine,
+            billingCycle: resolvedCycle,
+            dueDay,
+            defaultAmount,
+            description,
+            updatedAt: serverTimestamp(),
+          });
+          const catLog = await buildAuditLogEntry(
+            currentUser,
+            'kelola_kategori',
+            'category',
+            categoryId,
+            summaryText,
+            defaultAmount
+          );
+          stageAuditLog(batch, catLog);
+          await batch.commit();
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `categories/${categoryId}`);
+        }
+      } else {
+        const nextCategories = categories.map((c) =>
+          c.id === categoryId
+            ? {
+                ...c,
+                name,
+                type: input.type,
+                isRoutine: resolvedRoutine,
+                billingCycle: resolvedCycle,
+                dueDay,
+                defaultAmount,
+                description,
+                updatedAt: new Date().toISOString(),
+              }
+            : c
+        );
+        const nextLogs = await appendDemoAudit(
+          auditLogs,
+          'kelola_kategori',
+          'category',
+          categoryId,
+          summaryText,
+          defaultAmount
+        );
+        setCategories(nextCategories);
+        setAuditLogs(nextLogs);
+        persistDemo({ users, categories: nextCategories, cadets, invoices, cashflows, budgets, auditLogs: nextLogs });
+      }
+
+      notify(`Kategori "${name}" berhasil diperbarui.`);
       return true;
     },
     [currentUser, mode, categories, auditLogs, users, cadets, invoices, cashflows, budgets, appendDemoAudit, persistDemo, notify, notifyError]
@@ -1628,7 +1925,18 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
       if (mode === 'cloud') {
         try {
-          await deleteDoc(doc(db, 'categories', categoryId));
+          const entry = await buildAuditLogEntry(
+            currentUser,
+            'kelola_kategori',
+            'category',
+            categoryId,
+            `Menghapus kategori ${target.type}: ${target.name}`,
+            0
+          );
+          const batch = writeBatch(db);
+          batch.delete(doc(db, 'categories', categoryId));
+          stageAuditLog(batch, entry);
+          await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.DELETE, `categories/${categoryId}`);
         }
@@ -1705,22 +2013,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             });
           }
         }
-        const logId = makeDocId('log');
-        const hash = await computeIntegrityHash({ id: logId, action: 'kelola_kategori', entityId: 'tarif-standar-taruna' });
-        batch.set(doc(db, 'auditLogs', logId), {
-          actorUid: currentUser.uid,
-          actorEmail: currentUser.email,
-          actorName: currentUser.displayName,
-          actorRole: currentUser.role,
-          action: 'kelola_kategori',
-          entityType: 'category',
-          entityId: 'tarif-standar-taruna',
-          summary: 'Menerapkan 5 tarif resmi pemasukan taruna (SPP 250rb, Sarpras 450rb, Komite 300rb, OSIS 100rb, Asuransi PKL 75rb).',
-          amount: 1175000,
-          integrityHash: hash,
-          schoolId: SCHOOL_ID,
-          createdAt: serverTimestamp(),
-        });
+        const presetLog = await buildAuditLogEntry(
+          currentUser,
+          'kelola_kategori',
+          'category',
+          'tarif-standar-taruna',
+          'Menerapkan 5 tarif resmi pemasukan taruna (SPP 250rb, Sarpras 450rb, Komite 300rb, OSIS 100rb, Asuransi PKL 75rb).',
+          1175000
+        );
+        stageAuditLog(batch, presetLog);
         await batch.commit();
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, 'categories/tarif-standar-taruna');
@@ -1788,22 +2089,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
-          const logId = makeDocId('log');
-          const hash = await computeIntegrityHash({ id: logId, action: 'kelola_sumber_dana', entityId: id });
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'kelola_sumber_dana',
-            entityType: 'fundSource',
-            entityId: id,
-            summary: `Menambahkan sumber dana baru: ${name} (Saldo awal ${formatIDR(openingBalance)})`.slice(0, 300),
-            amount: openingBalance,
-            integrityHash: hash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
-          });
+          const fundLog = await buildAuditLogEntry(
+            currentUser,
+            'kelola_sumber_dana',
+            'fundSource',
+            id,
+            `Menambahkan sumber dana baru: ${name} (Saldo awal ${formatIDR(openingBalance)})`,
+            openingBalance
+          );
+          stageAuditLog(batch, fundLog);
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.CREATE, `fundSources/${id}`);
@@ -1823,6 +2117,105 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         persistDemo({ fundSources: nextFunds, auditLogs: nextLogs });
       }
       notify(`Sumber dana "${name}" berhasil ditambahkan.`);
+      return true;
+    },
+    [currentUser, fundSources, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+  );
+
+  const updateFundSourceDetails = useCallback(
+    async (
+      fundId: string,
+      input: {
+        name: string;
+        description: string;
+        kind: FundSourceKind;
+        accountInfo: string;
+      }
+    ): Promise<boolean> => {
+      if (!currentUser || !canPerformAction(currentUser.role, 'manage_categories')) {
+        notifyError('Akses ditolak: hanya Admin Sistem yang dapat mengubah sumber dana.');
+        return false;
+      }
+      const target = fundSources.find((f) => f.id === fundId);
+      if (!target) {
+        notifyError('Sumber dana tidak ditemukan.');
+        return false;
+      }
+      const name = input.name.trim().slice(0, 80);
+      const description = input.description.trim().slice(0, 200);
+      const accountInfo = input.accountInfo.trim().slice(0, 100);
+      if (name.length < 2) {
+        notifyError('Nama sumber dana wajib diisi minimal 2 karakter.');
+        return false;
+      }
+      if (
+        name.toLowerCase() === target.name.toLowerCase() &&
+        description === target.description &&
+        accountInfo === target.accountInfo &&
+        input.kind === target.kind
+      ) {
+        return true;
+      }
+      if (fundSources.some((f) => f.id !== fundId && f.name.toLowerCase() === name.toLowerCase())) {
+        notifyError(`Sumber dana "${name}" sudah terdaftar.`);
+        return false;
+      }
+
+      const summaryText =
+        name.toLowerCase() === target.name.toLowerCase()
+          ? `Mengubah keterangan sumber dana ${target.name}`
+          : `Mengubah nama sumber dana ${target.name} menjadi ${name}`;
+      const safeSummary = summaryText.slice(0, 300);
+
+      if (mode === 'cloud') {
+        try {
+          const batch = writeBatch(db);
+          batch.update(doc(db, 'fundSources', fundId), {
+            name,
+            description,
+            kind: input.kind,
+            accountInfo,
+            updatedAt: serverTimestamp(),
+          });
+          const fundUpdateLog = await buildAuditLogEntry(
+            currentUser,
+            'kelola_sumber_dana',
+            'fundSource',
+            fundId,
+            safeSummary,
+            0
+          );
+          stageAuditLog(batch, fundUpdateLog);
+          await batch.commit();
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `fundSources/${fundId}`);
+        }
+      } else {
+        const nextFunds = fundSources.map((f) =>
+          f.id === fundId
+            ? {
+                ...f,
+                name,
+                description,
+                kind: input.kind,
+                accountInfo,
+                updatedAt: new Date().toISOString(),
+              }
+            : f
+        );
+        const nextLogs = await appendDemoAudit(
+          auditLogs,
+          'kelola_sumber_dana',
+          'fundSource',
+          fundId,
+          safeSummary,
+          0
+        );
+        setFundSources(nextFunds);
+        setAuditLogs(nextLogs);
+        persistDemo({ fundSources: nextFunds, auditLogs: nextLogs });
+      }
+      notify(`Sumber dana "${target.name}" berhasil diperbarui.`);
       return true;
     },
     [currentUser, fundSources, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
@@ -1857,27 +2250,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             openingBalance,
             updatedAt: serverTimestamp(),
           });
-          const logId = makeDocId('log');
-          const hash = await computeIntegrityHash({
-            id: logId,
-            action: 'kelola_sumber_dana',
-            entityId: fundId,
-            openingBalance,
-          });
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'kelola_sumber_dana',
-            entityType: 'fundSource',
-            entityId: fundId,
-            summary: summaryText,
-            amount: openingBalance,
-            integrityHash: hash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
-          });
+          const fundUpdateLog = await buildAuditLogEntry(
+            currentUser,
+            'kelola_sumber_dana',
+            'fundSource',
+            fundId,
+            summaryText,
+            openingBalance
+          );
+          stageAuditLog(batch, fundUpdateLog);
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.UPDATE, `fundSources/${fundId}`);
@@ -1963,7 +2344,18 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
       if (mode === 'cloud') {
         try {
-          await deleteDoc(doc(db, 'fundSources', fundId));
+          const entry = await buildAuditLogEntry(
+            currentUser,
+            'kelola_sumber_dana',
+            'fundSource',
+            fundId,
+            `Menghapus sumber dana ${target.name}`,
+            0
+          );
+          const batch = writeBatch(db);
+          batch.delete(doc(db, 'fundSources', fundId));
+          stageAuditLog(batch, entry);
+          await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.DELETE, `fundSources/${fundId}`);
         }
@@ -2030,22 +2422,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
-          const logId = makeDocId('log');
-          const hash = await computeIntegrityHash({ id: logId, action: 'kelola_kelas', entityId: id });
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'kelola_kelas',
-            entityType: 'class',
-            entityId: id,
-            summary: `Menambahkan master kelas ${name} (${input.major}, TA ${academicYear})`.slice(0, 300),
-            amount: 0,
-            integrityHash: hash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
-          });
+          const classLog = await buildAuditLogEntry(
+            currentUser,
+            'kelola_kelas',
+            'class',
+            id,
+            `Menambahkan master kelas ${name} (${input.major}, TA ${academicYear})`,
+            0
+          );
+          stageAuditLog(batch, classLog);
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.CREATE, `classes/${id}`);
@@ -2188,7 +2573,18 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
       if (mode === 'cloud') {
         try {
-          await deleteDoc(doc(db, 'classes', classId));
+          const entry = await buildAuditLogEntry(
+            currentUser,
+            'kelola_kelas',
+            'class',
+            classId,
+            `Menghapus master kelas ${target.name}`,
+            0
+          );
+          const batch = writeBatch(db);
+          batch.delete(doc(db, 'classes', classId));
+          stageAuditLog(batch, entry);
+          await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.DELETE, `classes/${classId}`);
         }
@@ -2212,6 +2608,86 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     [currentUser, classes, cadets, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
+  const renameMajor = useCallback(
+    async (oldMajor: string, newMajor: string): Promise<boolean> => {
+      if (!currentUser || !canPerformAction(currentUser.role, 'manage_master_data')) {
+        notifyError('Hanya Admin Sistem yang dapat mengubah nama kompetensi keahlian.');
+        return false;
+      }
+      const from = oldMajor.trim();
+      const to = newMajor.trim().slice(0, 60);
+      if (from === to) return true;
+      if (to.length < 2) {
+        notifyError('Nama kompetensi keahlian wajib diisi (minimal 2 karakter).');
+        return false;
+      }
+      const known = new Set([...classes.map((c) => c.major), ...cadets.map((c) => c.major)]);
+      if (known.has(to)) {
+        notifyError(`Kompetensi keahlian "${to}" sudah ada. Pilih nama lain.`);
+        return false;
+      }
+
+      if (mode === 'cloud') {
+        // Pakai data yang sudah dimuat; tidak perlu query list yang bisa gagal
+        // karena satu dokumen lama di luar cakupan aturan.
+        const classTargets = classes.filter((c) => c.major === from);
+        const cadetTargets = cadets.filter((c) => c.major === from);
+        // shortcut: satu batch; cukup untuk skala sekolah. Pecah bila data > 500 dokumen.
+        const batch = writeBatch(db);
+        classTargets.forEach((c) =>
+          batch.update(doc(db, 'classes', c.id), { major: to, updatedAt: serverTimestamp() })
+        );
+        cadetTargets.forEach((c) =>
+          batch.update(doc(db, 'cadets', c.id), { major: to, updatedAt: serverTimestamp() })
+        );
+        let entry;
+        try {
+          entry = await buildAuditLogEntry(
+            currentUser,
+            'kelola_kelas',
+            'class',
+            `kompetensi-${from}`,
+            `Mengganti nama kompetensi keahlian "${from}" menjadi "${to}" pada ${classTargets.length} kelas dan ${cadetTargets.length} taruna.`,
+            0
+          );
+        } catch (err) {
+          handleFirestoreError(err, OperationType.WRITE, 'auditLogs (kompetensi keahlian)');
+          return false;
+        }
+        stageAuditLog(batch, entry);
+        try {
+          await batch.commit();
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, 'classes/cadets (kompetensi keahlian)');
+          return false;
+        }
+      } else {
+        const nowIso = new Date().toISOString();
+        const nextClasses = classes.map((c) =>
+          c.major === from ? { ...c, major: to, updatedAt: nowIso } : c
+        );
+        const nextCadets = cadets.map((c) =>
+          c.major === from ? { ...c, major: to, updatedAt: nowIso } : c
+        );
+        const nextLogs = await appendDemoAudit(
+          auditLogs,
+          'kelola_kelas',
+          'class',
+          `kompetensi-${from}`,
+          `Mengganti nama kompetensi keahlian "${from}" menjadi "${to}".`,
+          0
+        );
+        setClasses(nextClasses);
+        setCadets(nextCadets);
+        setAuditLogs(nextLogs);
+        persistDemo({ classes: nextClasses, cadets: nextCadets, auditLogs: nextLogs });
+      }
+      notify(`Kompetensi keahlian "${from}" diubah menjadi "${to}".`);
+      return true;
+    },
+    [currentUser, classes, cadets, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+  );
+
   const addCadet = useCallback(
     async (input: AddCadetInput): Promise<boolean> => {
       if (!currentUser || !canPerformAction(currentUser.role, 'manage_master_data')) {
@@ -2226,15 +2702,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       const major = selectedClass?.major ?? input.major;
       const guardianName = input.guardianName.trim().slice(0, 100);
       const guardianPhone = input.guardianPhone.trim();
+      const normalizedPhone = normalizeGuardianPhone(guardianPhone);
 
-      if (nis.length < 4 || fullName.length < 2 || className.length < 2 || guardianName.length < 2 || guardianPhone.length < 8) {
-        notifyError('Lengkapi NIS (min 4 karakter), Nama Taruna, Kelas, Wali Murid, dan No. WhatsApp yang valid.');
+      if (nis.length < 4 || fullName.length < 2 || className.length < 2 || guardianName.length < 2 || !isValidGuardianPhone(normalizedPhone)) {
+        notifyError('Lengkapi NIS (min 4 karakter), Nama Taruna, Kelas, Wali Murid, dan No. WhatsApp yang valid (8–20 digit).');
         return false;
       }
 
       const id = makeDocId('cadet');
       const nowIso = new Date().toISOString();
-      const guardianPhoneEnc = await encryptSensitiveField(guardianPhone);
 
       const newCadet: Cadet = {
         id,
@@ -2244,8 +2720,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         className,
         major,
         guardianName,
-        guardianPhoneEnc,
-        guardianPhonePlain: guardianPhone,
+        guardianPhonePlain: normalizedPhone,
         status: input.status,
         schoolId: SCHOOL_ID,
         createdBy: currentUser.uid,
@@ -2262,22 +2737,20 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
-          const logId = makeDocId('log');
-          const hash = await computeIntegrityHash({ id: logId, action: 'kelola_taruna', entityId: id });
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'kelola_taruna',
-            entityType: 'cadet',
-            entityId: id,
-            summary: `Mendaftarkan Taruna ${fullName} (NIS ${nis}, Kelas ${className}) dengan nomor wali terenkripsi AES-GCM`.slice(0, 300),
-            amount: 0,
-            integrityHash: hash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
+          // K-2: nomor wali disimpan di koleksi terpisah yang menolak peran `auditor`.
+          batch.set(doc(db, CADET_CONTACT_COLLECTION, id), {
+            ...(await buildCadetContactDoc(normalizedPhone, currentUser.uid)),
+            updatedAt: serverTimestamp(),
           });
+          const cadetLog = await buildAuditLogEntry(
+            currentUser,
+            'kelola_taruna',
+            'cadet',
+            id,
+            `Mendaftarkan Taruna ${fullName} (NIS ${nis}, Kelas ${className}); kontak wali disimpan terpisah di cadetContacts`,
+            0
+          );
+          stageAuditLog(batch, cadetLog);
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.CREATE, `cadets/${id}`);
@@ -2289,7 +2762,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           'kelola_taruna',
           'cadet',
           id,
-          `Mendaftarkan Taruna ${fullName} (NIS ${nis}, Kelas ${className}) dengan kontak wali terenkripsi`,
+          `Mendaftarkan Taruna ${fullName} (NIS ${nis}, Kelas ${className}); kontak wali disimpan di koleksi terpisah`,
           0
         );
         setCadets(nextCadets);
@@ -2335,9 +2808,18 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
 
-      const guardianPhonePlain = newPhone.length >= 8 ? newPhone : existingCadet.guardianPhonePlain || '';
-      const guardianPhoneEnc =
-        newPhone.length >= 8 ? await encryptSensitiveField(newPhone) : existingCadet.guardianPhoneEnc;
+      const guardianPhonePlain = newPhone
+        ? normalizeGuardianPhone(newPhone)
+        : existingCadet.guardianPhonePlain || '';
+      if (newPhone && !isValidGuardianPhone(guardianPhonePlain)) {
+        notifyError('No. WhatsApp wali harus 8–20 digit angka.');
+        return false;
+      }
+      // Nomor kosong pada form edit berarti "tidak diubah", bukan "hapus".
+      // Jangan menulis kontak invalid yang memblokir edit nama/kelas.
+      const contactPatch = newPhone
+        ? await buildCadetContactDoc(guardianPhonePlain, currentUser.uid)
+        : null;
 
       if (mode === 'cloud') {
         try {
@@ -2349,26 +2831,29 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             className,
             major,
             guardianName,
-            guardianPhoneEnc,
             status: input.status,
             updatedAt: serverTimestamp(),
           });
-          const logId = makeDocId('log');
-          const hash = await computeIntegrityHash({ id: logId, action: 'kelola_taruna', entityId: cadetId });
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'kelola_taruna',
-            entityType: 'cadet',
-            entityId: cadetId,
-            summary: `Memperbarui master data Taruna ${fullName} (NIS ${nis}, Kelas ${className})`.slice(0, 300),
-            amount: 0,
-            integrityHash: hash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
-          });
+          // K-2: nomor wali diperbarui di koleksi terpisah, bukan di dokumen `cadets`.
+          if (contactPatch) {
+            batch.set(
+              doc(db, CADET_CONTACT_COLLECTION, cadetId),
+              {
+                ...contactPatch,
+                updatedAt: serverTimestamp(),
+              },
+              { merge: true }
+            );
+          }
+          const cadetUpdateLog = await buildAuditLogEntry(
+            currentUser,
+            'kelola_taruna',
+            'cadet',
+            cadetId,
+            `Memperbarui master data Taruna ${fullName} (NIS ${nis}, Kelas ${className})`,
+            0
+          );
+          stageAuditLog(batch, cadetUpdateLog);
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.UPDATE, `cadets/${cadetId}`);
@@ -2384,7 +2869,6 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
                 className,
                 major,
                 guardianName,
-                guardianPhoneEnc,
                 guardianPhonePlain,
                 status: input.status,
                 updatedAt: new Date().toISOString(),
@@ -2426,7 +2910,20 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
       if (mode === 'cloud') {
         try {
-          await deleteDoc(doc(db, 'cadets', cadetId));
+          const entry = await buildAuditLogEntry(
+            currentUser,
+            'kelola_taruna',
+            'cadet',
+            cadetId,
+            `Menghapus master data Taruna ${target.fullName} (NIS ${target.nis})`,
+            0
+          );
+          const batch = writeBatch(db);
+          batch.delete(doc(db, 'cadets', cadetId));
+          // K-2: hapus juga dokumen kontak wali agar PII tidak tertinggal yatim.
+          batch.delete(doc(db, CADET_CONTACT_COLLECTION, cadetId));
+          stageAuditLog(batch, entry);
+          await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.DELETE, `cadets/${cadetId}`);
         }
@@ -2472,7 +2969,18 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
       if (mode === 'cloud') {
         try {
-          await updateDoc(doc(db, 'cadets', cadetId), { status, updatedAt: serverTimestamp() });
+          const batch = writeBatch(db);
+          batch.update(doc(db, 'cadets', cadetId), { status, updatedAt: serverTimestamp() });
+          const statusLog = await buildAuditLogEntry(
+            currentUser,
+            'kelola_taruna',
+            'cadet',
+            cadetId,
+            `Memperbarui status akademik ${cadet.fullName} menjadi ${status}`,
+            0
+          );
+          stageAuditLog(batch, statusLog);
+          await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.UPDATE, `cadets/${cadetId}`);
         }
@@ -2508,6 +3016,10 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       const cat = categories.find((c) => c.id === input.categoryId);
       if (!cadet || !cat) {
         notifyError('Pilih Taruna dan Kategori iuran yang valid.');
+        return false;
+      }
+      if (!isCadetFeeCategory(cat.id)) {
+        notifyError('Kategori tagihan harus berupa iuran taruna (SPP, Sarpras, Komite, OSIS, atau Asuransi PKL).');
         return false;
       }
       if (!Number.isFinite(input.totalAmount) || input.totalAmount <= 0) {
@@ -2557,22 +3069,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
-          const logId = makeDocId('log');
-          const hash = await computeIntegrityHash({ id: logId, action: 'buat_tagihan', entityId: id, amount: netAmount });
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'buat_tagihan',
-            entityType: 'invoice',
-            entityId: id,
-            summary: `Membuat tagihan ${cat.name} (${input.periodMonth}) untuk ${cadet.fullName} sebesar ${formatIDR(totalAmount)}${discountAmount > 0 ? ` (keringanan ${formatIDR(discountAmount)})` : ''}`.slice(0, 300),
-            amount: netAmount,
-            integrityHash: hash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
-          });
+          const invoiceLog = await buildAuditLogEntry(
+            currentUser,
+            'buat_tagihan',
+            'invoice',
+            id,
+            `Membuat tagihan ${cat.name} (${input.periodMonth}) untuk ${cadet.fullName} sebesar ${formatIDR(totalAmount)}${discountAmount > 0 ? ` (keringanan ${formatIDR(discountAmount)})` : ''}`,
+            netAmount
+          );
+          stageAuditLog(batch, invoiceLog);
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.CREATE, `invoices/${id}`);
@@ -2633,27 +3138,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             status: nextStatus,
             updatedAt: serverTimestamp(),
           });
-          const logId = makeDocId('log');
-          const hash = await computeIntegrityHash({
-            id: logId,
-            action: 'keringanan_tagihan',
-            entityId: invoiceId,
-            amount: discountAmount,
-          });
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'keringanan_tagihan',
-            entityType: 'invoice',
-            entityId: invoiceId,
-            summary: `Menetapkan beasiswa/keringanan ${formatIDR(discountAmount)} untuk ${inv.cadetName} (${inv.categoryName} ${inv.periodMonth}): ${discountReason || 'Reset keringanan'}`.slice(0, 300),
-            amount: discountAmount,
-            integrityHash: hash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
-          });
+          const discountLog = await buildAuditLogEntry(
+            currentUser,
+            'keringanan_tagihan',
+            'invoice',
+            invoiceId,
+            `Menetapkan beasiswa/keringanan ${formatIDR(discountAmount)} untuk ${inv.cadetName} (${inv.categoryName} ${inv.periodMonth}): ${discountReason || 'Reset keringanan'}`,
+            discountAmount
+          );
+          stageAuditLog(batch, discountLog);
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.UPDATE, `invoices/${invoiceId}`);
@@ -2698,9 +3191,9 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       }
       const sppCat =
         categories.find((c) => c.id === 'cat-spp' && c.active) ??
-        categories.find((c) => c.type === 'pemasukan' && getCategoryBillingCycle(c) === 'bulanan' && c.active) ??
-        categories.find((c) => c.type === 'pemasukan' && c.isRoutine && c.active) ??
-        categories.find((c) => c.type === 'pemasukan' && c.active);
+        categories.find((c) => c.type === 'pemasukan' && isCadetFeeCategory(c.id) && getCategoryBillingCycle(c) === 'bulanan' && c.active) ??
+        categories.find((c) => c.type === 'pemasukan' && isCadetFeeCategory(c.id) && c.isRoutine && c.active) ??
+        categories.find((c) => c.type === 'pemasukan' && isCadetFeeCategory(c.id) && c.active);
       if (!sppCat) {
         notifyError('Belum ada kategori pemasukan SPP aktif.');
         return 0;
@@ -2757,22 +3250,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
               updatedAt: serverTimestamp(),
             });
           }
-          const logId = makeDocId('log');
-          const hash = await computeIntegrityHash({ id: logId, action: 'buat_tagihan', count: created.length });
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'buat_tagihan',
-            entityType: 'invoice',
-            entityId: `bulk-${periodMonth}`,
-            summary: `Menerbitkan ${created.length} tagihan massal ${sppCat.name} periode ${periodMonth}`.slice(0, 300),
-            amount: created.length * amount,
-            integrityHash: hash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
-          });
+          const bulkLog = await buildAuditLogEntry(
+            currentUser,
+            'buat_tagihan',
+            'invoice',
+            `bulk-${periodMonth}`,
+            `Menerbitkan ${created.length} tagihan massal ${sppCat.name} periode ${periodMonth}`,
+            created.length * amount
+          );
+          stageAuditLog(batch, bulkLog);
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.CREATE, 'invoices/bulk');
@@ -2848,22 +3334,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
               updatedAt: serverTimestamp(),
             });
           }
-          const logId = makeDocId('log');
-          const hash = await computeIntegrityHash({ id: logId, action: 'buat_tagihan', count: created.length, ayLabel });
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'buat_tagihan',
-            entityType: 'invoice',
-            entityId: `bulk-annual-${ayLabel.replace('/', '-')}`,
-            summary: `Menerbitkan ${created.length} tagihan iuran tahunan (Sarpras, Komite, OSIS) TA ${ayLabel}`.slice(0, 300),
-            amount: totalIssued,
-            integrityHash: hash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
-          });
+          const annualLog = await buildAuditLogEntry(
+            currentUser,
+            'buat_tagihan',
+            'invoice',
+            `bulk-annual-${ayLabel.replace('/', '-')}`,
+            `Menerbitkan ${created.length} tagihan iuran tahunan (Sarpras, Komite, OSIS) TA ${ayLabel}`,
+            totalIssued
+          );
+          stageAuditLog(batch, annualLog);
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.CREATE, 'invoices/bulk-annual');
@@ -2901,6 +3380,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       proofDataUrl?: string;
       proofFileName?: string;
       proofReason?: string;
+      /** Kunci tetap untuk satu percobaan bayar; kiriman ulang tidak dobel. */
+      idempotencyKey?: string;
     }): Promise<{ ok: boolean; referenceNo?: string; updatedInvoice?: Invoice; error?: string }> => {
       if (!currentUser || !canPerformAction(currentUser.role, 'record_installment')) {
         const err = 'Akses ditolak: peran Anda tidak memiliki izin mencatat pembayaran iuran.';
@@ -2945,10 +3426,27 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
       const today = getTodayISO();
       const periodMonth = today.slice(0, 7);
-      const txId = makeDocId('tx');
-      const referenceNo = `KWT-${periodMonth.replace('-', '')}-${String(cashflows.length + 1).padStart(3, '0')}`;
       const payAmt = Math.round(params.amount);
       const nowIso = new Date().toISOString();
+      // Idempotensi: id dokumen kas diturunkan dari kunci pembayaran, jadi klik
+      // ganda atau retry tidak membuat dua penerimaan. Bila pemanggil tidak
+      // mengirim kunci, kunci diturunkan dari tagihan + saldo saat ini (berubah
+      // setelah pembayaran tercatat, sehingga cicilan berikutnya tetap unik).
+      const idempotencyKey = (
+        params.idempotencyKey?.trim() ||
+        `${inv.id}-${inv.paidAmount}-${payAmt}-${params.paymentMethod}-${today}`
+      )
+        .replace(/[^a-zA-Z0-9_-]/g, '')
+        .slice(0, 100);
+      const txId = `tx-${idempotencyKey || makeDocId('pay')}`;
+      // Satu id log per pembayaran agar retry transaksi menulis dokumen audit
+      // yang sama, bukan cabang rantai baru.
+      const logId = `log-${txId}`.slice(0, 128);
+      const referenceNo = nextReferenceNo(
+        'KWT',
+        periodMonth,
+        cashflows.map((c) => c.referenceNo)
+      );
 
       const resolvedFundId =
         params.fundSourceId ||
@@ -2971,12 +3469,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         updatedAt: nowIso,
       };
 
-      const integrityHash = await computeIntegrityHash({
+      const integrityHash = await computeCashflowHash({
         id: txId,
         type: 'pemasukan',
         amount: payAmt,
-        invoiceId: inv.id,
+        date: today,
         referenceNo,
+        categoryId: inv.categoryId,
+        fundSourceId: selectedFund?.id ?? '',
       });
 
       const newCashflow: Cashflow = {
@@ -3005,46 +3505,142 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         recordedBy: currentUser.uid,
         recordedByName: currentUser.displayName,
         integrityHash,
+        hashVersion: HASH_VERSION,
         schoolId: SCHOOL_ID,
         createdAt: nowIso,
         updatedAt: nowIso,
       };
 
+      // Bukti cicilan disimpan di dokumen terpisah, ditulis dalam batch yang sama.
+      if (mode === 'cloud' && proofStatus === 'ada_bukti' && isDataUrl(proofDataUrl)) {
+        newCashflow.proofDataUrl = '';
+        newCashflow.proofRefPath = proofRefPath(txId);
+      }
+
       const fundLabel = selectedFund ? ` ke ${selectedFund.name}` : '';
+
+      let finalReferenceNo = referenceNo;
+      let finalInvoice = updatedInvoice;
 
       if (mode === 'cloud') {
         try {
-          const batch = writeBatch(db);
-          batch.update(doc(db, 'invoices', inv.id), {
-            paidAmount: calc.newPaidAmount,
-            status: calc.newStatus,
-            notes: updatedNotes,
-            updatedAt: serverTimestamp(),
-          });
           const { id: _id, ...txPayload } = newCashflow;
-          batch.set(doc(db, 'cashflows', txId), {
-            ...txPayload,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
+          const result = await withAuditChainLock(async () => {
+            // Rantai hash dibaca sekali di dalam antrean; commit di bawah masih
+            // bisa gagal, tetapi kepala baru dimajukan setelah transaksi sukses.
+            if (!getAuditChainHead()) {
+              setAuditChainHead(await fetchAuditChainHead());
+            }
+            const head = getAuditChainHead();
+            const entry = await createAuditEntry({
+              logId,
+              actor: currentUser,
+              action: 'bayar_cicilan',
+              entityType: 'invoice',
+              entityId: inv.id,
+              summary: `${calc.newStatus === 'lunas' ? 'Pelunasan' : 'Cicilan'} ${inv.categoryName} ${inv.cadetName} sebesar ${formatIDR(payAmt)}${fundLabel} (${referenceNo})`,
+              amount: payAmt,
+              prevLogId: head?.id ?? '',
+              prevHash: head?.hash ?? '',
+              schoolId: SCHOOL_ID,
+              createdAt: serverTimestamp(),
+            });
+
+            const invoiceRef = doc(db, 'invoices', inv.id);
+            const txRef = doc(db, 'cashflows', txId);
+            return runTransaction(db, async (transaction) => {
+              // Baca ulang tagihan di server: status & saldo yang dipakai
+              // adalah versi terkini, bukan snapshot listener yang mungkin
+              // tertinggal. Semua read harus selesai sebelum write.
+              const freshSnap = await transaction.get(invoiceRef);
+              if (!freshSnap.exists()) {
+                throw new Error('Tagihan tidak ditemukan atau sudah dihapus.');
+              }
+              const fresh = freshSnap.data() as Invoice;
+              if (
+                fresh.paidAmount !== inv.paidAmount ||
+                fresh.status !== inv.status ||
+                fresh.totalAmount !== inv.totalAmount ||
+                (fresh.discountAmount ?? 0) !== (inv.discountAmount ?? 0)
+              ) {
+                throw new Error(
+                  'Tagihan berubah sejak dialog dibuka. Muat ulang data lalu coba lagi.'
+                );
+              }
+              const freshCalc = applyInstallmentPayment(fresh, payAmt);
+              if (!freshCalc.valid) {
+                throw new Error(freshCalc.error ?? 'Pembayaran tidak valid.');
+              }
+
+              // Replay idempotensi: dokumen kas sudah ada berarti transaksi
+              // sebelumnya sudah commit utuh (invoice + kas + audit).
+              const existing = await transaction.get(txRef);
+              if (existing.exists()) {
+                const data = existing.data();
+                if (data.invoiceId !== inv.id || data.amount !== payAmt) {
+                  throw new Error(
+                    'Kunci idempotensi bentrok dengan pembayaran lain. Muat ulang data lalu coba lagi.'
+                  );
+                }
+                return {
+                  replay: true,
+                  referenceNo: String(data.referenceNo ?? referenceNo),
+                  updatedInvoice: { ...fresh, id: inv.id },
+                };
+              }
+
+              transaction.update(invoiceRef, {
+                paidAmount: freshCalc.newPaidAmount,
+                status: freshCalc.newStatus,
+                notes: updatedNotes,
+                updatedAt: serverTimestamp(),
+              });
+              transaction.set(txRef, {
+                ...txPayload,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+              if (isProofRefPath(newCashflow.proofRefPath)) {
+                transaction.set(doc(db, PROOF_COLLECTION, txId), {
+                  ...buildProofDoc({
+                    dataUrl: proofDataUrl,
+                    fileName: proofFileName,
+                    uploadedBy: currentUser.uid,
+                  }),
+                  createdAt: serverTimestamp(),
+                  updatedAt: serverTimestamp(),
+                });
+              }
+              stageAuditLog(transaction, entry);
+              return {
+                replay: false,
+                referenceNo,
+                updatedInvoice: {
+                  ...fresh,
+                  id: inv.id,
+                  paidAmount: freshCalc.newPaidAmount,
+                  status: freshCalc.newStatus,
+                  notes: updatedNotes,
+                  updatedAt: nowIso,
+                },
+              };
+            }).then((committed) => {
+              if (!committed.replay) {
+                setAuditChainHead({ id: logId, hash: entry.integrityHash });
+              }
+              return committed;
+            });
           });
-          const logId = makeDocId('log');
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'bayar_cicilan',
-            entityType: 'invoice',
-            entityId: inv.id,
-            summary: `${calc.newStatus === 'lunas' ? 'Pelunasan' : 'Cicilan'} ${inv.categoryName} ${inv.cadetName} sebesar ${formatIDR(payAmt)}${fundLabel} (${referenceNo})`.slice(0, 300),
-            amount: payAmt,
-            integrityHash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
-          });
-          await batch.commit();
+          finalReferenceNo = result.referenceNo;
+          finalInvoice = result.updatedInvoice;
         } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, `invoices/${inv.id}`);
+          // Transaksi atomik: tagihan, kas, bukti, dan audit commit bersama.
+          // Error dikembalikan ke dialog supaya pengguna melihat alasannya.
+          const detail = err instanceof Error ? err.message : String(err);
+          console.error('Firestore Error: ', detail);
+          const message = `Gagal menyimpan pembayaran: ${detail}`;
+          notifyError(message);
+          return { ok: false, error: message };
         }
       } else {
         const nextInvoices = invoices.map((i) => (i.id === inv.id ? updatedInvoice : i));
@@ -3063,10 +3659,11 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         persistDemo({ invoices: nextInvoices, cashflows: nextCashflows, auditLogs: nextLogs });
       }
 
+      const finalRemaining = getInvoiceRemaining(finalInvoice);
       notify(
-        `Pembayaran ${formatIDR(payAmt)} untuk ${inv.cadetName} berhasil dicatat${fundLabel} (${calc.newStatus === 'lunas' ? 'LUNAS' : `Sisa ${formatIDR(calc.remainingAmount)}`}).`
+        `Pembayaran ${formatIDR(payAmt)} untuk ${inv.cadetName} berhasil dicatat${fundLabel} (${finalInvoice.status === 'lunas' ? 'LUNAS' : `Sisa ${formatIDR(finalRemaining)}`}).`
       );
-      return { ok: true, referenceNo, updatedInvoice };
+      return { ok: true, referenceNo: finalReferenceNo, updatedInvoice: finalInvoice };
     },
     [currentUser, invoices, cashflows, fundSources, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
   );
@@ -3091,22 +3688,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             lastWaSentAt: today,
             updatedAt: serverTimestamp(),
           });
-          const logId = makeDocId('log');
-          const hash = await computeIntegrityHash({ id: logId, action: 'kirim_wa', entityId: inv.id, count: nextCount });
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'kirim_wa',
-            entityType: 'invoice',
-            entityId: inv.id,
-            summary: `Mengirim pengingat tagihan WhatsApp ke ${recipientName} untuk ${inv.cadetName} (sisa ${formatIDR(remaining)})`.slice(0, 300),
-            amount: remaining,
-            integrityHash: hash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
-          });
+          const waLog = await buildAuditLogEntry(
+            currentUser,
+            'kirim_wa',
+            'invoice',
+            inv.id,
+            `Mengirim pengingat tagihan WhatsApp ke ${recipientName} untuk ${inv.cadetName} (sisa ${formatIDR(remaining)})`,
+            remaining
+          );
+          stageAuditLog(batch, waLog);
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.UPDATE, `invoices/${inv.id}`);
@@ -3180,22 +3770,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
               updatedAt: serverTimestamp(),
             });
           }
-          const logId = makeDocId('log');
-          const hash = await computeIntegrityHash({ id: logId, action: 'ubah_anggaran', entityId: id, amount });
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'ubah_anggaran',
-            entityType: 'budget',
-            entityId: id,
-            summary: `${existing ? 'Memperbarui' : 'Menetapkan'} pagu anggaran ${cat.name} (${input.periodMonth}) menjadi ${formatIDR(amount)}`.slice(0, 300),
-            amount,
-            integrityHash: hash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
-          });
+          const budgetLog = await buildAuditLogEntry(
+            currentUser,
+            'ubah_anggaran',
+            'budget',
+            id,
+            `${existing ? 'Memperbarui' : 'Menetapkan'} pagu anggaran ${cat.name} (${input.periodMonth}) menjadi ${formatIDR(amount)}`,
+            amount
+          );
+          stageAuditLog(batch, budgetLog);
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, existing ? OperationType.UPDATE : OperationType.CREATE, `budgets/${id}`);
@@ -3279,22 +3862,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
-          const logId = makeDocId('log');
-          const hash = await computeIntegrityHash({ id: logId, action: 'buat_akun', entityId: inviteId, role: input.role });
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'buat_akun',
-            entityType: 'staffInvite',
-            entityId: inviteId,
-            summary: `Membuat akun baru untuk ${displayName} (${email}) dengan peran ${input.role}`.slice(0, 300),
-            amount: 0,
-            integrityHash: hash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
-          });
+          const inviteLog = await buildAuditLogEntry(
+            currentUser,
+            'buat_akun',
+            'staffInvite',
+            inviteId,
+            `Membuat akun baru untuk ${displayName} (${email}) dengan peran ${input.role}`,
+            0
+          );
+          stageAuditLog(batch, inviteLog);
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.CREATE, `staffInvites/${inviteId}`);
@@ -3371,7 +3947,18 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
       if (mode === 'cloud') {
         try {
-          await deleteDoc(doc(db, 'staffInvites', inviteId));
+          const entry = await buildAuditLogEntry(
+            currentUser,
+            'buat_akun',
+            'staffInvite',
+            inviteId,
+            `Membatalkan akun pra-registrasi ${target.displayName} (${target.email})`,
+            0
+          );
+          const batch = writeBatch(db);
+          batch.delete(doc(db, 'staffInvites', inviteId));
+          stageAuditLog(batch, entry);
+          await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.DELETE, `staffInvites/${inviteId}`);
         }
@@ -3412,22 +3999,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             active,
             updatedAt: serverTimestamp(),
           });
-          const logId = makeDocId('log');
-          const hash = await computeIntegrityHash({ id: logId, action: 'ubah_peran', entityId: targetUid, role });
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'ubah_peran',
-            entityType: 'user',
-            entityId: targetUid,
-            summary: `Mengubah peran ${target.displayName} (${target.email}) menjadi ${role} (${active ? 'Aktif' : 'Nonaktif'})`.slice(0, 300),
-            amount: 0,
-            integrityHash: hash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
-          });
+          const roleLog = await buildAuditLogEntry(
+            currentUser,
+            'ubah_peran',
+            'user',
+            targetUid,
+            `Mengubah peran ${target.displayName} (${target.email}) menjadi ${role} (${active ? 'Aktif' : 'Nonaktif'})`,
+            0
+          );
+          stageAuditLog(batch, roleLog);
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.UPDATE, `users/${targetUid}`);
@@ -3527,27 +4107,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
               updatedAt: serverTimestamp(),
             });
           }
-          const logId = makeDocId('log');
-          const hash = await computeIntegrityHash({
-            id: logId,
-            action: 'tutup_buku',
-            periodMonth: record.periodMonth,
-            status: record.status,
-          });
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'tutup_buku',
-            entityType: 'monthlyClosing',
-            entityId: id,
-            summary: `${record.status === 'closed' ? 'Menutup buku resmi' : 'Menyimpan draft rekonsiliasi'} periode ${record.periodMonth} (Selisih kas: ${formatIDR(cashVariance)}, bank: ${formatIDR(bankVariance)})`.slice(0, 300),
-            amount: Math.abs(cashVariance) + Math.abs(bankVariance),
-            integrityHash: hash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
-          });
+          const closingLog = await buildAuditLogEntry(
+            currentUser,
+            'tutup_buku',
+            'monthlyClosing',
+            id,
+            `${record.status === 'closed' ? 'Menutup buku resmi' : 'Menyimpan draft rekonsiliasi'} periode ${record.periodMonth} (Selisih kas: ${formatIDR(cashVariance)}, bank: ${formatIDR(bankVariance)})`,
+            Math.abs(cashVariance) + Math.abs(bankVariance)
+          );
+          stageAuditLog(batch, closingLog);
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.WRITE, `monthlyClosings/${id}`);
@@ -3614,14 +4182,20 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
       const advId = makeDocId('adv');
       const txId = makeDocId('tx');
-      const referenceNo = `PJR-${periodMonth.replace('-', '')}-${String(cashflows.length + 1).padStart(3, '0')}`;
+      const referenceNo = nextReferenceNo(
+        'PJR',
+        periodMonth,
+        cashflows.map((c) => c.referenceNo)
+      );
       const nowIso = new Date().toISOString();
-      const integrityHash = await computeIntegrityHash({
+      const integrityHash = await computeCashflowHash({
         id: txId,
         type: 'pengeluaran',
         amount: advanceAmount,
         date: input.disbursementDate,
         referenceNo,
+        categoryId: cat.id,
+        fundSourceId: fund?.id ?? '',
       });
 
       const disbursementTx: Cashflow = {
@@ -3650,6 +4224,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         recordedBy: currentUser.uid,
         recordedByName: currentUser.displayName,
         integrityHash,
+        hashVersion: HASH_VERSION,
         schoolId: SCHOOL_ID,
         createdAt: nowIso,
         updatedAt: nowIso,
@@ -3695,21 +4270,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
-          const logId = makeDocId('log');
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'kelola_panjar',
-            entityType: 'cashAdvance',
-            entityId: advId,
-            summary: `Mencairkan panjar "${activityName}" (PJ: ${recipientName}) sebesar ${formatIDR(advanceAmount)} — Status: Belum Dipertanggungjawabkan`.slice(0, 300),
-            amount: advanceAmount,
-            integrityHash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
-          });
+          const advanceLog = await buildAuditLogEntry(
+            currentUser,
+            'kelola_panjar',
+            'cashAdvance',
+            advId,
+            `Mencairkan panjar "${activityName}" (PJ: ${recipientName}) sebesar ${formatIDR(advanceAmount)} — Status: Belum Dipertanggungjawabkan`,
+            advanceAmount
+          );
+          stageAuditLog(batch, advanceLog);
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.CREATE, `cashAdvances/${advId}`);
@@ -3769,13 +4338,19 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         const txId = makeDocId('tx');
         const isReturn = calc.returnAmount > 0;
         const adjAmount = isReturn ? calc.returnAmount : calc.reimburseAmount;
-        const refNo = `LPJ-${periodMonth.replace('-', '')}-${String(cashflows.length + 1).padStart(3, '0')}`;
-        const hash = await computeIntegrityHash({
+        const refNo = nextReferenceNo(
+          'LPJ',
+          periodMonth,
+          cashflows.map((c) => c.referenceNo)
+        );
+        const hash = await computeCashflowHash({
           id: txId,
           type: isReturn ? 'pemasukan' : 'pengeluaran',
           amount: adjAmount,
           date: settlementDate,
           referenceNo: refNo,
+          categoryId: adv.categoryId,
+          fundSourceId: adv.fundSourceId,
         });
         adjustmentTx = {
           id: txId,
@@ -3797,6 +4372,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           recordedBy: currentUser.uid,
           recordedByName: currentUser.displayName,
           integrityHash: hash,
+          hashVersion: HASH_VERSION,
           schoolId: SCHOOL_ID,
           createdAt: nowIso,
           updatedAt: nowIso,
@@ -3831,22 +4407,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
               updatedAt: serverTimestamp(),
             });
           }
-          const logId = makeDocId('log');
-          const hash = await computeIntegrityHash({ id: logId, action: 'kelola_panjar', entityId: advanceId, realizedAmount });
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'kelola_panjar',
-            entityType: 'cashAdvance',
-            entityId: advanceId,
-            summary: summaryText.slice(0, 300),
-            amount: realizedAmount,
-            integrityHash: hash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
-          });
+          const settlementLog = await buildAuditLogEntry(
+            currentUser,
+            'kelola_panjar',
+            'cashAdvance',
+            advanceId,
+            summaryText,
+            realizedAmount
+          );
+          stageAuditLog(batch, settlementLog);
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.UPDATE, `cashAdvances/${advanceId}`);
@@ -3924,22 +4493,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
-          const logId = makeDocId('log');
-          const hash = await computeIntegrityHash({ id: logId, action: 'kelola_tenggat', entityId: id });
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'kelola_tenggat',
-            entityType: 'calendarDeadline',
-            entityId: id,
-            summary: `Menambahkan agenda tenggat "${title}" (JT: ${input.dueDate})`.slice(0, 300),
-            amount: 0,
-            integrityHash: hash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
-          });
+          const deadlineLog = await buildAuditLogEntry(
+            currentUser,
+            'kelola_tenggat',
+            'calendarDeadline',
+            id,
+            `Menambahkan agenda tenggat "${title}" (JT: ${input.dueDate})`,
+            0
+          );
+          stageAuditLog(batch, deadlineLog);
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.CREATE, `calendarDeadlines/${id}`);
@@ -3975,13 +4537,26 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       const nextCompleted = !target.completed;
       const completedAt = nextCompleted ? getTodayISO() : '';
 
+      const summaryText = `Menandai tenggat ${target.title} ${nextCompleted ? 'selesai' : 'belum selesai'}`;
+
       if (mode === 'cloud') {
         try {
-          await updateDoc(doc(db, 'calendarDeadlines', deadlineId), {
+          const entry = await buildAuditLogEntry(
+            currentUser,
+            'kelola_tenggat',
+            'calendarDeadline',
+            deadlineId,
+            summaryText,
+            0
+          );
+          const batch = writeBatch(db);
+          batch.update(doc(db, 'calendarDeadlines', deadlineId), {
             completed: nextCompleted,
             completedAt,
             updatedAt: serverTimestamp(),
           });
+          stageAuditLog(batch, entry);
+          await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.UPDATE, `calendarDeadlines/${deadlineId}`);
         }
@@ -3991,13 +4566,22 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             ? { ...d, completed: nextCompleted, completedAt, updatedAt: new Date().toISOString() }
             : d
         );
+        const nextLogs = await appendDemoAudit(
+          auditLogs,
+          'kelola_tenggat',
+          'calendarDeadline',
+          deadlineId,
+          summaryText,
+          0
+        );
         setCalendarDeadlines(nextDeadlines);
-        persistDemo({ calendarDeadlines: nextDeadlines });
+        setAuditLogs(nextLogs);
+        persistDemo({ calendarDeadlines: nextDeadlines, auditLogs: nextLogs });
       }
       notify(`Tenggat "${target.title}" ditandai ${nextCompleted ? 'SELESAI' : 'BELUM SELESAI'}.`);
       return true;
     },
-    [currentUser, calendarDeadlines, mode, persistDemo, notify, notifyError]
+    [currentUser, calendarDeadlines, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
   const deleteCalendarDeadline = useCallback(
@@ -4011,19 +4595,40 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
       if (mode === 'cloud') {
         try {
-          await deleteDoc(doc(db, 'calendarDeadlines', deadlineId));
+          const entry = await buildAuditLogEntry(
+            currentUser,
+            'kelola_tenggat',
+            'calendarDeadline',
+            deadlineId,
+            `Menghapus tenggat ${target.title} (${target.category})`,
+            0
+          );
+          const batch = writeBatch(db);
+          batch.delete(doc(db, 'calendarDeadlines', deadlineId));
+          stageAuditLog(batch, entry);
+          await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.DELETE, `calendarDeadlines/${deadlineId}`);
         }
       } else {
         const nextDeadlines = calendarDeadlines.filter((d) => d.id !== deadlineId);
+        // Sebelumnya jalur demo pun tidak menulis audit di sini — sekarang disamakan.
+        const nextLogs = await appendDemoAudit(
+          auditLogs,
+          'kelola_tenggat',
+          'calendarDeadline',
+          deadlineId,
+          `Menghapus tenggat ${target.title} (${target.category})`,
+          0
+        );
         setCalendarDeadlines(nextDeadlines);
-        persistDemo({ calendarDeadlines: nextDeadlines });
+        setAuditLogs(nextLogs);
+        persistDemo({ calendarDeadlines: nextDeadlines, auditLogs: nextLogs });
       }
       notify(`Tenggat "${target.title}" dihapus.`);
       return true;
     },
-    [currentUser, calendarDeadlines, mode, persistDemo, notify, notifyError]
+    [currentUser, calendarDeadlines, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
   const updateTransactionProof = useCallback(
@@ -4049,7 +4654,9 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       const proofCheck = validateTransactionProof({
         paymentMethod: target.paymentMethod,
         proofStatus: input.proofStatus,
-        proofDataUrl: input.proofDataUrl,
+        // Bila pengguna menyimpan ulang tanpa mengganti gambar, rujukan bukti
+        // yang sudah tersimpan dipakai sebagai dasar validasi.
+        proofDataUrl: input.proofDataUrl || target.proofRefPath || target.proofDataUrl,
         proofReason: input.proofReason,
       });
       if (!proofCheck.valid) {
@@ -4057,10 +4664,28 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
 
-      const proofDataUrl = input.proofStatus === 'ada_bukti' ? input.proofDataUrl.trim() : '';
+      const proofInputUrl = input.proofDataUrl.trim();
+      // Bukti baru (data URL dari form) disimpan ke dokumen terpisah. Kalau
+      // pengguna hanya menyimpan ulang tanpa mengganti gambar, rujukan lama
+      // dipertahankan supaya tidak perlu menulis ulang.
+      const storeProofInCloud =
+        mode === 'cloud' && input.proofStatus === 'ada_bukti' && isDataUrl(proofInputUrl);
+      const keepExistingRef =
+        input.proofStatus === 'ada_bukti' && !storeProofInCloud && isProofRefPath(target.proofRefPath);
+
+      const proofDataUrl =
+        input.proofStatus === 'ada_bukti' && !storeProofInCloud ? proofInputUrl : '';
       const proofFileName = input.proofStatus === 'ada_bukti' ? input.proofFileName.trim().slice(0, 120) : '';
       const proofReason = input.proofStatus === 'tanpa_bukti' ? input.proofReason.trim().slice(0, 200) : '';
+      const proofRefPathValue = storeProofInCloud
+        ? proofRefPath(txId)
+        : keepExistingRef
+          ? (target.proofRefPath ?? '')
+          : '';
+      const dropExistingProof =
+        mode === 'cloud' && input.proofStatus !== 'ada_bukti' && isProofRefPath(target.proofRefPath);
       const nowIso = new Date().toISOString();
+
       const summaryText =
         input.proofStatus === 'ada_bukti'
           ? `Melampirkan bukti kuitansi/transfer (${proofFileName || 'foto'}) pada ${target.referenceNo}`
@@ -4072,34 +4697,43 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           batch.update(doc(db, 'cashflows', txId), {
             proofStatus: input.proofStatus,
             proofDataUrl,
+            proofRefPath: proofRefPathValue,
             proofFileName,
             proofReason,
             updatedAt: serverTimestamp(),
           });
-          const logId = makeDocId('log');
-          const hash = await computeIntegrityHash({ id: logId, action: 'unggah_bukti', entityId: txId, proofStatus: input.proofStatus });
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'unggah_bukti',
-            entityType: 'cashflow',
-            entityId: txId,
-            summary: summaryText.slice(0, 300),
-            amount: target.amount,
-            integrityHash: hash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
-          });
+          if (storeProofInCloud) {
+            batch.set(doc(db, PROOF_COLLECTION, txId), {
+              ...buildProofDoc({
+                dataUrl: proofInputUrl,
+                fileName: proofFileName,
+                uploadedBy: currentUser.uid,
+              }),
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          } else if (dropExistingProof) {
+            batch.delete(doc(db, PROOF_COLLECTION, txId));
+          }
+          const proofLog = await buildAuditLogEntry(
+            currentUser,
+            'unggah_bukti',
+            'cashflow',
+            txId,
+            summaryText,
+            target.amount
+          );
+          stageAuditLog(batch, proofLog);
           await batch.commit();
         } catch (err) {
+          // Batch atomik: dokumen transaksi dan dokumen bukti tersimpan
+          // atau gagal bersama-sama, tidak ada keadaan setengah jadi.
           handleFirestoreError(err, OperationType.UPDATE, `cashflows/${txId}`);
         }
       } else {
         const nextCashflows = cashflows.map((t) =>
           t.id === txId
-            ? { ...t, proofStatus: input.proofStatus, proofDataUrl, proofFileName, proofReason, updatedAt: nowIso }
+            ? { ...t, proofStatus: input.proofStatus, proofDataUrl, proofRefPath: '', proofFileName, proofReason, updatedAt: nowIso }
             : t
         );
         const nextLogs = await appendDemoAudit(auditLogs, 'unggah_bukti', 'cashflow', txId, summaryText, target.amount);
@@ -4133,6 +4767,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           notifyError(check.error ?? 'Bukti transfer wajib dilampirkan sebelum verifikasi bank.');
           return false;
         }
+        const linkedStatement = bankStatements.find((s) => s.matchedCashflowId === txId);
+        if (linkedStatement) {
+          const matchCheck = canMatchBankStatement(linkedStatement, target);
+          if (!matchCheck.ok) {
+            notifyError(matchCheck.error ?? 'Mutasi bank dan transaksi tidak dapat dicocokkan.');
+            return false;
+          }
+        }
       }
 
       const today = getTodayISO();
@@ -4163,22 +4805,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
               updatedAt: serverTimestamp(),
             });
           }
-          const logId = makeDocId('log');
-          const hash = await computeIntegrityHash({ id: logId, action: 'rekonsiliasi_bank', entityId: txId, reconciled });
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'rekonsiliasi_bank',
-            entityType: 'cashflow',
-            entityId: txId,
-            summary: summaryText.slice(0, 300),
-            amount: target.amount,
-            integrityHash: hash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
-          });
+          const reconLog = await buildAuditLogEntry(
+            currentUser,
+            'rekonsiliasi_bank',
+            'cashflow',
+            txId,
+            summaryText,
+            target.amount
+          );
+          stageAuditLog(batch, reconLog);
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.UPDATE, `cashflows/${txId}`);
@@ -4259,22 +4894,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
               updatedAt: serverTimestamp(),
             });
           }
-          const logId = makeDocId('log');
-          const hash = await computeIntegrityHash({ id: logId, action: 'rekonsiliasi_bank', count: created.length });
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'rekonsiliasi_bank',
-            entityType: 'bankStatement',
-            entityId: created[0].id,
-            summary: summaryText.slice(0, 300),
-            amount: totalNominal,
-            integrityHash: hash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
-          });
+          const importLog = await buildAuditLogEntry(
+            currentUser,
+            'rekonsiliasi_bank',
+            'bankStatement',
+            created[0].id,
+            summaryText,
+            totalNominal
+          );
+          stageAuditLog(batch, importLog);
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.CREATE, 'bankStatements');
@@ -4317,6 +4945,11 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         notifyError(check.error ?? 'Bukti transfer wajib dilampirkan terlebih dahulu sebelum pencocokan rekening koran.');
         return false;
       }
+      const matchCheck = canMatchBankStatement(stmt, tx);
+      if (!matchCheck.ok) {
+        notifyError(matchCheck.error ?? 'Mutasi bank dan transaksi tidak dapat dicocokkan.');
+        return false;
+      }
 
       const today = getTodayISO();
       const nowIso = new Date().toISOString();
@@ -4336,22 +4969,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             bankReconciledBy: currentUser.displayName,
             updatedAt: serverTimestamp(),
           });
-          const logId = makeDocId('log');
-          const hash = await computeIntegrityHash({ id: logId, action: 'rekonsiliasi_bank', statementId, cashflowId });
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'rekonsiliasi_bank',
-            entityType: 'bankStatement',
-            entityId: statementId,
-            summary: summaryText.slice(0, 300),
-            amount: stmt.amount,
-            integrityHash: hash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
-          });
+          const matchLog = await buildAuditLogEntry(
+            currentUser,
+            'rekonsiliasi_bank',
+            'bankStatement',
+            statementId,
+            summaryText,
+            stmt.amount
+          );
+          stageAuditLog(batch, matchLog);
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.UPDATE, `bankStatements/${statementId}`);
@@ -4392,6 +5018,121 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     [currentUser, bankStatements, cashflows, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
+  const matchAllBankSuggestions = useCallback(
+    async (pairs: Array<{ statementId: string; cashflowId: string }>): Promise<number> => {
+      if (!currentUser || !canPerformAction(currentUser.role, 'record_cashflow')) {
+        notifyError('Hanya Bendahara Sekolah yang berwenang mencocokkan mutasi rekening koran.');
+        return 0;
+      }
+      const validated: Array<{ stmt: BankStatementMutation; tx: Cashflow }> = [];
+      const seenStatements = new Set<string>();
+      const seenCashflows = new Set<string>();
+      for (const pair of pairs) {
+        const stmt = bankStatements.find((s) => s.id === pair.statementId);
+        const tx = cashflows.find((t) => t.id === pair.cashflowId);
+        if (!stmt || !tx) {
+          notifyError('Data mutasi rekening koran atau transaksi buku bank tidak ditemukan.');
+          return 0;
+        }
+        if (seenStatements.has(stmt.id) || seenCashflows.has(tx.id)) {
+          notifyError('Saran pencocokan berisi mutasi atau transaksi yang sama lebih dari sekali.');
+          return 0;
+        }
+        const proof = canVerifyBankTransfer(tx);
+        if (!proof.ok) {
+          notifyError(
+            proof.error ??
+              'Bukti transfer wajib dilampirkan terlebih dahulu sebelum pencocokan rekening koran.'
+          );
+          return 0;
+        }
+        const matchCheck = canMatchBankStatement(stmt, tx);
+        if (!matchCheck.ok) {
+          notifyError(matchCheck.error ?? 'Mutasi bank dan transaksi tidak dapat dicocokkan.');
+          return 0;
+        }
+        seenStatements.add(stmt.id);
+        seenCashflows.add(tx.id);
+        validated.push({ stmt, tx });
+      }
+      if (validated.length === 0) return 0;
+
+      const today = getTodayISO();
+      const nowIso = new Date().toISOString();
+
+      if (mode === 'cloud') {
+        try {
+          const batch = writeBatch(db);
+          for (const { stmt, tx } of validated) {
+            batch.update(doc(db, 'bankStatements', stmt.id), {
+              matchedCashflowId: tx.id,
+              updatedAt: serverTimestamp(),
+            });
+            batch.update(doc(db, 'cashflows', tx.id), {
+              bankReconciled: true,
+              bankStatementRef: stmt.statementRef,
+              bankReconciledAt: today,
+              bankReconciledBy: currentUser.displayName,
+              updatedAt: serverTimestamp(),
+            });
+            const matchLog = await buildAuditLogEntry(
+              currentUser,
+              'rekonsiliasi_bank',
+              'bankStatement',
+              stmt.id,
+              `Mencocokkan mutasi rek. koran ${stmt.statementRef} (${formatIDR(stmt.amount)}) dengan buku bank ${tx.referenceNo}`,
+              stmt.amount
+            );
+            stageAuditLog(batch, matchLog);
+          }
+          await batch.commit();
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, 'bankStatements');
+          return 0;
+        }
+      } else {
+        const statementById = new Map(validated.map((v) => [v.stmt.id, v]));
+        const cashflowById = new Map(validated.map((v) => [v.tx.id, v]));
+        const nextStatements = bankStatements.map((s) => {
+          const match = statementById.get(s.id);
+          return match ? { ...s, matchedCashflowId: match.tx.id, updatedAt: nowIso } : s;
+        });
+        const nextCashflows = cashflows.map((t) => {
+          const match = cashflowById.get(t.id);
+          return match
+            ? {
+                ...t,
+                bankReconciled: true,
+                bankStatementRef: match.stmt.statementRef,
+                bankReconciledAt: today,
+                bankReconciledBy: currentUser.displayName,
+                updatedAt: nowIso,
+              }
+            : t;
+        });
+        let nextLogs = auditLogs;
+        for (const { stmt, tx } of validated) {
+          nextLogs = await appendDemoAudit(
+            nextLogs,
+            'rekonsiliasi_bank',
+            'bankStatement',
+            stmt.id,
+            `Mencocokkan mutasi rek. koran ${stmt.statementRef} (${formatIDR(stmt.amount)}) dengan buku bank ${tx.referenceNo}`,
+            stmt.amount
+          );
+        }
+        setBankStatements(nextStatements);
+        setCashflows(nextCashflows);
+        setAuditLogs(nextLogs);
+        persistDemo({ bankStatements: nextStatements, cashflows: nextCashflows, auditLogs: nextLogs });
+      }
+
+      notify(`${validated.length} mutasi berhasil dicocokkan.`);
+      return validated.length;
+    },
+    [currentUser, bankStatements, cashflows, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+  );
+
   const unmatchBankStatement = useCallback(
     async (statementId: string): Promise<boolean> => {
       if (!currentUser || !canPerformAction(currentUser.role, 'record_cashflow')) {
@@ -4421,22 +5162,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
               updatedAt: serverTimestamp(),
             });
           }
-          const logId = makeDocId('log');
-          const hash = await computeIntegrityHash({ id: logId, action: 'rekonsiliasi_bank', statementId, unmatch: true });
-          batch.set(doc(db, 'auditLogs', logId), {
-            actorUid: currentUser.uid,
-            actorEmail: currentUser.email,
-            actorName: currentUser.displayName,
-            actorRole: currentUser.role,
-            action: 'rekonsiliasi_bank',
-            entityType: 'bankStatement',
-            entityId: statementId,
-            summary: summaryText.slice(0, 300),
-            amount: stmt.amount,
-            integrityHash: hash,
-            schoolId: SCHOOL_ID,
-            createdAt: serverTimestamp(),
-          });
+          const unmatchLog = await buildAuditLogEntry(
+            currentUser,
+            'rekonsiliasi_bank',
+            'bankStatement',
+            statementId,
+            summaryText,
+            stmt.amount
+          );
+          stageAuditLog(batch, unmatchLog);
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.UPDATE, `bankStatements/${statementId}`);
@@ -4492,6 +5226,16 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
       if (mode === 'cloud') {
         try {
+          const entry = await buildAuditLogEntry(
+            currentUser,
+            'rekonsiliasi_bank',
+            'bankStatement',
+            statementId,
+            linkedTx
+              ? `Menghapus baris mutasi ${stmt.statementRef} dan melepas verifikasi bank transaksi ${linkedTx.referenceNo}`
+              : `Menghapus baris mutasi rekening koran ${stmt.statementRef}`,
+            stmt.amount
+          );
           const batch = writeBatch(db);
           if (linkedTx) {
             batch.update(doc(db, 'cashflows', linkedTx.id), {
@@ -4503,6 +5247,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             });
           }
           batch.delete(doc(db, 'bankStatements', statementId));
+          stageAuditLog(batch, entry);
           await batch.commit();
         } catch (err) {
           handleFirestoreError(err, OperationType.DELETE, `bankStatements/${statementId}`);
@@ -4523,15 +5268,26 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
                 : t
             )
           : cashflows;
+        const nextLogs = await appendDemoAudit(
+          auditLogs,
+          'rekonsiliasi_bank',
+          'bankStatement',
+          statementId,
+          linkedTx
+            ? `Menghapus baris mutasi ${stmt.statementRef} dan melepas verifikasi bank transaksi ${linkedTx.referenceNo}`
+            : `Menghapus baris mutasi rekening koran ${stmt.statementRef}`,
+          stmt.amount
+        );
         setBankStatements(nextStatements);
         setCashflows(nextCashflows);
-        persistDemo({ bankStatements: nextStatements, cashflows: nextCashflows });
+        setAuditLogs(nextLogs);
+        persistDemo({ bankStatements: nextStatements, cashflows: nextCashflows, auditLogs: nextLogs });
       }
 
       notify(`Baris mutasi rekening koran ${stmt.statementRef} dihapus.`);
       return true;
     },
-    [currentUser, bankStatements, cashflows, mode, persistDemo, notify, notifyError]
+    [currentUser, bankStatements, cashflows, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
   const clearances = useMemo(() => {
@@ -4565,6 +5321,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         authReady,
         loadingData,
         currentUser,
+        accessBlock,
         selectedMonth,
         setSelectedMonth,
         users,
@@ -4583,9 +5340,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         auditLogs: sortedAuditLogs,
         clearances,
         isMonthClosed,
+        dataWindow,
+        loadMoreData,
+        loadAllData,
         statusMessage,
         clearStatusMessage: () => setStatusMessage(null),
         errorMessage,
+        demoStorageError,
+        clearDemoStorageError: () => setDemoStorageError(null),
         clearErrorMessage: () => setErrorMessage(null),
         signInWithGoogle,
         enterDemoMode,
@@ -4600,13 +5362,16 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         toggleBankReconciled,
         addBankStatementMutations,
         matchBankStatementToCashflow,
+        matchAllBankSuggestions,
         unmatchBankStatement,
         deleteBankStatementMutation,
         addCategory,
+        updateCategory,
         toggleCategoryActive,
         deleteCategory,
         syncStandardCadetFeeCategories,
         addFundSource,
+        updateFundSourceDetails,
         updateFundSourceOpeningBalance,
         toggleFundSourceActive,
         deleteFundSource,
@@ -4614,6 +5379,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         updateClass,
         toggleClassActive,
         deleteClass,
+        renameMajor,
         addCadet,
         updateCadet,
         deleteCadet,

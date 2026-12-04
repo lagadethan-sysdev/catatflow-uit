@@ -2,7 +2,6 @@ export const SCHOOL_ID = 'SMK-MARITIM-KUPANG';
 export const SCHOOL_NAME = 'SMK Maritim Nusantara Kupang';
 export const SCHOOL_ADDRESS = 'Jl. Timor Raya KM 12, Kel. Lasiana, Kec. Kelapa Lima, Kota Kupang, NTT';
 export const BOOTSTRAP_ADMIN_EMAIL = 'lagadethan@gmail.com';
-export const EMBLEM_IMAGE_PATH = '/src/assets/images/emblem_smk_maritim_kupang_1796090850302.jpg';
 
 export type UserRole = 'admin' | 'bendahara' | 'auditor' | 'staf';
 
@@ -10,7 +9,14 @@ export type TransactionType = 'pemasukan' | 'pengeluaran';
 export type PaymentMethod = 'tunai' | 'transfer' | 'qris';
 export type InvoiceStatus = 'belum_bayar' | 'cicilan' | 'lunas';
 export type GradeLevel = 'X' | 'XI' | 'XII';
-export type CadetMajor = 'Nautika Kapal Niaga' | 'Teknika Kapal Niaga' | 'Agribisnis Perikanan';
+export type CadetMajor = string;
+
+/** Nama bawaan untuk saran dropdown; Admin dapat mengganti/menambah lewat master data. */
+export const DEFAULT_CADET_MAJORS: readonly string[] = [
+  'Nautika Kapal Niaga',
+  'Teknika Kapal Niaga',
+  'Agribisnis Perikanan',
+];
 export type CadetStatus = 'aktif' | 'pkl_kapal' | 'pindah' | 'lulus';
 export type FundSourceKind = 'pos_dana' | 'rekening_bank' | 'kas_tunai';
 export type ProofStatus = 'ada_bukti' | 'tanpa_bukti';
@@ -79,6 +85,40 @@ export const STANDARD_CADET_FEE_PRESETS: readonly StandardCadetFeePreset[] = [
     isRoutine: false,
     dueDay: 0,
     description: 'Premi asuransi perlindungan keselamatan taruna Rp 75.000 dibayar saat pemberangkatan PKL kapal/darat.',
+  },
+] as const;
+
+/**
+ * Kategori pemasukan umum, bukan tagihan taruna. Pemasukan taruna wajib lewat
+ * menu Iuran Taruna agar invoice ikut lunas dan tidak tercatat dua kali.
+ */
+export const GENERAL_INCOME_CATEGORY_PRESETS: readonly StandardCadetFeePreset[] = [
+  {
+    id: 'cat-bantuan',
+    name: 'Bantuan & Donasi',
+    defaultAmount: 0,
+    billingCycle: 'insidental',
+    isRoutine: false,
+    dueDay: 0,
+    description: 'Penerimaan bantuan, hibah, atau donasi yang tidak terikat tagihan taruna.',
+  },
+  {
+    id: 'cat-pengembalian-panjar',
+    name: 'Pengembalian Sisa Panjar',
+    defaultAmount: 0,
+    billingCycle: 'insidental',
+    isRoutine: false,
+    dueDay: 0,
+    description: 'Pengembalian sisa uang panjar kegiatan yang disetor kembali ke kas sekolah.',
+  },
+  {
+    id: 'cat-pendapatan-lain',
+    name: 'Pendapatan Lain-lain',
+    defaultAmount: 0,
+    billingCycle: 'insidental',
+    isRoutine: false,
+    dueDay: 0,
+    description: 'Penerimaan lain di luar iuran taruna, misalnya bunga bank atau sewa aset.',
   },
 ] as const;
 
@@ -216,8 +256,19 @@ export interface Cadet {
   className: string;
   major: CadetMajor;
   guardianName: string;
-  guardianPhoneEnc: string; // AES-GCM encrypted in Firestore
-  guardianPhonePlain?: string; // Decrypted in memory for authorized staff UI
+  /**
+   * Nomor WhatsApp wali murid.
+   *
+   * TEMUAN K-2: nomor ini sengaja TIDAK lagi disimpan di dokumen `cadets`.
+   * Sebelumnya ia dienkripsi AES-GCM dengan kunci yang diturunkan dari konstanta
+   * publik di bundle, sehingga siapa pun yang bisa membaca koleksi (termasuk
+   * peran `auditor`) juga bisa mendekripsinya — enkripsi itu hanya kamuflase.
+   *
+   * Sekarang nomor disimpan di koleksi terpisah `cadetContacts/{cadetId}` yang
+   * aturan Firestore-nya hanya mengizinkan Admin, Bendahara, dan Staf TU membaca.
+   * Field ini hanya terisi di memori setelah kontak dimuat, atau di mode demo.
+   */
+  guardianPhonePlain?: string;
   status: CadetStatus;
   schoolId: string;
   createdBy: string;
@@ -267,7 +318,13 @@ export interface Cashflow {
   correctionOfId?: string;
   correctionReason?: string;
   proofStatus?: ProofStatus;
+  /**
+   * Data URL gambar bukti. Hanya dipakai mode demo (localStorage) dan data lama.
+   * Di mode cloud nilainya kosong dan gambarnya ada di `proofRefPath`.
+   */
   proofDataUrl?: string;
+  /** Rujukan dokumen bukti, mis. `proofFiles/tx-abc123`. */
+  proofRefPath?: string;
   proofFileName?: string;
   proofReason?: string;
   bankReconciled?: boolean;
@@ -279,6 +336,8 @@ export interface Cashflow {
   recordedBy: string;
   recordedByName: string;
   integrityHash: string;
+  /** Versi skema hash; 0/kosong berarti dokumen lama yang tidak dapat diverifikasi ulang. */
+  hashVersion?: number;
   schoolId: string;
   createdAt: string;
   updatedAt: string;
@@ -349,6 +408,12 @@ export interface AuditLog {
   summary: string;
   amount: number;
   integrityHash: string;
+  /** Rantai hash: id entri sebelumnya; kosong untuk entri pertama. */
+  prevLogId: string;
+  /** Rantai hash: `integrityHash` entri sebelumnya; kosong untuk entri pertama. */
+  prevHash: string;
+  /** Versi skema hash; 0/kosong berarti entri lama yang tidak dapat diverifikasi ulang. */
+  hashVersion?: number;
   schoolId: string;
   createdAt: string;
 }
@@ -563,7 +628,7 @@ export const ROLE_LABELS: Record<UserRole, string> = {
  * Strict Segregation of Duties:
  * - Admin Sistem: creates staff accounts by role, manages master data (kelas & taruna) and categories.
  * - Bendahara Sekolah: executes all daily financial input (arus kas, tagihan/cicilan taruna, pagu anggaran, WA, koreksi kas, saldo awal).
- * - Staf Administrasi: assists with installment receipts and WA reminders.
+ * - Staf Administrasi: assists with WA reminders and read-only operational views.
  * - Auditor Internal: full read-only audit & PDF reporting access.
  */
 export const ROLE_PERMISSIONS: Record<UserRole, Record<PermissionKey, boolean>> = {
@@ -598,7 +663,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, Record<PermissionKey, boolean>> 
   staf: {
     view_all: true,
     record_cashflow: false,
-    record_installment: true,
+    record_installment: false,
     manage_invoices: false,
     manage_budgets: false,
     send_wa_reminder: true,

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { CurrencyInput } from './CurrencyInput';
 import { CalendarRange, Edit3, FileDown, Landmark, X } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { AcademicYearFundRow, FUND_KIND_LABELS } from '../types/finance';
@@ -146,7 +147,7 @@ export function AcademicYearReportTab() {
           <p className="text-xs font-medium text-slate-500">
             Saldo Awal TA (1 Jul {report.range.startYear})
           </p>
-          <p className="text-xl font-bold font-mono tabular-nums text-slate-900 mt-1.5">
+          <p className="text-xl font-bold num-amount text-slate-900 mt-1.5">
             {formatIDR(report.openingBalance)}
           </p>
           <p className="text-[11px] text-slate-500 mt-1">
@@ -158,7 +159,7 @@ export function AcademicYearReportTab() {
           <p className="text-xs font-medium text-slate-500">
             Total Pemasukan TA {report.range.label}
           </p>
-          <p className="text-xl font-bold font-mono tabular-nums text-emerald-700 mt-1.5">
+          <p className="text-xl font-bold num-amount text-emerald-700 mt-1.5">
             {formatIDR(report.totalIncome)}
           </p>
           <p className="text-[11px] text-slate-500 mt-1">
@@ -170,7 +171,7 @@ export function AcademicYearReportTab() {
           <p className="text-xs font-medium text-slate-500">
             Total Pengeluaran TA {report.range.label}
           </p>
-          <p className="text-xl font-bold font-mono tabular-nums text-red-700 mt-1.5">
+          <p className="text-xl font-bold num-amount text-red-700 mt-1.5">
             {formatIDR(report.totalExpense)}
           </p>
           <p className="text-[11px] text-slate-500 mt-1">
@@ -182,13 +183,13 @@ export function AcademicYearReportTab() {
           <p className="text-xs font-medium text-slate-500">
             Saldo Akhir TA (30 Jun {report.range.endYear})
           </p>
-          <p className="text-xl font-bold font-mono tabular-nums text-[#0F3D73] mt-1.5">
+          <p className="text-xl font-bold num-amount text-[#0F3D73] mt-1.5">
             {formatIDR(report.closingBalance)}
           </p>
           <p className="text-[11px] text-slate-500 mt-1">
             Mutasi bersih:{' '}
             <span
-              className={`font-mono tabular-nums font-semibold ${
+              className={`num-amount font-semibold ${
                 report.netMutation >= 0 ? 'text-emerald-700' : 'text-red-700'
               }`}
             >
@@ -238,24 +239,24 @@ export function AcademicYearReportTab() {
                       {row.accountInfo ? ` · ${row.accountInfo}` : ''}
                     </p>
                   </td>
-                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                  <td className="py-2.5 px-3 text-right num-amount text-slate-600 whitespace-nowrap">
                     {formatIDR(row.baseOpeningBalance)}
                   </td>
-                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                  <td className="py-2.5 px-3 text-right num-amount text-slate-600 whitespace-nowrap">
                     {row.priorNetBeforeAY >= 0
                       ? `+${formatIDR(row.priorNetBeforeAY)}`
                       : formatIDR(row.priorNetBeforeAY)}
                   </td>
-                  <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                  <td className="py-2.5 px-3 text-right num-amount font-semibold text-slate-900 whitespace-nowrap">
                     {formatIDR(row.openingBalanceAY)}
                   </td>
-                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-emerald-700 whitespace-nowrap">
+                  <td className="py-2.5 px-3 text-right num-amount text-emerald-700 whitespace-nowrap">
                     {formatIDR(row.incomeAY)}
                   </td>
-                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-red-700 whitespace-nowrap">
+                  <td className="py-2.5 px-3 text-right num-amount text-red-700 whitespace-nowrap">
                     {formatIDR(row.expenseAY)}
                   </td>
-                  <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-slate-900 whitespace-nowrap">
+                  <td className="py-2.5 px-3 text-right num-amount font-bold text-slate-900 whitespace-nowrap">
                     {formatIDR(row.closingBalanceAY)}
                   </td>
                   {canManageOpening && (
@@ -281,22 +282,22 @@ export function AcademicYearReportTab() {
             <tfoot>
               <tr className="border-t-2 border-slate-300 bg-slate-50 text-xs font-bold">
                 <td className="py-3 px-3 text-slate-900">TOTAL SELURUH SUMBER DANA</td>
-                <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                <td className="py-3 px-3 text-right num-amount text-slate-700 whitespace-nowrap">
                   {formatIDR(report.fundRows.reduce((s, r) => s + r.baseOpeningBalance, 0))}
                 </td>
-                <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                <td className="py-3 px-3 text-right num-amount text-slate-700 whitespace-nowrap">
                   {formatIDR(report.fundRows.reduce((s, r) => s + r.priorNetBeforeAY, 0))}
                 </td>
-                <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-900 whitespace-nowrap">
+                <td className="py-3 px-3 text-right num-amount text-slate-900 whitespace-nowrap">
                   {formatIDR(report.openingBalance)}
                 </td>
-                <td className="py-3 px-3 text-right font-mono tabular-nums text-emerald-700 whitespace-nowrap">
+                <td className="py-3 px-3 text-right num-amount text-emerald-700 whitespace-nowrap">
                   {formatIDR(report.totalIncome)}
                 </td>
-                <td className="py-3 px-3 text-right font-mono tabular-nums text-red-700 whitespace-nowrap">
+                <td className="py-3 px-3 text-right num-amount text-red-700 whitespace-nowrap">
                   {formatIDR(report.totalExpense)}
                 </td>
-                <td className="py-3 px-3 text-right font-mono tabular-nums text-[#0F3D73] whitespace-nowrap">
+                <td className="py-3 px-3 text-right num-amount text-[#0F3D73] whitespace-nowrap">
                   {formatIDR(report.closingBalance)}
                 </td>
                 {canManageOpening && <td className="py-3 px-3" />}
@@ -334,7 +335,7 @@ export function AcademicYearReportTab() {
                 <td className="py-2.5 px-3" colSpan={5}>
                   Saldo Awal Tahun Ajaran {report.range.label} (per 1 Juli {report.range.startYear})
                 </td>
-                <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-900 whitespace-nowrap">
+                <td className="py-2.5 px-3 text-right num-amount text-slate-900 whitespace-nowrap">
                   {formatIDR(report.openingBalance)}
                 </td>
               </tr>
@@ -361,23 +362,23 @@ export function AcademicYearReportTab() {
                         </span>
                       )}
                     </td>
-                    <td className="py-2.5 px-3 text-center font-mono tabular-nums text-slate-600">
+                    <td className="py-2.5 px-3 text-center num-amount text-slate-600">
                       {m.transactionCount}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-emerald-700 whitespace-nowrap">
+                    <td className="py-2.5 px-3 text-right num-amount text-emerald-700 whitespace-nowrap">
                       {m.income > 0 ? formatIDR(m.income) : '-'}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-red-700 whitespace-nowrap">
+                    <td className="py-2.5 px-3 text-right num-amount text-red-700 whitespace-nowrap">
                       {m.expense > 0 ? formatIDR(m.expense) : '-'}
                     </td>
                     <td
-                      className={`py-2.5 px-3 text-right font-mono tabular-nums font-medium whitespace-nowrap ${
+                      className={`py-2.5 px-3 text-right num-amount font-medium whitespace-nowrap ${
                         m.net > 0 ? 'text-emerald-700' : m.net < 0 ? 'text-red-700' : 'text-slate-400'
                       }`}
                     >
                       {m.net > 0 ? `+${formatIDR(m.net)}` : m.net < 0 ? formatIDR(m.net) : '-'}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-slate-900 whitespace-nowrap">
+                    <td className="py-2.5 px-3 text-right num-amount font-bold text-slate-900 whitespace-nowrap">
                       {formatIDR(m.runningBalance)}
                     </td>
                   </tr>
@@ -389,17 +390,17 @@ export function AcademicYearReportTab() {
                 <td className="py-3 px-3 text-slate-900">
                   TOTAL MUTASI &amp; SALDO AKHIR TA {report.range.label}
                 </td>
-                <td className="py-3 px-3 text-center font-mono tabular-nums text-slate-800">
+                <td className="py-3 px-3 text-center num-amount text-slate-800">
                   {totalTxCount}
                 </td>
-                <td className="py-3 px-3 text-right font-mono tabular-nums text-emerald-700 whitespace-nowrap">
+                <td className="py-3 px-3 text-right num-amount text-emerald-700 whitespace-nowrap">
                   {formatIDR(report.totalIncome)}
                 </td>
-                <td className="py-3 px-3 text-right font-mono tabular-nums text-red-700 whitespace-nowrap">
+                <td className="py-3 px-3 text-right num-amount text-red-700 whitespace-nowrap">
                   {formatIDR(report.totalExpense)}
                 </td>
                 <td
-                  className={`py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                  className={`py-3 px-3 text-right num-amount whitespace-nowrap ${
                     report.netMutation >= 0 ? 'text-emerald-700' : 'text-red-700'
                   }`}
                 >
@@ -407,7 +408,7 @@ export function AcademicYearReportTab() {
                     ? `+${formatIDR(report.netMutation)}`
                     : formatIDR(report.netMutation)}
                 </td>
-                <td className="py-3 px-3 text-right font-mono tabular-nums text-[#0F3D73] whitespace-nowrap">
+                <td className="py-3 px-3 text-right num-amount text-[#0F3D73] whitespace-nowrap">
                   {formatIDR(report.closingBalance)}
                 </td>
               </tr>
@@ -455,22 +456,19 @@ export function AcademicYearReportTab() {
                 <label htmlFor="ay-edit-opening" className="block text-xs font-semibold text-slate-700 mb-1">
                   Saldo Awal Basis Sumber Dana (Rp)
                 </label>
-                <input
+                <CurrencyInput
                   id="ay-edit-opening"
-                  type="number"
-                  min={0}
-                  step={1}
                   required
                   value={editValue}
-                  onChange={(e) => setEditValue(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
+                  onValueChange={setEditValue}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg num-amount focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
                 />
               </div>
 
               <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1.5">
                 <div className="flex justify-between text-slate-600">
                   <span>Mutasi bersih sebelum 1 Jul {report.range.startYear}</span>
-                  <span className="font-mono tabular-nums">
+                  <span className="num-amount">
                     {editTarget.priorNetBeforeAY >= 0
                       ? `+${formatIDR(editTarget.priorNetBeforeAY)}`
                       : formatIDR(editTarget.priorNetBeforeAY)}
@@ -478,7 +476,7 @@ export function AcademicYearReportTab() {
                 </div>
                 <div className="flex justify-between font-bold text-slate-900 pt-1.5 border-t border-slate-200">
                   <span>Pratinjau Saldo Awal 1 Jul {report.range.startYear}</span>
-                  <span className="font-mono tabular-nums text-[#0F3D73]">
+                  <span className="num-amount text-[#0F3D73]">
                     {formatIDR(previewOpeningAY)}
                   </span>
                 </div>

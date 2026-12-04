@@ -1,0 +1,137 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+/**
+ * Penjaga regresi untuk temuan K-3.
+ *
+ * K-3 terjadi karena tujuh jalur hapus memakai `deleteDoc` telanjang tanpa
+ * menulis `auditLogs`, sehingga transaksi bisa hilang tanpa jejak. Karena
+ * `auditLogs` bersifat `allow update, delete: if false`, satu-satunya cara
+ * menghilangkan jejak adalah tidak pernah menulisnya.
+ *
+ * Test ini membaca sumber `FinanceContext.tsx` dan menegakkan tiga aturan:
+ *   1. tidak boleh ada `deleteDoc(...)` — semua hapus wajib lewat batch;
+ *   2. setiap blok `useCallback` yang menghapus dokumen koleksi wajib juga
+ *      membangun entri audit (`buildAuditLogEntry`);
+ *   3. `deleteCashflow` tidak lagi menghapus cashflows — ia mendelegasikan ke
+ *      `createContraCashflow` karena transaksi keuangan hanya boleh dibalik.
+ *
+ * Pendekatan statis dipilih karena modul ini mengimpor Firebase dan tidak bisa
+ * dijalankan di Node tanpa emulator.
+ */
+
+const here = dirname(fileURLToPath(import.meta.url));
+const source = readFileSync(join(here, 'FinanceContext.tsx'), 'utf8');
+
+interface CallbackBlock {
+  name: string;
+  body: string;
+}
+
+function callbackBlocks(src: string): CallbackBlock[] {
+  const marks: Array<{ name: string; start: number }> = [];
+  const pattern = /const\s+(\w+)\s*=\s*useCallback\(/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(src)) !== null) {
+    marks.push({ name: match[1], start: match.index });
+  }
+  return marks.map((mark, index) => ({
+    name: mark.name,
+    body: src.slice(mark.start, index + 1 < marks.length ? marks[index + 1].start : src.length),
+  }));
+}
+
+// Hanya penghapusan dokumen koleksi nyata. `batch.delete(doc(db, PROOF_COLLECTION, ...))`
+// sengaja dikecualikan karena selalu bagian dari operasi yang sudah diaudit
+// (penggantian lampiran bukti pada `updateTransactionProof`).
+const DELETES_COLLECTION_DOC = /batch\.delete\(doc\(db,\s*'/;
+const BUILDS_AUDIT_ENTRY = /buildAuditLogEntry\(/;
+const WRITES_AUDIT_DOC = /stageAuditLog\(batch,/;
+
+const blocks = callbackBlocks(source);
+const deletingBlocks = blocks.filter((b) => DELETES_COLLECTION_DOC.test(b.body));
+
+test('tidak ada deleteDoc telanjang di FinanceContext', () => {
+  assert.equal(
+    /(^|[^.\w])deleteDoc\s*\(/.test(source),
+    false,
+    'Semua penghapusan harus lewat writeBatch agar bisa menulis audit log dalam transaksi yang sama.'
+  );
+});
+
+test('setiap jalur hapus membangun entri audit log', () => {
+  const offenders = deletingBlocks
+    .filter((b) => !BUILDS_AUDIT_ENTRY.test(b.body))
+    .map((b) => b.name);
+  assert.deepEqual(
+    offenders,
+    [],
+    `Fungsi berikut menghapus dokumen tanpa menulis audit log: ${offenders.join(', ')}`
+  );
+});
+
+test('setiap jalur hapus menulis dokumen auditLogs di batch yang sama', () => {
+  const offenders = deletingBlocks
+    .filter((b) => !WRITES_AUDIT_DOC.test(b.body))
+    .map((b) => b.name);
+  assert.deepEqual(
+    offenders,
+    [],
+    `Fungsi berikut menghapus dokumen tanpa stageAuditLog: ${offenders.join(', ')}`
+  );
+});
+
+test('jumlah jalur hapus terkunci di 7 — jalur baru wajib ditambahkan ke audit', () => {
+  assert.deepEqual(
+    deletingBlocks.map((b) => b.name).sort(),
+    [
+      'deleteBankStatementMutation',
+      'deleteCadet',
+      'deleteCalendarDeadline',
+      'deleteCategory',
+      'deleteClass',
+      'deleteFundSource',
+      'deleteStaffInvite',
+    ],
+    'Jika ada jalur hapus baru, tambahkan audit log-nya lalu perbarui daftar ini.'
+  );
+});
+
+test('deleteCashflow tidak menghapus dokumen, melainkan memanggil jurnal pembalikan', () => {
+  const block = blocks.find((b) => b.name === 'deleteCashflow');
+  assert.ok(block, 'Fungsi deleteCashflow harus tetap ada sebagai kompatibilitas UI.');
+  assert.match(block.body, /createContraCashflow\(/, 'Tombol hapus wajib membuat jurnal pembalikan.');
+  assert.doesNotMatch(block.body, /batch\.delete\(doc\(db,\s*'cashflows'/, 'Transaksi tidak boleh dihapus.');
+});
+
+test('createContraCashflow ikut membalik paidAmount invoice penerimaan', () => {
+  const block = blocks.find((b) => b.name === 'createContraCashflow');
+  assert.ok(block, 'Fungsi createContraCashflow harus tetap ada.');
+  assert.match(block.body, /reverseInstallmentPayment\(/, 'Pembalikan kas wajib menghitung pembalikan piutang.');
+  assert.match(
+    block.body,
+    /batch\.update\(doc\(db,\s*'invoices'/,
+    'Batch cloud wajib menurunkan paidAmount invoice pada transaksi yang sama.'
+  );
+  assert.match(block.body, /persistDemo\(\{[^}]*invoices/, 'Mode demo wajib menyimpan invoice yang dibalik.');
+  assert.match(block.body, /isMonthClosed\(linkedInvoice\.periodMonth\)/, 'Invoice periode tertutup tidak boleh diubah.');
+});
+
+test('updateCadetStatus cloud menulis perubahan status dan audit dalam satu batch', () => {
+  const block = blocks.find((b) => b.name === 'updateCadetStatus');
+  assert.ok(block, 'Fungsi updateCadetStatus harus tetap ada.');
+  assert.match(block.body, /batch\.update\(doc\(db,\s*'cadets'/, 'Perubahan status wajib lewat batch.');
+  assert.match(block.body, /buildAuditLogEntry\(/, 'Perubahan status wajib punya entri audit.');
+  assert.match(block.body, /stageAuditLog\(batch,/, 'Entri audit wajib ikut batch yang sama.');
+});
+
+test('updateFundSourceDetails cloud menulis nama/keterangan dan audit dalam satu batch', () => {
+  const block = blocks.find((b) => b.name === 'updateFundSourceDetails');
+  assert.ok(block, 'Fungsi updateFundSourceDetails harus tetap ada.');
+  assert.match(block.body, /batch\.update\(doc\(db,\s*'fundSources'/, 'Perubahan detail wajib lewat batch.');
+  assert.match(block.body, /buildAuditLogEntry\(/, 'Perubahan detail wajib punya entri audit.');
+  assert.match(block.body, /stageAuditLog\(batch,/, 'Entri audit wajib ikut batch yang sama.');
+});

@@ -33,10 +33,47 @@ import {
   SCHOOL_NAME,
   STAMP_DUTY_AMOUNT_IDR,
   STAMP_DUTY_THRESHOLD_IDR,
+  STANDARD_CADET_FEE_PRESETS,
   TransactionType,
   UserRole,
   WeeklyBankReconciliationSummary,
 } from '../types/finance';
+
+export const APP_TIME_ZONE = 'Asia/Makassar';
+
+const CADET_FEE_CATEGORY_IDS = new Set<string>(STANDARD_CADET_FEE_PRESETS.map((p) => p.id));
+
+/** Kategori iuran taruna wajib dicatat lewat invoice, bukan arus kas bebas. */
+// shortcut: dikenali dari ID preset resmi; kategori taruna buatan admin dengan ID
+// lain akan dianggap pemasukan umum. Ganti ke flag kategori bila itu dibutuhkan.
+export function isCadetFeeCategory(categoryId: string): boolean {
+  return CADET_FEE_CATEGORY_IDS.has(categoryId);
+}
+
+const appDateFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: APP_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+const appTimeFormatter = new Intl.DateTimeFormat('en-GB', {
+  timeZone: APP_TIME_ZONE,
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+// Hanya string dengan zona eksplisit yang dianggap instant. Datetime tanpa
+// zona tidak boleh digeser karena artinya bergantung pada browser pemakai.
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/i;
+
+function dateISOInAppZone(date: Date): string {
+  const parts = appDateFormatter.formatToParts(date);
+  const part = (type: 'year' | 'month' | 'day') =>
+    parts.find((item) => item.type === type)?.value ?? '';
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}
 
 const MONTH_NAMES_ID = [
   'Januari',
@@ -61,6 +98,27 @@ export function formatIDR(amount: number): string {
   return `${sign}Rp ${formatted}`;
 }
 
+/**
+ * Nomor referensi berurutan per prefix + bulan, dihitung dari nomor yang sudah
+ * ada (bukan jumlah baris), sehingga penghapusan tidak memakai ulang nomor lama.
+ * shortcut: snapshot klien; dua penulisan simultan masih bisa bentrok, pindah ke
+ * counter dokumen transaksi bila nomor kuitansi wajib unik mutlak.
+ */
+export function nextReferenceNo(
+  prefix: string,
+  periodMonth: string,
+  existingReferences: Iterable<string>
+): string {
+  const head = `${prefix}-${periodMonth.replace('-', '')}-`;
+  let max = 0;
+  for (const ref of existingReferences) {
+    if (!ref.startsWith(head)) continue;
+    const seq = Number(ref.slice(head.length));
+    if (Number.isInteger(seq) && seq > max) max = seq;
+  }
+  return `${head}${String(max + 1).padStart(3, '0')}`;
+}
+
 export function formatMonthLabel(periodMonth: string): string {
   const parts = periodMonth.split('-');
   if (parts.length !== 2) return periodMonth;
@@ -70,21 +128,47 @@ export function formatMonthLabel(periodMonth: string): string {
   return `${MONTH_NAMES_ID[monthIdx]} ${year}`;
 }
 
-export function formatDateID(isoDate: string): string {
-  if (!isoDate) return '-';
-  const parts = isoDate.slice(0, 10).split('-');
-  if (parts.length !== 3) return isoDate;
+export function formatDateID(value: string): string {
+  if (!value) return '-';
+  const text = value.trim();
+  let isoDate = text.slice(0, 10);
+  if (ISO_INSTANT.test(text)) {
+    const parsed = new Date(text);
+    if (!Number.isNaN(parsed.getTime())) isoDate = dateISOInAppZone(parsed);
+  }
+  const parts = isoDate.split('-');
+  if (parts.length !== 3) return value;
   const monthIdx = Number(parts[1]) - 1;
-  if (monthIdx < 0 || monthIdx > 11) return isoDate;
+  if (monthIdx < 0 || monthIdx > 11) return value;
   return `${Number(parts[2])} ${MONTH_NAMES_ID[monthIdx].slice(0, 3)} ${parts[0]}`;
 }
 
-export function getTodayISO(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+export function formatTimeID(value: string): string {
+  const text = value.trim();
+  if (!ISO_INSTANT.test(text)) return '--:--';
+  const parsed = new Date(text);
+  if (Number.isNaN(parsed.getTime())) return '--:--';
+  const parts = appTimeFormatter.formatToParts(parsed);
+  const part = (type: 'hour' | 'minute') =>
+    parts.find((item) => item.type === type)?.value ?? '00';
+  return `${part('hour')}:${part('minute')}`;
+}
+
+export function getTodayISO(now: Date = new Date()): string {
+  return dateISOInAppZone(now);
+}
+
+export function addDaysISO(isoDate: string, days: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!match || !Number.isInteger(days)) return isoDate;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  if (month < 1 || month > 12 || day < 1 || day > daysInMonth) return isoDate;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
 }
 
 export function getCurrentMonthISO(): string {
@@ -201,6 +285,42 @@ export function applyInstallmentPayment(
     remainingAmount,
     newStatus,
   };
+}
+
+/**
+ * Reverses an installment/receipt that was already credited to an invoice.
+ * Used by the contra-journal flow so cash and receivables move together.
+ */
+export function reverseInstallmentPayment(
+  invoice: Pick<Invoice, 'totalAmount' | 'discountAmount' | 'paidAmount' | 'status'>,
+  reversalAmount: number
+): InstallmentResult {
+  const netAmount = getInvoiceNetAmount(invoice);
+  if (!Number.isFinite(reversalAmount) || reversalAmount <= 0) {
+    return {
+      valid: false,
+      error: 'Nominal pembalikan harus lebih besar dari Rp 0.',
+      newPaidAmount: invoice.paidAmount,
+      remainingAmount: Math.max(0, netAmount - invoice.paidAmount),
+      newStatus: invoice.status,
+    };
+  }
+  if (reversalAmount > invoice.paidAmount) {
+    return {
+      valid: false,
+      error: `Pembalikan melebihi pembayaran tercatat (${formatIDR(invoice.paidAmount)}).`,
+      newPaidAmount: invoice.paidAmount,
+      remainingAmount: Math.max(0, netAmount - invoice.paidAmount),
+      newStatus: invoice.status,
+    };
+  }
+
+  const newPaidAmount = invoice.paidAmount - reversalAmount;
+  const remainingAmount = Math.max(0, netAmount - newPaidAmount);
+  const newStatus: InvoiceStatus =
+    remainingAmount === 0 ? 'lunas' : newPaidAmount > 0 ? 'cicilan' : 'belum_bayar';
+
+  return { valid: true, newPaidAmount, remainingAmount, newStatus };
 }
 
 /**
@@ -1122,6 +1242,28 @@ export function getStampDutyLabel(amount: number): string {
  * - Either 'ada_bukti' with a valid compressed image Data URL
  * - Or explicitly marked 'tanpa_bukti' with a reason (>= 3 chars) so SPJ audit flags it cleanly.
  */
+/**
+ * Bukti transaksi yang sah bisa berupa:
+ * - data URL gambar (mode demo / input lokal sebelum disimpan), atau
+ * - rujukan dokumen `proofFiles/...` (bentuk yang tersimpan di Firestore).
+ * Selain itu ditolak, sehingga tautan sembarang tidak bisa dipakai sebagai "bukti".
+ */
+export function isAcceptableProofUrl(value: string | undefined): boolean {
+  const url = (value ?? '').trim();
+  // Rujukan dokumen diperiksa lebih dulu: id transaksi bisa lebih pendek dari 20 karakter.
+  if (url.startsWith('proofFiles/')) return url.length > 'proofFiles/'.length;
+  if (url.startsWith('data:image/')) return url.length >= 20;
+  return false;
+}
+
+/** Transaksi dianggap punya lampiran bila statusnya ada_bukti DAN buktinya bisa dijangkau. */
+export function hasProofAttachment(
+  tx: Pick<Cashflow, 'proofStatus' | 'proofDataUrl' | 'proofRefPath'>
+): boolean {
+  if (tx.proofStatus !== 'ada_bukti') return false;
+  return isAcceptableProofUrl(tx.proofDataUrl) || isAcceptableProofUrl(tx.proofRefPath);
+}
+
 export function validateTransactionProof(params: {
   paymentMethod: PaymentMethod;
   proofStatus: ProofStatus;
@@ -1129,8 +1271,7 @@ export function validateTransactionProof(params: {
   proofReason?: string;
 }): { valid: boolean; error?: string; warning?: string } {
   if (params.proofStatus === 'ada_bukti') {
-    const url = (params.proofDataUrl ?? '').trim();
-    if (url.length < 20 || !url.startsWith('data:image/')) {
+    if (!isAcceptableProofUrl(params.proofDataUrl)) {
       return {
         valid: false,
         error:
@@ -1159,18 +1300,54 @@ export function validateTransactionProof(params: {
 }
 
 /**
+ * Validates a manual bank-statement match. Suggestions restrict amount/type/fund/date,
+ * but the manual picker could otherwise reconcile any two documents.
+ */
+export function canMatchBankStatement(
+  statement: Pick<
+    BankStatementMutation,
+    'date' | 'fundSourceId' | 'type' | 'amount' | 'matchedCashflowId'
+  >,
+  tx: Pick<Cashflow, 'id' | 'date' | 'fundSourceId' | 'type' | 'amount' | 'bankReconciled'>
+): { ok: boolean; error?: string } {
+  if (statement.matchedCashflowId && statement.matchedCashflowId !== tx.id) {
+    return { ok: false, error: 'Mutasi bank ini sudah dicocokkan dengan transaksi lain.' };
+  }
+  if (tx.bankReconciled) {
+    return { ok: false, error: `Transaksi ${tx.id} sudah berstatus cocok dengan rekening koran.` };
+  }
+  if (statement.type !== tx.type) {
+    return { ok: false, error: 'Jenis mutasi bank dan transaksi buku bank berbeda (masuk/keluar).' };
+  }
+  if (statement.amount !== tx.amount) {
+    return {
+      ok: false,
+      error: `Nominal tidak sama: mutasi ${formatIDR(statement.amount)} vs transaksi ${formatIDR(tx.amount)}.`,
+    };
+  }
+  if (statement.fundSourceId && tx.fundSourceId && statement.fundSourceId !== tx.fundSourceId) {
+    return { ok: false, error: 'Mutasi bank dan transaksi berasal dari rekening/fund source berbeda.' };
+  }
+  const diff = Math.abs(diffDaysISO(statement.date, tx.date));
+  if (diff > 5) {
+    return {
+      ok: false,
+      error: `Tanggal terlalu jauh (${diff} hari); toleransi pencocokan maksimal 5 hari.`,
+    };
+  }
+  return { ok: true };
+}
+
+/**
  * Enforces weekly bank transfer verification rule:
  * Transfer & QRIS transactions CANNOT be marked verified/reconciled against bank statement
  * until a transfer proof image is attached.
  */
 export function canVerifyBankTransfer(
-  tx: Pick<Cashflow, 'paymentMethod' | 'proofStatus' | 'proofDataUrl'>
+  tx: Pick<Cashflow, 'paymentMethod' | 'proofStatus' | 'proofDataUrl' | 'proofRefPath'>
 ): { ok: boolean; error?: string } {
   if (tx.paymentMethod === 'transfer' || tx.paymentMethod === 'qris') {
-    const hasProof =
-      tx.proofStatus === 'ada_bukti' &&
-      typeof tx.proofDataUrl === 'string' &&
-      tx.proofDataUrl.trim().length >= 20;
+    const hasProof = hasProofAttachment(tx);
     if (!hasProof) {
       return {
         ok: false,
@@ -1191,6 +1368,19 @@ export interface ParsedBankStatementDraft {
   amount: number;
   description: string;
   statementRef: string;
+}
+
+/** Nominal gaya Indonesia: "1.500.000,00" -> 1500000; null bila tidak masuk akal. */
+function parseCsvAmount(raw: string): number | null {
+  const normalized = raw
+    .trim()
+    .replace(/^[+-]/, '')
+    .replace(/[^\d.,]/g, '')
+    .replace(/\.(?=\d{3}(\D|$))/g, '')
+    .replace(',', '.');
+  if (!/^\d+(\.\d{1,2})?$/.test(normalized)) return null;
+  const amount = Number(normalized);
+  return Number.isFinite(amount) && amount > 0 ? amount : null;
 }
 
 /**
@@ -1225,8 +1415,15 @@ export function parseBankStatementCsv(
     }
 
     const dateRaw = parts[0];
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateRaw)) {
-      errors.push(`Baris ${idx + 1}: format tanggal harus YYYY-MM-DD (ditemukan "${dateRaw}").`);
+    const [year, month, day] = dateRaw.split('-').map(Number);
+    const dateObj = new Date(Date.UTC(year, month - 1, day));
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(dateRaw) ||
+      dateObj.getUTCFullYear() !== year ||
+      dateObj.getUTCMonth() !== month - 1 ||
+      dateObj.getUTCDate() !== day
+    ) {
+      errors.push(`Baris ${idx + 1}: tanggal tidak valid (ditemukan "${dateRaw}").`);
       return;
     }
 
@@ -1255,13 +1452,11 @@ export function parseBankStatementCsv(
         col3Lower === 'keluar' || col3Lower === 'pengeluaran' || col3Lower === 'db' || col3Lower === 'debit'
           ? 'pengeluaran'
           : 'pemasukan';
-      const cleanedAmt = (parts[3] ?? '').replace(/[^\d]/g, '');
-      amount = Number(cleanedAmt);
+      amount = parseCsvAmount(parts[3] ?? '') ?? 0;
       if (parts[4]) ref = parts[4].slice(0, 80);
     } else {
       const isNegative = parts[2].includes('-');
-      const cleanedAmt = parts[2].replace(/[^\d]/g, '');
-      amount = Number(cleanedAmt);
+      amount = parseCsvAmount(parts[2]) ?? 0;
       if (parts[3] && /^(keluar|pengeluaran|db|debit)$/i.test(parts[3])) {
         type = 'pengeluaran';
         if (parts[4]) ref = parts[4].slice(0, 80);
@@ -1429,9 +1624,7 @@ export function getAcademicYearRange(periodMonthOrLabel: string): AcademicYearRa
     const y = Number(yStr);
     const m = Number(mStr);
     if (!Number.isFinite(y) || !Number.isFinite(m) || m < 1 || m > 12) {
-      const now = new Date();
-      const curY = now.getFullYear();
-      const curM = now.getMonth() + 1;
+      const [curY, curM] = getTodayISO().split('-').map(Number);
       startYear = curM >= 7 ? curY : curY - 1;
     } else {
       startYear = m >= 7 ? y : y - 1;
@@ -1713,6 +1906,22 @@ export function formatInvoicePeriodLabel(
     return `PKL · ${monthLabel}`;
   }
   return formatMonthLabel(invoice.periodMonth);
+}
+
+/** Memecah `accountInfo` lama ("Nama Bank · Nomor") menjadi dua bagian untuk form dan tampilan. */
+export function splitFundAccountInfo(accountInfo: string): {
+  bankName: string;
+  accountNumber: string;
+} {
+  const [bankName, ...rest] = accountInfo.split('·');
+  return { bankName: bankName.trim(), accountNumber: rest.join('·').trim() };
+}
+
+/** Menyusun kembali nama bank dan nomor rekening menjadi satu `accountInfo` yang kompatibel. */
+export function composeFundAccountInfo(bankName: string, accountNumber: string): string {
+  const bank = bankName.trim();
+  const number = accountNumber.trim();
+  return number ? `${bank} · ${number}` : bank;
 }
 
 export interface AnnualFeeInvoiceDraft {

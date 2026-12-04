@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { CurrencyInput } from './CurrencyInput';
 import {
   Award,
   Check,
@@ -45,6 +46,7 @@ import {
   getInvoiceNetAmount,
   getInvoiceRemaining,
   getTodayISO,
+  isCadetFeeCategory,
   requiresStampDuty,
   suggestFundSourceForCategory,
   validateTransactionProof,
@@ -92,6 +94,9 @@ export function CadetDuesView() {
   const [payProofFileName, setPayProofFileName] = useState('');
   const [payProofReason, setPayProofReason] = useState('');
   const [payProofUploading, setPayProofUploading] = useState(false);
+  // Satu kunci per pembukaan dialog; retry/klik ganda memakai kunci yang sama
+  // sehingga server tidak mencatat penerimaan kedua.
+  const [payIdempotencyKey, setPayIdempotencyKey] = useState('');
   const [payError, setPayError] = useState<string | null>(null);
   const [payReceiptReady, setPayReceiptReady] = useState<{
     invoice: Invoice;
@@ -138,7 +143,7 @@ export function CadetDuesView() {
   const canSendWa = currentUser ? canPerformAction(currentUser.role, 'send_wa_reminder') : false;
 
   const incomeCategories = useMemo(
-    () => categories.filter((c) => c.active && c.type === 'pemasukan'),
+    () => categories.filter((c) => c.active && c.type === 'pemasukan' && isCadetFeeCategory(c.id)),
     [categories]
   );
 
@@ -210,6 +215,11 @@ export function CadetDuesView() {
     setPayProofDataUrl('');
     setPayProofFileName('');
     setPayProofReason('');
+    setPayIdempotencyKey(
+      typeof globalThis.crypto?.randomUUID === 'function'
+        ? globalThis.crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    );
     setPayError(null);
     setPayReceiptReady(null);
   };
@@ -247,28 +257,33 @@ export function CadetDuesView() {
       setPayError(proofCheck.error ?? 'Lampiran bukti pembayaran belum dilengkapi.');
       return;
     }
-    const res = await recordInstallment({
-      invoiceId: payModalInvoice.id,
-      amount: num,
-      paymentMethod: payMethod,
-      fundSourceId: payFundSourceId || undefined,
-      notes: payNotes,
-      proofStatus: payProofStatus,
-      proofDataUrl: payProofStatus === 'ada_bukti' ? payProofDataUrl : '',
-      proofFileName: payProofStatus === 'ada_bukti' ? payProofFileName : '',
-      proofReason: payProofStatus === 'tanpa_bukti' ? payProofReason.trim() : '',
-    });
-    if (!res.ok) {
-      setPayError(res.error ?? 'Gagal mencatat cicilan.');
-      return;
-    }
-    if (res.updatedInvoice && res.referenceNo) {
-      setPayReceiptReady({
-        invoice: res.updatedInvoice,
-        amount: Math.round(num),
-        referenceNo: res.referenceNo,
-        method: payMethod,
+    try {
+      const res = await recordInstallment({
+        invoiceId: payModalInvoice.id,
+        amount: num,
+        paymentMethod: payMethod,
+        fundSourceId: payFundSourceId || undefined,
+        notes: payNotes,
+        proofStatus: payProofStatus,
+        proofDataUrl: payProofStatus === 'ada_bukti' ? payProofDataUrl : '',
+        proofFileName: payProofStatus === 'ada_bukti' ? payProofFileName : '',
+        proofReason: payProofStatus === 'tanpa_bukti' ? payProofReason.trim() : '',
+        idempotencyKey: payIdempotencyKey || undefined,
       });
+      if (!res.ok) {
+        setPayError(res.error ?? 'Gagal mencatat cicilan.');
+        return;
+      }
+      if (res.updatedInvoice && res.referenceNo) {
+        setPayReceiptReady({
+          invoice: res.updatedInvoice,
+          amount: Math.round(num),
+          referenceNo: res.referenceNo,
+          method: payMethod,
+        });
+      }
+    } catch (err) {
+      setPayError(err instanceof Error ? err.message : 'Gagal mencatat pembayaran.');
     }
   };
 
@@ -478,7 +493,7 @@ export function CadetDuesView() {
                   <p className="text-xs font-semibold text-slate-900 leading-snug">{cat.name}</p>
                   <p className="text-[11px] text-slate-500 mt-1">{formatCategorySchedule(cat)}</p>
                 </div>
-                <p className="text-base font-bold font-mono tabular-nums text-[#0B1F3A] mt-2.5">
+                <p className="text-base font-bold num-amount text-[#0B1F3A] mt-2.5">
                   {cat.defaultAmount > 0 ? formatIDR(cat.defaultAmount) : 'Fleksibel'}
                 </p>
               </div>
@@ -505,7 +520,7 @@ export function CadetDuesView() {
             <p className="text-xs font-semibold text-amber-800">Umur Tunggakan 1 Bulan (1–30 hr)</p>
             <span className="text-xs font-mono text-slate-500">{agingSummary.bucket1Count} tagihan</span>
           </div>
-          <p className="text-xl font-bold font-mono tabular-nums text-slate-900 mt-2">
+          <p className="text-xl font-bold num-amount text-slate-900 mt-2">
             {formatIDR(agingSummary.bucket1Amount)}
           </p>
           <p className="text-[11px] text-slate-500 mt-1">
@@ -529,7 +544,7 @@ export function CadetDuesView() {
             <p className="text-xs font-semibold text-orange-800">Umur Tunggakan 2–3 Bulan (31–90 hr)</p>
             <span className="text-xs font-mono text-slate-500">{agingSummary.bucket2to3Count} tagihan</span>
           </div>
-          <p className="text-xl font-bold font-mono tabular-nums text-orange-800 mt-2">
+          <p className="text-xl font-bold num-amount text-orange-800 mt-2">
             {formatIDR(agingSummary.bucket2to3Amount)}
           </p>
           <p className="text-[11px] text-slate-500 mt-1">
@@ -553,7 +568,7 @@ export function CadetDuesView() {
             <p className="text-xs font-semibold text-red-700">Umur Tunggakan &gt; 3 Bulan (&gt; 90 hr)</p>
             <span className="text-xs font-mono text-slate-500">{agingSummary.bucketOver3Count} tagihan</span>
           </div>
-          <p className="text-xl font-bold font-mono tabular-nums text-red-700 mt-2">
+          <p className="text-xl font-bold num-amount text-red-700 mt-2">
             {formatIDR(agingSummary.bucketOver3Amount)}
           </p>
           <p className="text-[11px] text-slate-500 mt-1">
@@ -757,7 +772,7 @@ export function CadetDuesView() {
                       <td className="py-3 px-2 text-xs text-slate-700 whitespace-nowrap">
                         {formatInvoicePeriodLabel(inv, categoryMap.get(inv.categoryId))}
                       </td>
-                      <td className="py-3 px-2 text-right font-mono tabular-nums whitespace-nowrap text-xs">
+                      <td className="py-3 px-2 text-right num-amount whitespace-nowrap text-xs">
                         <p className="text-sm text-slate-800">{formatIDR(net)}</p>
                         {disc > 0 && (
                           <p
@@ -769,7 +784,7 @@ export function CadetDuesView() {
                         )}
                         <p className="text-emerald-700">Bayar: {formatIDR(inv.paidAmount)}</p>
                       </td>
-                      <td className="py-3 px-2 text-right font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                      <td className="py-3 px-2 text-right num-amount font-semibold text-slate-900 whitespace-nowrap">
                         {formatIDR(remaining)}
                       </td>
                       <td className="py-3 px-2 text-xs whitespace-nowrap">
@@ -899,7 +914,7 @@ export function CadetDuesView() {
                 <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
                   <th className="py-3 px-2.5">Taruna</th>
                   <th className="py-3 px-2.5 whitespace-nowrap">Kelas</th>
-                  <th className="py-3 px-2.5">Wali Murid & WA (Terenkripsi)</th>
+                  <th className="py-3 px-2.5">Wali Murid & WA</th>
                   <th className="py-3 px-2.5 text-right whitespace-nowrap">Total Tunggakan</th>
                   <th className="py-3 px-2.5">Syarat Ujian / PKL / Pindah</th>
                   <th className="py-3 px-2.5 whitespace-nowrap">Status Taruna</th>
@@ -930,10 +945,12 @@ export function CadetDuesView() {
                       <td className="py-3 px-2.5">
                         <p className="font-medium text-slate-900 leading-snug">{cadet.guardianName}</p>
                         <p className="text-xs font-mono text-slate-500 mt-0.5">
-                          {maskPhoneNumber(cadet.guardianPhonePlain || '')} · AES-GCM
+                          {cadet.guardianPhonePlain
+                            ? `${maskPhoneNumber(cadet.guardianPhonePlain)} · terkunci`
+                            : 'Tidak berhak melihat nomor'}
                         </p>
                       </td>
-                      <td className="py-3 px-2.5 text-right font-mono tabular-nums font-semibold whitespace-nowrap">
+                      <td className="py-3 px-2.5 text-right num-amount font-semibold whitespace-nowrap">
                         <span className={eligible ? 'text-emerald-700' : 'text-red-700'}>
                           {formatIDR(cl?.totalArrears ?? 0)}
                         </span>
@@ -1062,7 +1079,7 @@ export function CadetDuesView() {
                   <p className="font-bold">Pembayaran Berhasil Dicatat</p>
                   <p className="text-xs mt-1">
                     No. Kwitansi: <span className="font-mono font-semibold">{payReceiptReady.referenceNo}</span> ·
-                    Nominal: <span className="font-mono font-semibold">{formatIDR(payReceiptReady.amount)}</span> ·
+                    Nominal: <span className="num-amount font-semibold">{formatIDR(payReceiptReady.amount)}</span> ·
                     Status Tagihan:{' '}
                     <strong className="uppercase">{payReceiptReady.invoice.status}</strong>
                   </p>
@@ -1130,7 +1147,7 @@ export function CadetDuesView() {
                   <p>
                     {payModalInvoice.categoryName} · {formatMonthLabel(payModalInvoice.periodMonth)}
                   </p>
-                  <p className="font-mono tabular-nums">
+                  <p className="num-amount">
                     Tagihan Bersih: {formatIDR(getInvoiceNetAmount(payModalInvoice))}
                     {getInvoiceDiscount(payModalInvoice) > 0
                       ? ` (Keringanan -${formatIDR(getInvoiceDiscount(payModalInvoice))})`
@@ -1150,15 +1167,12 @@ export function CadetDuesView() {
                   <label htmlFor="pay-amount" className="block text-xs font-semibold text-slate-700 mb-1.5">
                     Nominal Pembayaran / Cicilan (Rp)
                   </label>
-                  <input
+                  <CurrencyInput
                     id="pay-amount"
-                    type="number"
-                    min={1}
-                    max={getInvoiceRemaining(payModalInvoice)}
-                    value={payAmount}
-                    onChange={(e) => setPayAmount(e.target.value)}
                     required
-                    className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
+                    value={payAmount}
+                    onValueChange={setPayAmount}
+                    className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg num-amount focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
                   />
                   {requiresStampDuty(Number(payAmount)) && (
                     <div className="mt-2 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
@@ -1529,28 +1543,24 @@ export function CadetDuesView() {
                   <label htmlFor="i-amount" className="block text-xs font-semibold text-slate-700 mb-1">
                     Nominal Tagihan Pokok (Rp)
                   </label>
-                  <input
+                  <CurrencyInput
                     id="i-amount"
-                    type="number"
-                    min={1}
                     required
                     value={iAmount}
-                    onChange={(e) => setIAmount(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono tabular-nums"
+                    onValueChange={setIAmount}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg num-amount"
                   />
                 </div>
                 <div>
                   <label htmlFor="i-discount" className="block text-xs font-semibold text-slate-700 mb-1">
                     Beasiswa / Keringanan (Rp)
                   </label>
-                  <input
+                  <CurrencyInput
                     id="i-discount"
-                    type="number"
-                    min={0}
                     value={iDiscountAmount}
-                    onChange={(e) => setIDiscountAmount(e.target.value)}
+                    onValueChange={setIDiscountAmount}
                     placeholder="0"
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono tabular-nums"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg num-amount"
                   />
                 </div>
               </div>
@@ -1647,7 +1657,7 @@ export function CadetDuesView() {
                 <p className="text-slate-600">
                   {discountModalInvoice.categoryName} · {formatMonthLabel(discountModalInvoice.periodMonth)}
                 </p>
-                <p className="font-mono tabular-nums text-slate-800">
+                <p className="num-amount text-slate-800">
                   Tagihan Pokok: <strong>{formatIDR(discountModalInvoice.totalAmount)}</strong> · Terbayar:{' '}
                   <strong>{formatIDR(discountModalInvoice.paidAmount)}</strong>
                 </p>
@@ -1663,17 +1673,14 @@ export function CadetDuesView() {
                 <label htmlFor="disc-amount" className="block text-xs font-semibold text-slate-700 mb-1">
                   Nominal Potongan Beasiswa / Keringanan (Rp)
                 </label>
-                <input
+                <CurrencyInput
                   id="disc-amount"
-                  type="number"
-                  min={0}
-                  max={discountModalInvoice.totalAmount}
                   required
                   value={discAmount}
-                  onChange={(e) => setDiscAmount(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono tabular-nums"
+                  onValueChange={setDiscAmount}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg num-amount"
                 />
-                <p className="text-[11px] text-slate-500 mt-1 font-mono tabular-nums">
+                <p className="text-[11px] text-slate-500 mt-1 num-amount">
                   Sisa tagihan setelah potongan:{' '}
                   <strong className="text-slate-900">
                     {formatIDR(
@@ -1783,26 +1790,26 @@ export function CadetDuesView() {
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
                       <p className="text-[11px] text-slate-500">Tagihan Bersih</p>
-                      <p className="text-sm font-mono tabular-nums font-bold text-slate-900 mt-1">
+                      <p className="text-sm num-amount font-bold text-slate-900 mt-1">
                         {formatIDR(cl?.totalBilled ?? 0)}
                       </p>
                     </div>
                     <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
                       <p className="text-[11px] text-slate-500">Beasiswa / Keringanan</p>
-                      <p className="text-sm font-mono tabular-nums font-bold text-[#0F3D73] mt-1">
+                      <p className="text-sm num-amount font-bold text-[#0F3D73] mt-1">
                         {formatIDR(cl?.totalDiscount ?? 0)}
                       </p>
                     </div>
                     <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
                       <p className="text-[11px] text-slate-500">Total Sudah Dibayar</p>
-                      <p className="text-sm font-mono tabular-nums font-bold text-emerald-700 mt-1">
+                      <p className="text-sm num-amount font-bold text-emerald-700 mt-1">
                         {formatIDR(cl?.totalPaid ?? 0)}
                       </p>
                     </div>
                     <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
                       <p className="text-[11px] text-slate-500">Sisa Tunggakan</p>
                       <p
-                        className={`text-sm font-mono tabular-nums font-bold mt-1 ${
+                        className={`text-sm num-amount font-bold mt-1 ${
                           (cl?.totalArrears ?? 0) > 0 ? 'text-red-700' : 'text-emerald-700'
                         }`}
                       >
@@ -1842,16 +1849,16 @@ export function CadetDuesView() {
                               {formatInvoicePeriodLabel(inv, categoryMap.get(inv.categoryId))}
                             </td>
                             <td className="py-2 px-2.5 font-medium text-slate-900">{inv.categoryName}</td>
-                            <td className="py-2 px-2.5 text-right font-mono tabular-nums">
+                            <td className="py-2 px-2.5 text-right num-amount">
                               {formatIDR(inv.totalAmount)}
                             </td>
-                            <td className="py-2 px-2.5 text-right font-mono tabular-nums text-[#0F3D73]">
+                            <td className="py-2 px-2.5 text-right num-amount text-[#0F3D73]">
                               {disc > 0 ? `-${formatIDR(disc)}` : '-'}
                             </td>
-                            <td className="py-2 px-2.5 text-right font-mono tabular-nums text-emerald-700">
+                            <td className="py-2 px-2.5 text-right num-amount text-emerald-700">
                               {formatIDR(inv.paidAmount)}
                             </td>
-                            <td className="py-2 px-2.5 text-right font-mono tabular-nums font-semibold">
+                            <td className="py-2 px-2.5 text-right num-amount font-semibold">
                               {formatIDR(rem)}
                             </td>
                             <td className="py-2 px-2.5 whitespace-nowrap">
@@ -1901,13 +1908,13 @@ export function CadetDuesView() {
                     <tbody className="divide-y divide-slate-100">
                       {paymentCardTransactions.map((tx) => (
                         <tr key={tx.id}>
-                          <td className="py-2 px-2.5 font-mono tabular-nums whitespace-nowrap">
+                          <td className="py-2 px-2.5 num-amount whitespace-nowrap">
                             {formatDateID(tx.date)}
                           </td>
                           <td className="py-2 px-2.5 font-mono whitespace-nowrap">{tx.referenceNo}</td>
                           <td className="py-2 px-2.5 text-slate-700">{tx.description}</td>
                           <td className="py-2 px-2.5 uppercase whitespace-nowrap">{tx.paymentMethod}</td>
-                          <td className="py-2 px-2.5 text-right font-mono tabular-nums font-semibold text-emerald-700 whitespace-nowrap">
+                          <td className="py-2 px-2.5 text-right num-amount font-semibold text-emerald-700 whitespace-nowrap">
                             {formatIDR(tx.amount)}
                           </td>
                         </tr>

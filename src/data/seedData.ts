@@ -9,6 +9,7 @@ import {
   Cashflow,
   Category,
   FundSource,
+  GENERAL_INCOME_CATEGORY_PRESETS,
   Invoice,
   MonthlyClosing,
   SCHOOL_ID,
@@ -17,7 +18,8 @@ import {
   STANDARD_CADET_FEE_PRESETS,
   UserProfile,
 } from '../types/finance';
-import { computeIntegrityHash, encryptSensitiveField } from '../utils/crypto';
+import { normalizeGuardianPhone } from '../services/cadetContacts';
+import { computeAuditLogHash, computeCashflowHash, HASH_VERSION } from '../services/integrity';
 import {
   computeFundBalances,
   emailToInviteId,
@@ -41,6 +43,8 @@ export interface SeedBundle {
   categories: Category[];
   fundSources: FundSource[];
   cadets: Cadet[];
+  /** Nomor wali untuk koleksi `cadetContacts` (temuan K-2), terpisah dari `cadets`. */
+  cadetContacts: Array<{ cadetId: string; phone: string }>;
   invoices: Invoice[];
   cashflows: Cashflow[];
   bankStatements: BankStatementMutation[];
@@ -222,6 +226,21 @@ export async function buildInitialSeedData(actorUid = 'demo-admin'): Promise<See
       createdAt: nowIso,
       updatedAt: nowIso,
     })),
+    ...GENERAL_INCOME_CATEGORY_PRESETS.map((preset) => ({
+      id: preset.id,
+      name: preset.name,
+      type: 'pemasukan' as const,
+      isRoutine: preset.isRoutine,
+      dueDay: preset.dueDay,
+      defaultAmount: preset.defaultAmount,
+      billingCycle: preset.billingCycle,
+      active: true,
+      description: preset.description,
+      schoolId: SCHOOL_ID,
+      createdBy: actorUid,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    })),
     {
       id: 'cat-bpjs',
       name: 'Iuran BPJS Kesehatan & TK',
@@ -339,7 +358,9 @@ export async function buildInitialSeedData(actorUid = 'demo-admin'): Promise<See
     },
   ];
 
-  const rawCadets: Array<Omit<Cadet, 'guardianPhoneEnc' | 'guardianPhonePlain'> & { phone: string }> = [
+  // R-5: seluruh nama dan nomor di bawah ini adalah DATA SINTETIS untuk demo.
+  // Nomor memakai prefiks 0800... yang jelas bukan nomor wali murid nyata.
+  const rawCadets: Array<Omit<Cadet, 'guardianPhonePlain'> & { phone: string }> = [
     {
       id: 'cadet-01',
       nis: '2024.1001',
@@ -348,7 +369,7 @@ export async function buildInitialSeedData(actorUid = 'demo-admin'): Promise<See
       className: 'XII NKN-A',
       major: 'Nautika Kapal Niaga',
       guardianName: 'Bpk. Markus Bili',
-      phone: '081238451001',
+      phone: '080000000001',
       status: 'aktif',
       schoolId: SCHOOL_ID,
       createdBy: actorUid,
@@ -363,7 +384,7 @@ export async function buildInitialSeedData(actorUid = 'demo-admin'): Promise<See
       className: 'XII NKN-A',
       major: 'Nautika Kapal Niaga',
       guardianName: 'Ibu Margaretha Neno',
-      phone: '081339120402',
+      phone: '080000000002',
       status: 'aktif',
       schoolId: SCHOOL_ID,
       createdBy: actorUid,
@@ -378,7 +399,7 @@ export async function buildInitialSeedData(actorUid = 'demo-admin'): Promise<See
       className: 'XII TKN-A',
       major: 'Teknika Kapal Niaga',
       guardianName: 'Bpk. Abraham Koa',
-      phone: '082144908203',
+      phone: '080000000003',
       status: 'aktif',
       schoolId: SCHOOL_ID,
       createdBy: actorUid,
@@ -393,7 +414,7 @@ export async function buildInitialSeedData(actorUid = 'demo-admin'): Promise<See
       className: 'XI NKN-B',
       major: 'Nautika Kapal Niaga',
       guardianName: 'Bpk. H. Arifin Mauk',
-      phone: '085253119904',
+      phone: '080000000004',
       status: 'aktif',
       schoolId: SCHOOL_ID,
       createdBy: actorUid,
@@ -408,7 +429,7 @@ export async function buildInitialSeedData(actorUid = 'demo-admin'): Promise<See
       className: 'XI TKN-A',
       major: 'Teknika Kapal Niaga',
       guardianName: 'Ibu Bernadetha Tefa',
-      phone: '081237770505',
+      phone: '080000000005',
       status: 'aktif',
       schoolId: SCHOOL_ID,
       createdBy: actorUid,
@@ -423,7 +444,7 @@ export async function buildInitialSeedData(actorUid = 'demo-admin'): Promise<See
       className: 'XI AP-A',
       major: 'Agribisnis Perikanan',
       guardianName: 'Bpk. Stefanus Lay',
-      phone: '081353880606',
+      phone: '080000000006',
       status: 'aktif',
       schoolId: SCHOOL_ID,
       createdBy: actorUid,
@@ -432,13 +453,19 @@ export async function buildInitialSeedData(actorUid = 'demo-admin'): Promise<See
     },
   ];
 
-  const cadets: Cadet[] = await Promise.all(
-    rawCadets.map(async ({ phone, ...rest }) => ({
-      ...rest,
-      guardianPhoneEnc: await encryptSensitiveField(phone),
-      guardianPhonePlain: phone,
-    }))
-  );
+  // TEMUAN K-2: nomor wali tidak lagi ikut ke dokumen `cadets`. Di mode demo
+  // nomor tetap hidup di memori (`guardianPhonePlain`) demi kemudahan pratinjau,
+  // sementara di Firestore ia pindah ke koleksi `cadetContacts` yang menolak
+  // peran auditor. Lihat `src/services/cadetContacts.ts`.
+  const cadets: Cadet[] = rawCadets.map(({ phone, ...rest }) => ({
+    ...rest,
+    guardianPhonePlain: phone,
+  }));
+
+  const cadetContacts: Array<{ cadetId: string; phone: string }> = rawCadets.map(({ id, phone }) => ({
+    cadetId: id,
+    phone: normalizeGuardianPhone(phone),
+  }));
 
   const invoices: Invoice[] = [
     {
@@ -1234,12 +1261,16 @@ export async function buildInitialSeedData(actorUid = 'demo-admin'): Promise<See
         bankStatementRef,
         bankReconciledAt,
         bankReconciledBy,
-        integrityHash: await computeIntegrityHash({
+        // K-4: kanonikalisasi yang sama dipakai saat verifikasi di AuditView.
+        hashVersion: HASH_VERSION,
+        integrityHash: await computeCashflowHash({
           id: tx.id,
           type: tx.type,
           amount: tx.amount,
           date: tx.date,
           referenceNo: tx.referenceNo,
+          categoryId: tx.categoryId,
+          fundSourceId: tx.fundSourceId,
         }),
       };
     })
@@ -1393,7 +1424,7 @@ export async function buildInitialSeedData(actorUid = 'demo-admin'): Promise<See
     },
   ];
 
-  const rawLogs: Array<Omit<AuditLog, 'integrityHash'>> = [
+  const rawLogs: Array<Omit<AuditLog, 'integrityHash' | 'prevLogId' | 'prevHash'>> = [
     {
       id: 'log-01',
       actorUid,
@@ -1452,18 +1483,15 @@ export async function buildInitialSeedData(actorUid = 'demo-admin'): Promise<See
     },
   ];
 
-  const auditLogs: AuditLog[] = await Promise.all(
-    rawLogs.map(async (log) => ({
-      ...log,
-      integrityHash: await computeIntegrityHash({
-        id: log.id,
-        actorUid: log.actorUid,
-        action: log.action,
-        entityId: log.entityId,
-        amount: log.amount,
-      }),
-    }))
-  );
+  const auditLogs: AuditLog[] = [];
+  let prevLogId = '';
+  let prevHash = '';
+  for (const log of [...rawLogs].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
+    const integrityHash = await computeAuditLogHash({ ...log, prevLogId, prevHash });
+    auditLogs.push({ ...log, prevLogId, prevHash, hashVersion: HASH_VERSION, integrityHash });
+    prevLogId = log.id;
+    prevHash = integrityHash;
+  }
 
   const prevFundBalances = computeFundBalances(fundSources, cashflows, prev1);
   const prevCashBook = prevFundBalances
@@ -1601,6 +1629,7 @@ export async function buildInitialSeedData(actorUid = 'demo-admin'): Promise<See
     categories,
     fundSources,
     cadets,
+    cadetContacts,
     invoices,
     cashflows,
     bankStatements,

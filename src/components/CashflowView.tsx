@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { CurrencyInput } from './CurrencyInput';
 import {
   AlertTriangle,
   BookOpen,
@@ -22,7 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
-import { Cashflow, PaymentMethod, ProofStatus, TransactionType } from '../types/finance';
+import { Cashflow, Category, PaymentMethod, ProofStatus, TransactionType } from '../types/finance';
 import {
   buildGeneralLedger,
   canPerformAction,
@@ -34,6 +35,8 @@ import {
   formatIDR,
   formatMonthLabel,
   getTodayISO,
+  hasProofAttachment,
+  isCadetFeeCategory,
   parseBankStatementCsv,
   suggestFundSourceForCategory,
   validateTransactionProof,
@@ -45,8 +48,19 @@ import {
   exportWeeklyBankReconciliationPDF,
 } from '../utils/pdfReports';
 import { AcademicYearReportTab } from './AcademicYearReportTab';
+import { ProofImage } from './ProofImage';
+import type { NavSection } from './Sidebar';
 
-export function CashflowView() {
+interface CashflowViewProps {
+  onNavigate: (section: NavSection) => void;
+}
+
+/** Kategori pemasukan yang boleh dicatat sebagai arus kas bebas (bukan iuran taruna). */
+function isSelectableCategory(category: Category, type: TransactionType): boolean {
+  return category.active && category.type === type && !(type === 'pemasukan' && isCadetFeeCategory(category.id));
+}
+
+export function CashflowView({ onNavigate }: CashflowViewProps) {
   const {
     currentUser,
     selectedMonth,
@@ -65,6 +79,7 @@ export function CashflowView() {
     toggleBankReconciled,
     addBankStatementMutations,
     matchBankStatementToCashflow,
+    matchAllBankSuggestions,
     unmatchBankStatement,
     deleteBankStatementMutation,
   } = useFinance();
@@ -84,6 +99,7 @@ export function CashflowView() {
   const [attachProofTarget, setAttachProofTarget] = useState<Cashflow | null>(null);
   const [attProofStatus, setAttProofStatus] = useState<ProofStatus>('ada_bukti');
   const [attProofDataUrl, setAttProofDataUrl] = useState('');
+  const [attHasExistingProof, setAttHasExistingProof] = useState(false);
   const [attProofFileName, setAttProofFileName] = useState('');
   const [attProofReason, setAttProofReason] = useState('');
   const [attUploading, setAttUploading] = useState(false);
@@ -181,7 +197,7 @@ export function CashflowView() {
   }, [selectedBankFundId, bankFundSources]);
 
   const activeCategoriesForType = useMemo(
-    () => categories.filter((c) => c.active && c.type === formType),
+    () => categories.filter((c) => isSelectableCategory(c, formType)),
     [categories, formType]
   );
 
@@ -251,7 +267,7 @@ export function CashflowView() {
   const missingProofMonthCount = useMemo(
     () =>
       cashflows.filter(
-        (tx) => tx.periodMonth === selectedMonth && (tx.proofStatus !== 'ada_bukti' || !tx.proofDataUrl)
+        (tx) => tx.periodMonth === selectedMonth && !hasProofAttachment(tx)
       ).length,
     [cashflows, selectedMonth]
   );
@@ -261,7 +277,7 @@ export function CashflowView() {
     return cashflows.filter((tx) => {
       if (tx.periodMonth !== selectedMonth) return false;
       if (typeFilter !== 'semua' && tx.type !== typeFilter) return false;
-      const hasProof = tx.proofStatus === 'ada_bukti' && Boolean(tx.proofDataUrl);
+      const hasProof = hasProofAttachment(tx);
       if (proofFilter === 'ada_bukti' && !hasProof) return false;
       if (proofFilter === 'tanpa_bukti' && hasProof) return false;
       if (categoryFilter !== 'semua' && tx.categoryId !== categoryFilter) return false;
@@ -291,14 +307,15 @@ export function CashflowView() {
     }
   ) => {
     setFormType(defaultType);
-    const firstCat = categories.find((c) => c.active && c.type === defaultType);
-    const catId = firstCat?.id ?? '';
+    const firstCat = categories.find((c) => isSelectableCategory(c, defaultType));
+    // Pemasukan tidak dipilih otomatis: hindari salah klasifikasi pemasukan umum.
+    const catId = defaultType === 'pemasukan' ? '' : firstCat?.id ?? '';
     setFormCategoryId(catId);
     setFormFundSourceId(prefill?.fundSourceId || suggestFundSourceForCategory(catId, fundSources));
     setFormAmount(
       prefill?.amount
         ? String(prefill.amount)
-        : firstCat && firstCat.defaultAmount > 0
+        : defaultType !== 'pemasukan' && firstCat && firstCat.defaultAmount > 0
           ? String(firstCat.defaultAmount)
           : ''
     );
@@ -316,11 +333,11 @@ export function CashflowView() {
 
   const handleTypeSwitch = (nextType: TransactionType) => {
     setFormType(nextType);
-    const firstCat = categories.find((c) => c.active && c.type === nextType);
-    const catId = firstCat?.id ?? '';
+    const firstCat = categories.find((c) => isSelectableCategory(c, nextType));
+    const catId = nextType === 'pemasukan' ? '' : firstCat?.id ?? '';
     setFormCategoryId(catId);
     setFormFundSourceId(suggestFundSourceForCategory(catId, fundSources));
-    if (firstCat && firstCat.defaultAmount > 0) {
+    if (nextType !== 'pemasukan' && firstCat && firstCat.defaultAmount > 0) {
       setFormAmount(String(firstCat.defaultAmount));
     }
   };
@@ -409,9 +426,12 @@ export function CashflowView() {
 
   const openAttachProofModal = (tx: Cashflow) => {
     setAttachProofTarget(tx);
-    const hasExisting = tx.proofStatus === 'ada_bukti' && Boolean(tx.proofDataUrl);
+    // Bukti di mode cloud tersimpan di dokumen terpisah, jadi `proofDataUrl`
+    // kosong. Yang menentukan "sudah ada bukti" adalah hasProofAttachment.
+    const hasExisting = hasProofAttachment(tx);
+    setAttHasExistingProof(hasExisting);
     setAttProofStatus(hasExisting ? 'ada_bukti' : 'ada_bukti');
-    setAttProofDataUrl(hasExisting ? tx.proofDataUrl ?? '' : '');
+    setAttProofDataUrl(tx.proofDataUrl ?? '');
     setAttProofFileName(hasExisting ? tx.proofFileName ?? '' : '');
     setAttProofReason(tx.proofReason ?? '');
     setAttError(null);
@@ -532,11 +552,14 @@ export function CashflowView() {
   };
 
   const handleAutoMatchAllSuggestions = async () => {
-    for (const sug of weeklyRecon.suggestions) {
-      const tx = cashflowById.get(sug.cashflowId);
-      if (!tx || !canVerifyBankTransfer(tx).ok) continue;
-      await matchBankStatementToCashflow(sug.statementId, sug.cashflowId);
-    }
+    const pairs = weeklyRecon.suggestions
+      .filter((sug) => {
+        const tx = cashflowById.get(sug.cashflowId);
+        return Boolean(tx) && canVerifyBankTransfer(tx!).ok;
+      })
+      .map((sug) => ({ statementId: sug.statementId, cashflowId: sug.cashflowId }));
+    if (pairs.length === 0) return;
+    await matchAllBankSuggestions(pairs);
   };
 
   const openCorrectionModal = (tx: Cashflow) => {
@@ -588,22 +611,22 @@ export function CashflowView() {
       <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <p className="text-xs font-medium text-slate-500">Total Pemasukan · {formatMonthLabel(selectedMonth)}</p>
-          <p className="text-xl font-bold font-mono tabular-nums text-emerald-700 mt-1.5">
+          <p className="text-xl font-bold num-amount text-emerald-700 mt-1.5">
             {formatIDR(recap.monthIncome)}
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <p className="text-xs font-medium text-slate-500">Total Pengeluaran · {formatMonthLabel(selectedMonth)}</p>
-          <p className="text-xl font-bold font-mono tabular-nums text-red-700 mt-1.5">
+          <p className="text-xl font-bold num-amount text-red-700 mt-1.5">
             {formatIDR(recap.monthExpense)}
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <p className="text-xs font-medium text-slate-500">Surplus / (Defisit) · Saldo Total</p>
-          <p className="text-xl font-bold font-mono tabular-nums text-slate-900 mt-1.5">
+          <p className="text-xl font-bold num-amount text-slate-900 mt-1.5">
             {formatIDR(recap.monthNet)}
           </p>
-          <p className="text-xs text-slate-500 mt-1 font-mono tabular-nums">
+          <p className="text-xs text-slate-500 mt-1 num-amount">
             Saldo Total: <strong className="text-slate-800">{formatIDR(recap.cumulativeBalance)}</strong>
           </p>
         </div>
@@ -871,10 +894,10 @@ export function CashflowView() {
                 <tbody className="divide-y divide-slate-100 text-sm">
                   {filteredTransactions.map((tx) => {
                     const txLocked = isMonthClosed(tx.periodMonth);
-                    const hasProof = tx.proofStatus === 'ada_bukti' && Boolean(tx.proofDataUrl);
+                    const hasProof = hasProofAttachment(tx);
                     return (
                       <tr key={tx.id} className="hover:bg-slate-50/70">
-                        <td className="py-3 px-2 text-xs font-mono tabular-nums whitespace-nowrap">
+                        <td className="py-3 px-2 text-xs num-amount whitespace-nowrap">
                           <p className="text-slate-700 font-medium">{formatDateID(tx.date)}</p>
                           <p className="text-[11px] text-slate-500 mt-0.5">{tx.referenceNo}</p>
                         </td>
@@ -942,10 +965,10 @@ export function CashflowView() {
                             )}
                           </div>
                         </td>
-                        <td className="py-3 px-2 text-right font-mono tabular-nums font-semibold text-emerald-700 whitespace-nowrap">
+                        <td className="py-3 px-2 text-right num-amount font-semibold text-emerald-700 whitespace-nowrap">
                           {tx.type === 'pemasukan' ? formatIDR(tx.amount) : '-'}
                         </td>
-                        <td className="py-3 px-2 text-right font-mono tabular-nums font-semibold text-red-700 whitespace-nowrap">
+                        <td className="py-3 px-2 text-right num-amount font-semibold text-red-700 whitespace-nowrap">
                           {tx.type === 'pengeluaran' ? formatIDR(tx.amount) : '-'}
                         </td>
                         {(canRecord || canDelete) && (
@@ -966,10 +989,11 @@ export function CashflowView() {
                                 <button
                                   type="button"
                                   onClick={() => void deleteCashflow(tx.id)}
-                                  aria-label={`Hapus transaksi ${tx.referenceNo}`}
-                                  className="p-1.5 text-slate-400 hover:text-red-700 rounded-md transition-colors"
+                                  aria-label={`Buat jurnal pembalikan untuk ${tx.referenceNo}`}
+                                  title="Balik transaksi — dokumen lama tetap tersimpan"
+                                  className="p-1.5 text-slate-400 hover:text-[#0F3D73] rounded-md transition-colors"
                                 >
-                                  <Trash2 className="w-4 h-4" aria-hidden="true" />
+                                  <RotateCcw className="w-4 h-4" aria-hidden="true" />
                                 </button>
                               )}
                             </div>
@@ -1009,25 +1033,25 @@ export function CashflowView() {
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
                 <p className="text-[11px] text-slate-500">Saldo Awal Bulan</p>
-                <p className="text-sm font-mono tabular-nums font-bold text-slate-900 mt-1">
+                <p className="text-sm num-amount font-bold text-slate-900 mt-1">
                   {formatIDR(bkuLedger.openingBalance)}
                 </p>
               </div>
               <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
                 <p className="text-[11px] text-slate-500">Jumlah Penerimaan (Debit)</p>
-                <p className="text-sm font-mono tabular-nums font-bold text-emerald-700 mt-1">
+                <p className="text-sm num-amount font-bold text-emerald-700 mt-1">
                   +{formatIDR(bkuLedger.totalIncome)}
                 </p>
               </div>
               <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
                 <p className="text-[11px] text-slate-500">Jumlah Pengeluaran (Kredit)</p>
-                <p className="text-sm font-mono tabular-nums font-bold text-red-700 mt-1">
+                <p className="text-sm num-amount font-bold text-red-700 mt-1">
                   -{formatIDR(bkuLedger.totalExpense)}
                 </p>
               </div>
               <div className="p-3.5 rounded-lg bg-[#0B1F3A] text-white">
                 <p className="text-[11px] text-slate-300">Saldo Akhir BKU</p>
-                <p className="text-sm font-mono tabular-nums font-bold mt-1">
+                <p className="text-sm num-amount font-bold mt-1">
                   {formatIDR(bkuLedger.closingBalance)}
                 </p>
               </div>
@@ -1056,13 +1080,13 @@ export function CashflowView() {
                     </td>
                     <td className="py-2.5 px-2.5 text-right font-mono">-</td>
                     <td className="py-2.5 px-2.5 text-right font-mono">-</td>
-                    <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-slate-900">
+                    <td className="py-2.5 px-2.5 text-right num-amount text-slate-900">
                       {formatIDR(bkuLedger.openingBalance)}
                     </td>
                   </tr>
                   {bkuLedger.rows.map((row) => (
                     <tr key={row.tx.id} className="hover:bg-slate-50/70">
-                      <td className="py-2.5 px-2.5 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                      <td className="py-2.5 px-2.5 num-amount text-slate-600 whitespace-nowrap">
                         {formatDateID(row.tx.date)}
                       </td>
                       <td className="py-2.5 px-2.5 font-mono text-slate-700 whitespace-nowrap">
@@ -1075,13 +1099,13 @@ export function CashflowView() {
                         <p className="font-semibold text-slate-900">{row.tx.categoryName}</p>
                         <p className="text-slate-600">{row.tx.description}</p>
                       </td>
-                      <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-emerald-700 whitespace-nowrap">
+                      <td className="py-2.5 px-2.5 text-right num-amount text-emerald-700 whitespace-nowrap">
                         {row.debit > 0 ? formatIDR(row.debit) : '-'}
                       </td>
-                      <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-red-700 whitespace-nowrap">
+                      <td className="py-2.5 px-2.5 text-right num-amount text-red-700 whitespace-nowrap">
                         {row.credit > 0 ? formatIDR(row.credit) : '-'}
                       </td>
-                      <td className="py-2.5 px-2.5 text-right font-mono tabular-nums font-bold text-slate-900 whitespace-nowrap">
+                      <td className="py-2.5 px-2.5 text-right num-amount font-bold text-slate-900 whitespace-nowrap">
                         {formatIDR(row.runningBalance)}
                       </td>
                     </tr>
@@ -1099,13 +1123,13 @@ export function CashflowView() {
                     <td colSpan={4} className="py-3 px-2.5 text-slate-900">
                       JUMLAH MUTASI &amp; SALDO AKHIR ({formatMonthLabel(selectedMonth)})
                     </td>
-                    <td className="py-3 px-2.5 text-right font-mono tabular-nums text-emerald-700">
+                    <td className="py-3 px-2.5 text-right num-amount text-emerald-700">
                       {formatIDR(bkuLedger.totalIncome)}
                     </td>
-                    <td className="py-3 px-2.5 text-right font-mono tabular-nums text-red-700">
+                    <td className="py-3 px-2.5 text-right num-amount text-red-700">
                       {formatIDR(bkuLedger.totalExpense)}
                     </td>
-                    <td className="py-3 px-2.5 text-right font-mono tabular-nums text-slate-900">
+                    <td className="py-3 px-2.5 text-right num-amount text-slate-900">
                       {formatIDR(bkuLedger.closingBalance)}
                     </td>
                   </tr>
@@ -1184,7 +1208,7 @@ export function CashflowView() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
                     <p className="text-[11px] text-slate-500">Mutasi Buku Bank ({weeklyRecon.totalBookCount} trx)</p>
-                    <p className="text-sm font-mono tabular-nums font-bold text-slate-900 mt-1">
+                    <p className="text-sm num-amount font-bold text-slate-900 mt-1">
                       {formatIDR(weeklyRecon.totalBookNet)}
                     </p>
                     <p className="text-[11px] text-slate-500 mt-0.5">
@@ -1207,7 +1231,7 @@ export function CashflowView() {
                       Transfer Tanpa Bukti
                     </p>
                     <p
-                      className={`text-sm font-mono tabular-nums font-bold mt-1 ${
+                      className={`text-sm num-amount font-bold mt-1 ${
                         weeklyRecon.transferMissingProofCount > 0 ? 'text-amber-900' : 'text-emerald-800'
                       }`}
                     >
@@ -1224,7 +1248,7 @@ export function CashflowView() {
                     <p className="text-[11px] text-slate-500">
                       Mutasi Rek. Koran ({weeklyRecon.totalStatementCount} baris)
                     </p>
-                    <p className="text-sm font-mono tabular-nums font-bold text-slate-900 mt-1">
+                    <p className="text-sm num-amount font-bold text-slate-900 mt-1">
                       {formatIDR(weeklyRecon.totalStatementNet)}
                     </p>
                     <p className="text-[11px] text-slate-500 mt-0.5">
@@ -1247,7 +1271,7 @@ export function CashflowView() {
                       Selisih Rek. Koran vs Buku
                     </p>
                     <p
-                      className={`text-sm font-mono tabular-nums font-bold mt-1 ${
+                      className={`text-sm num-amount font-bold mt-1 ${
                         weeklyRecon.netDifference !== 0 ? 'text-red-700' : 'text-white'
                       }`}
                     >
@@ -1310,7 +1334,7 @@ export function CashflowView() {
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {bankBookTxs.map((tx) => {
-                          const hasProof = tx.proofStatus === 'ada_bukti' && Boolean(tx.proofDataUrl);
+                          const hasProof = hasProofAttachment(tx);
                           const verifyCheck = canVerifyBankTransfer(tx);
                           return (
                             <tr key={tx.id} className="hover:bg-slate-50/70">
@@ -1371,7 +1395,7 @@ export function CashflowView() {
                                 )}
                               </td>
                               <td
-                                className={`py-2.5 px-2.5 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${
+                                className={`py-2.5 px-2.5 text-right num-amount font-semibold whitespace-nowrap ${
                                   tx.type === 'pemasukan' ? 'text-emerald-700' : 'text-red-700'
                                 }`}
                               >
@@ -1464,7 +1488,7 @@ export function CashflowView() {
                                 <p className="text-[11px] text-slate-500 mt-0.5">{st.fundSourceName}</p>
                               </td>
                               <td
-                                className={`py-2.5 px-2.5 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${
+                                className={`py-2.5 px-2.5 text-right num-amount font-semibold whitespace-nowrap ${
                                   st.type === 'pemasukan' ? 'text-emerald-700' : 'text-red-700'
                                 }`}
                               >
@@ -1611,25 +1635,25 @@ export function CashflowView() {
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                   <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
                     <p className="text-[11px] text-slate-500">Saldo Awal Bank</p>
-                    <p className="text-sm font-mono tabular-nums font-bold text-slate-900 mt-1">
+                    <p className="text-sm num-amount font-bold text-slate-900 mt-1">
                       {formatIDR(bankLedger.openingBalance)}
                     </p>
                   </div>
                   <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
                     <p className="text-[11px] text-slate-500">Mutasi Masuk Bank</p>
-                    <p className="text-sm font-mono tabular-nums font-bold text-emerald-700 mt-1">
+                    <p className="text-sm num-amount font-bold text-emerald-700 mt-1">
                       +{formatIDR(bankLedger.totalIncome)}
                     </p>
                   </div>
                   <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
                     <p className="text-[11px] text-slate-500">Mutasi Keluar Bank</p>
-                    <p className="text-sm font-mono tabular-nums font-bold text-red-700 mt-1">
+                    <p className="text-sm num-amount font-bold text-red-700 mt-1">
                       -{formatIDR(bankLedger.totalExpense)}
                     </p>
                   </div>
                   <div className="p-3.5 rounded-lg bg-[#0F3D73] text-white">
                     <p className="text-[11px] text-slate-200">Saldo Akhir Buku Bank</p>
-                    <p className="text-sm font-mono tabular-nums font-bold mt-1">
+                    <p className="text-sm num-amount font-bold mt-1">
                       {formatIDR(bankLedger.closingBalance)}
                     </p>
                   </div>
@@ -1658,13 +1682,13 @@ export function CashflowView() {
                         </td>
                         <td className="py-2.5 px-2.5 text-right font-mono">-</td>
                         <td className="py-2.5 px-2.5 text-right font-mono">-</td>
-                        <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-slate-900">
+                        <td className="py-2.5 px-2.5 text-right num-amount text-slate-900">
                           {formatIDR(bankLedger.openingBalance)}
                         </td>
                       </tr>
                       {bankLedger.rows.map((row) => (
                         <tr key={row.tx.id} className="hover:bg-slate-50/70">
-                          <td className="py-2.5 px-2.5 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                          <td className="py-2.5 px-2.5 num-amount text-slate-600 whitespace-nowrap">
                             {formatDateID(row.tx.date)}
                           </td>
                           <td className="py-2.5 px-2.5 font-mono text-slate-700 whitespace-nowrap">
@@ -1677,13 +1701,13 @@ export function CashflowView() {
                             <p className="font-semibold text-slate-900">{row.tx.categoryName}</p>
                             <p className="text-slate-600">{row.tx.description}</p>
                           </td>
-                          <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-emerald-700 whitespace-nowrap">
+                          <td className="py-2.5 px-2.5 text-right num-amount text-emerald-700 whitespace-nowrap">
                             {row.debit > 0 ? formatIDR(row.debit) : '-'}
                           </td>
-                          <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-red-700 whitespace-nowrap">
+                          <td className="py-2.5 px-2.5 text-right num-amount text-red-700 whitespace-nowrap">
                             {row.credit > 0 ? formatIDR(row.credit) : '-'}
                           </td>
-                          <td className="py-2.5 px-2.5 text-right font-mono tabular-nums font-bold text-slate-900 whitespace-nowrap">
+                          <td className="py-2.5 px-2.5 text-right num-amount font-bold text-slate-900 whitespace-nowrap">
                             {formatIDR(row.runningBalance)}
                           </td>
                         </tr>
@@ -1701,13 +1725,13 @@ export function CashflowView() {
                         <td colSpan={4} className="py-3 px-2.5 text-slate-900">
                           JUMLAH MUTASI &amp; SALDO AKHIR BUKU BANK ({formatMonthLabel(selectedMonth)})
                         </td>
-                        <td className="py-3 px-2.5 text-right font-mono tabular-nums text-emerald-700">
+                        <td className="py-3 px-2.5 text-right num-amount text-emerald-700">
                           {formatIDR(bankLedger.totalIncome)}
                         </td>
-                        <td className="py-3 px-2.5 text-right font-mono tabular-nums text-red-700">
+                        <td className="py-3 px-2.5 text-right num-amount text-red-700">
                           {formatIDR(bankLedger.totalExpense)}
                         </td>
-                        <td className="py-3 px-2.5 text-right font-mono tabular-nums text-slate-900">
+                        <td className="py-3 px-2.5 text-right num-amount text-slate-900">
                           {formatIDR(bankLedger.closingBalance)}
                         </td>
                       </tr>
@@ -1781,6 +1805,39 @@ export function CashflowView() {
                 </div>
               </div>
 
+              {formType === 'pemasukan' && (
+                <div className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900">
+                  <p className="font-semibold">Iuran taruna dicatat lewat menu Iuran Taruna.</p>
+                  <p className="mt-1 leading-relaxed">
+                    SPP, Sarpras, Komite, OSIS, dan Asuransi PKL tidak dicatat di sini agar tagihan
+                    taruna ikut lunas dan pemasukan tidak terhitung dua kali.
+                  </p>
+                  {activeCategoriesForType.length === 0 && (
+                    <p className="mt-1.5 font-medium text-amber-800">
+                      Belum ada kategori pemasukan umum. Tambahkan dulu di Akun &amp; Kategori.
+                    </p>
+                  )}
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('cadets')}
+                      className="px-2.5 py-1.5 font-semibold text-white bg-[#0B1F3A] hover:bg-[#142F54] rounded-md"
+                    >
+                      Buka Iuran Taruna
+                    </button>
+                    {activeCategoriesForType.length === 0 && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('settings')}
+                        className="px-2.5 py-1.5 font-semibold text-[#0F3D73] bg-white hover:bg-slate-100 border border-slate-300 rounded-md"
+                      >
+                        Tambah Kategori Pemasukan
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               <div className="grid sm:grid-cols-2 gap-4">
                 <div>
                   <label htmlFor="tx-category" className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -1822,16 +1879,13 @@ export function CashflowView() {
                   <label htmlFor="tx-amount" className="block text-xs font-semibold text-slate-700 mb-1.5">
                     Nominal (Rp)
                   </label>
-                  <input
+                  <CurrencyInput
                     id="tx-amount"
-                    type="number"
-                    min={1}
-                    step={1}
-                    value={formAmount}
-                    onChange={(e) => setFormAmount(e.target.value)}
-                    placeholder="Contoh: 4850000"
                     required
-                    className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
+                    value={formAmount}
+                    onValueChange={setFormAmount}
+                    placeholder="Contoh: 4850000"
+                    className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg num-amount focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
                   />
                 </div>
 
@@ -2050,7 +2104,7 @@ export function CashflowView() {
                 {correctTarget.referenceNo} · {correctTarget.categoryName}
               </p>
               <p className="text-slate-600">{correctTarget.description}</p>
-              <p className="font-mono tabular-nums text-slate-800">
+              <p className="num-amount text-slate-800">
                 {formatDateID(correctTarget.date)} ·{' '}
                 <strong className={correctTarget.type === 'pemasukan' ? 'text-emerald-700' : 'text-red-700'}>
                   {correctTarget.type === 'pemasukan' ? 'Pemasukan' : 'Pengeluaran'} {formatIDR(correctTarget.amount)}
@@ -2164,7 +2218,7 @@ export function CashflowView() {
               ) : (
                 <>
                   <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
-                    Sistem akan menerbitkan transaksi lawan (<strong>{correctTarget.type === 'pemasukan' ? 'Pengeluaran' : 'Pemasukan'}</strong> sebesar <strong className="font-mono">{formatIDR(correctTarget.amount)}</strong>) dengan referensi <span className="font-mono">KOR-{correctTarget.referenceNo}</span> untuk membatalkan dampak saldo tanpa menghapus jejak lama. Berlaku juga untuk bulan yang sudah tutup buku.
+                    Sistem akan menerbitkan transaksi lawan (<strong>{correctTarget.type === 'pemasukan' ? 'Pengeluaran' : 'Pemasukan'}</strong> sebesar <strong className="num-amount">{formatIDR(correctTarget.amount)}</strong>) dengan referensi <span className="font-mono">KOR-{correctTarget.referenceNo}</span> untuk membatalkan dampak saldo tanpa menghapus jejak lama. Berlaku juga untuk bulan yang sudah tutup buku.
                   </div>
                   <div>
                     <label htmlFor="contra-date" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -2250,15 +2304,11 @@ export function CashflowView() {
               </button>
             </div>
             <div className="p-5 overflow-y-auto bg-slate-50 flex items-center justify-center">
-              {previewProofTx.proofDataUrl ? (
-                <img
-                  src={previewProofTx.proofDataUrl}
-                  alt={`Bukti kuitansi ${previewProofTx.referenceNo}`}
-                  className="max-w-full max-h-[58vh] rounded-lg border border-slate-200 bg-white"
-                />
-              ) : (
-                <p className="text-xs text-slate-500">Gambar bukti tidak tersedia.</p>
-              )}
+              <ProofImage
+                tx={previewProofTx}
+                alt={`Bukti kuitansi ${previewProofTx.referenceNo}`}
+                className="max-w-full max-h-[58vh] rounded-lg border border-slate-200 bg-white"
+              />
             </div>
             <div className="px-5 py-3 border-t border-slate-200 flex items-center justify-between gap-2 bg-white">
               <span className="text-[11px] text-slate-500">
@@ -2320,7 +2370,7 @@ export function CashflowView() {
                   {attachProofTarget.referenceNo} · {attachProofTarget.categoryName}
                 </p>
                 <p className="text-slate-600">{attachProofTarget.description}</p>
-                <p className="font-mono text-slate-800">
+                <p className="num-amount text-slate-800">
                   {formatIDR(attachProofTarget.amount)} · {attachProofTarget.paymentMethod.toUpperCase()}
                 </p>
               </div>
@@ -2340,7 +2390,9 @@ export function CashflowView() {
                         ? 'Mengompresi gambar...'
                         : attProofDataUrl
                           ? `Ganti Foto (${attProofFileName || 'bukti.jpg'})`
-                          : 'Pilih Foto Kuitansi / Bukti Transfer'}
+                          : attHasExistingProof
+                            ? `Ganti Foto (${attProofFileName || 'bukti tersimpan'})`
+                            : 'Pilih Foto Kuitansi / Bukti Transfer'}
                     </span>
                     <input
                       type="file"
@@ -2349,6 +2401,11 @@ export function CashflowView() {
                       className="sr-only"
                     />
                   </label>
+                  {attHasExistingProof && !attProofDataUrl && (
+                    <p className="text-[11px] text-emerald-700">
+                      Bukti sudah terlampir dan tersimpan. Pilih foto baru hanya bila ingin mengganti.
+                    </p>
+                  )}
                   {attProofDataUrl && (
                     <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg flex items-center gap-3">
                       <img
@@ -2524,15 +2581,13 @@ export function CashflowView() {
                       <label htmlFor="stmt-amount" className="block text-xs font-semibold text-slate-700 mb-1">
                         Nominal Mutasi (Rp)
                       </label>
-                      <input
+                      <CurrencyInput
                         id="stmt-amount"
-                        type="number"
-                        min={1}
                         required
                         value={stmtAmount}
-                        onChange={(e) => setStmtAmount(e.target.value)}
+                        onValueChange={setStmtAmount}
                         placeholder="Contoh: 15000"
-                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono tabular-nums"
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg num-amount"
                       />
                     </div>
                     <div>
