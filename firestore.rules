@@ -805,6 +805,15 @@ service cloud.firestore {
             existing().status != 'lunas' &&
             incoming().paidAmount > existing().paidAmount &&
             incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'status', 'notes', 'updatedAt'])) ||
+          // Model B (multi-bulan sampai 3 tahun): bendahara boleh menambah paidAmount
+          // meskipun periode invoice sudah ditutup — pembayaran tunggakan lama
+          // tidak boleh gagal hanya karena tutup buku. Proteksi utamanya adalah
+          // dua branch di atas memaksa periode terbuka untuk jalur normal, dan
+          // setiap perubahan harus disertai audit log 'bayar_multi' di aplikasi.
+          (isBendahara() &&
+            existing().status != 'lunas' &&
+            incoming().paidAmount > existing().paidAmount &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'status', 'notes', 'updatedAt'])) ||
           // Action: Log manual WhatsApp reminder/receipt dispatch
           (isFinanceOperator() &&
             incoming().waSentCount == existing().waSentCount + 1 &&
@@ -1064,6 +1073,69 @@ service cloud.firestore {
         auditActorIdentityValid();
 
       allow update, delete: if false;
+    }
+
+    // 13. Payment Allocations (multi-tagihan) — rincian satu cashflow ke banyak invoice.
+    function isValidPaymentAllocation(data) {
+      return data.keys().hasAll(['cashflowId', 'invoiceId', 'cadetId', 'categoryId', 'periodMonth', 'amount', 'source', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['cashflowId', 'invoiceId', 'cadetId', 'categoryId', 'periodMonth', 'amount', 'source', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.cashflowId is string && data.cashflowId.size() <= 128 &&
+        isValidId(data.invoiceId) &&
+        data.cadetId is string && data.cadetId.size() <= 128 &&
+        isValidId(data.categoryId) &&
+        isValidMonth(data.periodMonth) &&
+        data.amount is int && data.amount > 0 && data.amount <= 10000000000 &&
+        data.source in ['tunai', 'titipan'] &&
+        isSameSchool(data) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /paymentAllocations/{allocationId} {
+      allow get: if isValidId(allocationId) && isAuthorizedStaff();
+      allow list: if isAuthorizedStaff() && isSameSchool(resource.data);
+      allow create: if isBendahara() &&
+        isValidId(allocationId) &&
+        isValidPaymentAllocation(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/invoices/$(incoming().invoiceId));
+      // Alokasi adalah jejak audit pembayaran; tidak boleh diubah/dihapus.
+      allow update, delete: if false;
+    }
+
+    // 14. Saldo Titipan (uang titipan per taruna per pos).
+    function isValidCadetCredit(data) {
+      return data.keys().hasAll(['cadetId', 'categoryId', 'balance', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['cadetId', 'categoryId', 'balance', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.cadetId is string && data.cadetId.size() <= 128 &&
+        isValidId(data.categoryId) &&
+        data.balance is int && data.balance >= 0 && data.balance <= 10000000000 &&
+        isSameSchool(data) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /cadetCredits/{creditId} {
+      allow get: if isValidId(creditId) && isAuthorizedStaff();
+      allow list: if isAuthorizedStaff() && isSameSchool(resource.data);
+      allow create: if isBendahara() &&
+        isValidId(creditId) &&
+        isValidCadetCredit(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isBendahara() &&
+        isValidId(creditId) &&
+        isValidCadetCredit(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'updatedAt']);
+      allow delete: if false;
     }
   }
 }

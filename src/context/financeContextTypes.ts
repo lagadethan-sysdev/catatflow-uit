@@ -17,6 +17,8 @@ import type {
   GradeLevel,
   Invoice,
   MonthlyClosing,
+  PaymentAllocation,
+  CadetCredit,
   MonthlyClosingStatus,
   PaymentMethod,
   ProofStatus,
@@ -199,6 +201,8 @@ export interface FinanceContextValue {
   cadets: Cadet[];
   invoices: Invoice[];
   cashflows: Cashflow[];
+  paymentAllocations: PaymentAllocation[];
+  cadetCredits: CadetCredit[];
   bankStatements: BankStatementMutation[];
   budgets: Budget[];
   monthlyClosings: MonthlyClosing[];
@@ -278,6 +282,19 @@ export interface FinanceContextValue {
     idempotencyKey?: string;
   }) => Promise<{ ok: boolean; referenceNo?: string; updatedInvoice?: Invoice; error?: string }>;
   logWhatsAppSent: (invoiceId: string, recipientName: string) => Promise<boolean>;
+  recordMultiPayment: (params: {
+    cadetId: string;
+    categoryIds: string[];
+    amount: number;
+    paymentMethod: PaymentMethod;
+    fundSourceId?: string;
+    notes?: string;
+    proofStatus?: ProofStatus;
+    proofDataUrl?: string;
+    proofFileName?: string;
+    proofReason?: string;
+    idempotencyKey?: string;
+  }) => Promise<{ ok: boolean; referenceNo?: string; titipanAmount?: number; allocatedCount?: number; error?: string }>;
   upsertBudget: (input: UpsertBudgetInput) => Promise<boolean>;
   saveMonthlyClosing: (input: SaveMonthlyClosingInput) => Promise<MonthlyClosing | null>;
   createCashAdvance: (input: CreateCashAdvanceInput) => Promise<boolean>;

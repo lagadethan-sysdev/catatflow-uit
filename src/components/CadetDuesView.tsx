@@ -46,6 +46,7 @@ import {
   getInvoiceNetAmount,
   getInvoiceRemaining,
   getTodayISO,
+  planMultiPayment,
   isCadetFeeCategory,
   requiresStampDuty,
   suggestFundSourceForCategory,
@@ -75,6 +76,8 @@ export function CadetDuesView() {
     generateMonthlySppInvoices,
     generateAnnualCadetInvoices,
     recordInstallment,
+    recordMultiPayment,
+    cadetCredits,
     logWhatsAppSent,
   } = useFinance();
 
@@ -104,6 +107,44 @@ export function CadetDuesView() {
     referenceNo: string;
     method: PaymentMethod;
   } | null>(null);
+
+  // Multi-Tagihan & Di Muka (Model B + titipan)
+  const [multiOpen, setMultiOpen] = useState(false);
+  const [multiCadetId, setMultiCadetId] = useState('');
+  const [multiCatIds, setMultiCatIds] = useState<string[]>(['cat-spp']);
+  const [multiAmount, setMultiAmount] = useState('');
+  const [multiMethod, setMultiMethod] = useState<PaymentMethod>('tunai');
+  const [multiFundSourceId, setMultiFundSourceId] = useState('');
+  const [multiError, setMultiError] = useState<string | null>(null);
+  const [multiSubmitting, setMultiSubmitting] = useState(false);
+  const multiPlan = useMemo(() => {
+    const amt = Math.round(Number(multiAmount) || 0);
+    if (!multiCadetId || multiCatIds.length === 0 || amt <= 0) return null;
+    return planMultiPayment({ invoices, cadetId: multiCadetId, categoryIds: multiCatIds, totalAmount: amt });
+  }, [multiCadetId, multiCatIds, multiAmount, invoices]);
+  const handleMultiSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMultiError(null);
+    setMultiSubmitting(true);
+    try {
+      const res = await recordMultiPayment({
+        cadetId: multiCadetId,
+        categoryIds: multiCatIds,
+        amount: Math.round(Number(multiAmount) || 0),
+        paymentMethod: multiMethod,
+        fundSourceId: multiFundSourceId || undefined,
+        idempotencyKey: `multi-${multiCadetId}-${Date.now()}`,
+      });
+      if (!res.ok) {
+        setMultiError(res.error ?? 'Gagal menyimpan pembayaran multi.');
+      } else {
+        setMultiOpen(false);
+        setMultiAmount('');
+      }
+    } finally {
+      setMultiSubmitting(false);
+    }
+  };
 
   // WhatsApp Modal (billing OR payment receipt)
   const [waModal, setWaModal] = useState<{
@@ -618,6 +659,21 @@ export function CadetDuesView() {
                   className="px-3 py-2 text-xs font-semibold text-[#0F3D73] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
                   Terbitkan Iuran Tahunan TA {activeAcademicYearLabel}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMultiCadetId('');
+                    setMultiCatIds(incomeCategories.length > 0 ? [incomeCategories[0].id] : ['cat-spp']);
+                    setMultiAmount('');
+                    setMultiMethod('tunai');
+                    setMultiFundSourceId('');
+                    setMultiError(null);
+                    setMultiOpen(true);
+                  }}
+                  className="px-3 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                >
+                  Bayar Multi & Di Muka
                 </button>
                 <button
                   type="button"
@@ -1934,6 +1990,146 @@ export function CadetDuesView() {
           </div>
         </div>
       )}
+      {/* Multi-Tagihan & Di Muka */}
+      {multiOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60" role="dialog" aria-modal="true" aria-label="Bayar multi-tagihan dan di muka">
+          <div className="w-full max-w-xl bg-white rounded-xl shadow-xl p-6 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-sm font-bold text-slate-900">Bayar Multi-Tagihan & Di Muka</h3>
+              <button type="button" onClick={() => setMultiOpen(false)} className="text-slate-500 hover:text-slate-800" aria-label="Tutup">
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+            <form onSubmit={handleMultiSubmit} className="space-y-4">
+              <div>
+                <label htmlFor="multi-cadet" className="block text-xs font-semibold text-slate-700 mb-1.5">Taruna</label>
+                <select
+                  id="multi-cadet"
+                  required
+                  value={multiCadetId}
+                  onChange={(e) => setMultiCadetId(e.target.value)}
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
+                >
+                  <option value="">— Pilih taruna —</option>
+                  {cadets.map((c) => (
+                    <option key={c.id} value={c.id}>{c.fullName} · {c.nis} · {c.className}</option>
+                  ))}
+                </select>
+              </div>
+              <fieldset>
+                <legend className="text-xs font-semibold text-slate-700 mb-1.5">Pos iuran (berurutan: tunggakan tertua dulu)</legend>
+                <div className="space-y-1.5">
+                  {incomeCategories.map((cat) => (
+                    <label key={cat.id} className="flex items-center gap-2 text-xs text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={multiCatIds.includes(cat.id)}
+                        onChange={(e) => setMultiCatIds((prev) => (e.target.checked ? [...prev, cat.id] : prev.filter((id) => id !== cat.id)))}
+                      />
+                      <span>{cat.name}</span>
+                      <span className="text-slate-400">· {formatIDR(cat.defaultAmount || 0)}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <div>
+                <label htmlFor="multi-amount" className="block text-xs font-semibold text-slate-700 mb-1.5">Total pembayaran (Rp) — tunai/transfer sekaligus</label>
+                <CurrencyInput
+                  id="multi-amount"
+                  required
+                  value={multiAmount}
+                  onValueChange={setMultiAmount}
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg num-amount focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="multi-method" className="block text-xs font-semibold text-slate-700 mb-1.5">Metode</label>
+                  <select
+                    id="multi-method"
+                    value={multiMethod}
+                    onChange={(e) => setMultiMethod(e.target.value as PaymentMethod)}
+                    className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                  >
+                    <option value="tunai">Tunai</option>
+                    <option value="transfer">Transfer</option>
+                    <option value="qris">QRIS</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="multi-fund" className="block text-xs font-semibold text-slate-700 mb-1.5">Sumber dana</label>
+                  <select
+                    id="multi-fund"
+                    value={multiFundSourceId}
+                    onChange={(e) => setMultiFundSourceId(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                  >
+                    <option value="">(Otomatis)</option>
+                    {fundSources.filter((f) => f.active).map((f) => (
+                      <option key={f.id} value={f.id}>{f.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              {multiPlan && multiPlan.valid && (
+                <div className="border border-slate-200 rounded-lg p-3 text-xs space-y-1">
+                  <p className="font-semibold text-slate-800">Rencana alokasi (FIFO tertua dulu)</p>
+                  {multiPlan.allocations.length === 0 && <p className="text-slate-500">Tidak ada tunggakan — seluruh nominal menjadi saldo titipan.</p>}
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="text-slate-500 font-semibold">
+                          <th className="py-1 pr-2">Periode</th>
+                          <th className="py-1 pr-2">Pos</th>
+                          <th className="py-1 text-right">Nominal</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {multiPlan.allocations.map((a) => (
+                          <tr key={a.invoiceId} className="border-t border-slate-100">
+                            <td className="py-1 pr-2">{formatMonthLabel(a.periodMonth)}</td>
+                            <td className="py-1 pr-2">{a.categoryName}</td>
+                            <td className="py-1 text-right num-amount">{formatIDR(a.amount)}</td>
+                          </tr>
+                        ))}
+                        {multiPlan.titipanAmount > 0 && (
+                          <tr className="border-t border-slate-100 font-semibold">
+                            <td className="py-1 pr-2" colSpan={2}>Sisa → Saldo Titipan</td>
+                            <td className="py-1 text-right num-amount">{formatIDR(multiPlan.titipanAmount)}</td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+              {multiCadetId && multiCatIds.length > 0 && (() => {
+                const credits = cadetCredits.filter((c) => c.cadetId === multiCadetId && multiCatIds.includes(c.categoryId) && c.balance > 0);
+                if (credits.length === 0) return null;
+                return (
+                  <p className="text-xs text-slate-600">
+                    Saldo titipan tersedia: {credits.map((c) => `${categoryMap.get(c.categoryId)?.name ?? c.categoryId} ${formatIDR(c.balance)}`).join('; ')}
+                  </p>
+                );
+              })()}
+              {multiError && <div role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">{multiError}</div>}
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setMultiOpen(false)} className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg">
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={multiSubmitting || !multiPlan?.valid}
+                  className="px-3.5 py-2 text-xs font-semibold text-white bg-[#0F3D73] hover:bg-[#0B2F5C] rounded-lg disabled:opacity-50"
+                >
+                  {multiSubmitting ? 'Menyimpan…' : 'Simpan Pembayaran Multi'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

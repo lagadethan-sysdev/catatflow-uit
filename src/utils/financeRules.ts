@@ -24,6 +24,7 @@ import {
   GeneralLedgerResult,
   Invoice,
   InvoiceStatus,
+  MultiPaymentPlan,
   LedgerRow,
   MonthlyClosing,
   PaymentMethod,
@@ -285,6 +286,82 @@ export function applyInstallmentPayment(
     remainingAmount,
     newStatus,
   };
+}
+
+/**
+ * Perencana pembayaran multi-tagihan SEKALIGUS (Model B + titipan).
+ *
+ * Memecah satu total pembayaran tunai/transfer menjadi alokasi FIFO per kategori:
+ * untuk setiap kategori terpilih (urutan indeks), semua invoice belum-lunas
+ * dari yang tertua (periodMonth terkecil) dilunasi bertahap. Sisa uang yang
+ * tidak habis untuk invoice yang ada menjadi saldo titipan di muka pada
+ * kategori pertama terpilih. Murni (tanpa I/O) agar mudah diuji dan dipakai
+ * ulang oleh dialog maupun transaksi cloud.
+ */
+export function planMultiPayment(params: {
+  invoices: Invoice[];
+  cadetId: string;
+  categoryIds: string[];
+  totalAmount: number;
+}): MultiPaymentPlan {
+  const categoryIds = [...new Set(params.categoryIds.map((c) => c.trim()).filter(Boolean))];
+  const totalAmount = Math.round(Number(params.totalAmount) || 0);
+  if (categoryIds.length === 0) {
+    return { allocations: [], titipanAmount: 0, titipanCategoryId: '', allocatedTotal: 0, valid: false, error: 'Pilih minimal satu pos iuran.' };
+  }
+  if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
+    return { allocations: [], titipanAmount: 0, titipanCategoryId: categoryIds[0], allocatedTotal: 0, valid: false, error: 'Nominal pembayaran harus lebih besar dari Rp 0.' };
+  }
+  let remaining = totalAmount;
+  const allocations: MultiPaymentPlan['allocations'] = [];
+  for (const categoryId of categoryIds) {
+    const openInvoices = params.invoices
+      .filter((inv) => inv.cadetId === params.cadetId && inv.categoryId === categoryId && getInvoiceRemaining(inv) > 0)
+      .sort((a, b) => a.periodMonth.localeCompare(b.periodMonth) || a.id.localeCompare(b.id));
+    for (const inv of openInvoices) {
+      if (remaining <= 0) break;
+      const owe = getInvoiceRemaining(inv);
+      const take = Math.min(owe, remaining);
+      allocations.push({
+        invoiceId: inv.id,
+        periodMonth: inv.periodMonth,
+        categoryId: inv.categoryId,
+        categoryName: inv.categoryName,
+        amount: take,
+      });
+      remaining -= take;
+    }
+    if (remaining <= 0) break;
+  }
+  return {
+    allocations,
+    titipanAmount: remaining,
+    titipanCategoryId: categoryIds[0],
+    allocatedTotal: totalAmount - remaining,
+    valid: true,
+  };
+}
+
+/** Berapa banyak saldo titipan yang dipakai satu invoice baru (tidak melebihi sisa invoice). */
+export function titipanForInvoice(
+  balance: number,
+  invoice: Pick<Invoice, 'totalAmount' | 'discountAmount' | 'paidAmount'>
+): number {
+  const bal = Number.isFinite(balance) ? Math.max(0, Math.round(balance)) : 0;
+  return Math.min(bal, getInvoiceRemaining(invoice));
+}
+
+/** Status invoice setelah memakai titipan sebesar useAmount. */
+export function statusAfterTitipan(
+  invoice: Pick<Invoice, 'totalAmount' | 'discountAmount' | 'paidAmount'>,
+  useAmount: number
+): InvoiceStatus {
+  const nextPaid = invoice.paidAmount + Math.max(0, Math.round(useAmount));
+  return getInvoiceRemaining({ totalAmount: invoice.totalAmount, discountAmount: invoice.discountAmount, paidAmount: nextPaid }) === 0
+    ? 'lunas'
+    : nextPaid > 0
+      ? 'cicilan'
+      : 'belum_bayar';
 }
 
 /**

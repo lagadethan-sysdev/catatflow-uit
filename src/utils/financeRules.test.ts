@@ -7,6 +7,9 @@ import {
   addDaysISO,
   applyInstallmentPayment,
   reverseInstallmentPayment,
+  planMultiPayment,
+  statusAfterTitipan,
+  titipanForInvoice,
   buildAcademicYearTrend,
   buildAnnualFeeInvoiceDrafts,
   buildDeadlineCalendarItems,
@@ -1409,3 +1412,94 @@ test('isCadetFeeCategory memisahkan iuran taruna dari pemasukan umum', () => {
 
 
 
+
+test('planMultiPayment: multi-bulan FIFO + sisa menjadi titipan', () => {
+  const inv = (id: string, periodMonth: string, paidAmount: number, categoryId = 'cat-spp'): Invoice => ({
+    id,
+    cadetId: 'cadet-01',
+    cadetName: 'Yohanes Gabriel Bili',
+    cadetNis: '2024.1001',
+    className: 'XII NKN-A',
+    categoryId,
+    categoryName: categoryId === 'cat-spp' ? 'SPP Bulanan Taruna' : 'Iuran Komite Sekolah',
+    periodMonth,
+    totalAmount: 250000,
+    paidAmount,
+    dueDate: `${periodMonth}-10`,
+    status: paidAmount >= 250000 ? 'lunas' : paidAmount > 0 ? 'cicilan' : 'belum_bayar',
+    allowInstallment: true,
+    waSentCount: 0,
+    lastWaSentAt: '',
+    notes: '',
+    schoolId: 'SMK-MARITIM-KUPANG',
+    createdBy: 'u1',
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+  });
+
+  // Tunggakan 4 bulan SPP (Nov-Feb) = 1.000.000 + Komite 300.000; bayar 2.000.000
+  const invoices = [
+    inv('inv-nov', '2026-11', 0),
+    inv('inv-des', '2026-12', 100000),
+    inv('inv-jan', '2027-01', 0),
+    inv('inv-feb', '2027-02', 0),
+    inv('inv-kom', '2026-07', 0, 'cat-komite'),
+    inv('inv-lunas', '2026-06', 250000),
+  ];
+  const plan = planMultiPayment({
+    invoices,
+    cadetId: 'cadet-01',
+    categoryIds: ['cat-spp', 'cat-komite'],
+    totalAmount: 2000000,
+  });
+  assert.equal(plan.valid, true);
+  // FIFO SPP: Nov 250k, Des 150k (sisa), Jan 250k, Feb 250k = 900k
+  // Komite 250k (helper fixture) = 1.150.000 teralokasi, sisa 850.000 titipan
+  assert.equal(plan.allocatedTotal, 1150000);
+  assert.equal(plan.titipanAmount, 850000);
+  assert.equal(plan.titipanCategoryId, 'cat-spp');
+  assert.equal(plan.allocations.length, 5);
+  assert.equal(plan.allocations[0].periodMonth, '2026-11');
+  assert.equal(plan.allocations[0].amount, 250000);
+  assert.equal(plan.allocations[1].amount, 150000);
+  // invoice lunas dilewati
+  assert.equal(plan.allocations.some((a) => a.invoiceId === 'inv-lunas'), false);
+
+  // Sisa persis habis -> titipan 0
+  const exact = planMultiPayment({
+    invoices,
+    cadetId: 'cadet-01',
+    categoryIds: ['cat-spp'],
+    totalAmount: 900000,
+  });
+  assert.equal(exact.titipanAmount, 0);
+  assert.equal(exact.valid, true);
+
+  // Hanya titipan (tidak ada tunggakan untuk kategori terpilih)
+  const onlyTitipan = planMultiPayment({
+    invoices,
+    cadetId: 'cadet-01',
+    categoryIds: ['cat-osis'],
+    totalAmount: 500000,
+  });
+  assert.equal(onlyTitipan.valid, true);
+  assert.equal(onlyTitipan.allocations.length, 0);
+  assert.equal(onlyTitipan.titipanAmount, 500000);
+  assert.equal(onlyTitipan.titipanCategoryId, 'cat-osis');
+
+  // Invalid inputs
+  assert.equal(planMultiPayment({ invoices, cadetId: 'cadet-01', categoryIds: [], totalAmount: 1000 }).valid, false);
+  assert.equal(planMultiPayment({ invoices, cadetId: 'cadet-01', categoryIds: ['cat-spp'], totalAmount: 0 }).valid, false);
+});
+
+test('titipanForInvoice + statusAfterTitipan: saldo titipan dipakai untuk invoice baru', () => {
+  const base = { totalAmount: 250000, paidAmount: 0 };
+  assert.equal(titipanForInvoice(500000, base), 250000);
+  assert.equal(titipanForInvoice(100000, base), 100000);
+  assert.equal(titipanForInvoice(-500, base), 0);
+  assert.equal(titipanForInvoice(0, base), 0);
+
+  assert.equal(statusAfterTitipan(base, 250000), 'lunas');
+  assert.equal(statusAfterTitipan(base, 100000), 'cicilan');
+  assert.equal(statusAfterTitipan(base, 0), 'belum_bayar');
+});

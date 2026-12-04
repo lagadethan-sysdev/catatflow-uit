@@ -41,6 +41,8 @@ import {
   Invoice,
   MonthlyClosing,
   MonthlyClosingStatus,
+  CadetCredit,
+  PaymentAllocation,
   PaymentMethod,
   ProofStatus,
   SCHOOL_ID,
@@ -98,6 +100,9 @@ import {
 } from '../services/integrity';
 import {
   applyInstallmentPayment,
+  planMultiPayment,
+  statusAfterTitipan,
+  titipanForInvoice,
   reverseInstallmentPayment,
   buildAnnualFeeInvoiceDrafts,
   calculateAdvanceSettlement,
@@ -259,6 +264,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const [cadets, setCadets] = useState<Cadet[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [cashflows, setCashflows] = useState<Cashflow[]>([]);
+  const [paymentAllocations, setPaymentAllocations] = useState<PaymentAllocation[]>([]);
+  const [cadetCredits, setCadetCredits] = useState<CadetCredit[]>([]);
   const [bankStatements, setBankStatements] = useState<BankStatementMutation[]>([]);
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [monthlyClosings, setMonthlyClosings] = useState<MonthlyClosing[]>([]);
@@ -882,6 +889,40 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         updatedAt: toIsoString(d.updatedAt),
       }),
       setCashflows
+    );
+
+    subscribeCol<PaymentAllocation>(
+      'paymentAllocations',
+      (id, d) => ({
+        id,
+        cashflowId: String(d.cashflowId ?? ''),
+        invoiceId: String(d.invoiceId ?? ''),
+        cadetId: String(d.cadetId ?? ''),
+        categoryId: String(d.categoryId ?? ''),
+        periodMonth: String(d.periodMonth ?? ''),
+        amount: Number(d.amount ?? 0),
+        source: (d.source === 'titipan' ? 'titipan' : 'tunai') as PaymentAllocation['source'],
+        schoolId: String(d.schoolId ?? SCHOOL_ID),
+        createdBy: String(d.createdBy ?? ''),
+        createdAt: toIsoString(d.createdAt),
+        updatedAt: toIsoString(d.updatedAt),
+      }),
+      setPaymentAllocations
+    );
+
+    subscribeCol<CadetCredit>(
+      'cadetCredits',
+      (id, d) => ({
+        id,
+        cadetId: String(d.cadetId ?? ''),
+        categoryId: String(d.categoryId ?? ''),
+        balance: Number(d.balance ?? 0),
+        schoolId: String(d.schoolId ?? SCHOOL_ID),
+        createdBy: String(d.createdBy ?? ''),
+        createdAt: toIsoString(d.createdAt),
+        updatedAt: toIsoString(d.updatedAt),
+      }),
+      setCadetCredits
     );
 
     subscribeCol<BankStatementMutation>(
@@ -2993,6 +3034,76 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     [currentUser, cadets, invoices, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
+  /**
+   * Terapkan saldo titipan yang tersedia ke invoice yang baru dibuat.
+   * Mengembalikan invoice dengan paidAmount/status ter-update, daftar
+   * alokasi titipan, dan daftar saldo titipan baru per (taruna, kategori).
+   * Dipakai bersama oleh addInvoice, penerbitan massal bulanan SPP, dan
+   * penerbitan iuran tahunan.
+   */
+  const applyTitipanToInvoices = useCallback(
+    (newInvoices: Invoice[]) => {
+      const creditByKey = new Map<string, number>();
+      for (const c of cadetCredits) {
+        creditByKey.set(`${c.cadetId}__${c.categoryId}`, c.balance);
+      }
+      const updated: Invoice[] = [];
+      const allocations: PaymentAllocation[] = [];
+      const nowIso = new Date().toISOString();
+      for (const inv of newInvoices) {
+        const creditKey = `${inv.cadetId}__${inv.categoryId}`;
+        const balance = creditByKey.get(creditKey) ?? 0;
+        if (balance <= 0) {
+          updated.push(inv);
+          continue;
+        }
+        const useAmount = titipanForInvoice(balance, inv);
+        if (useAmount <= 0) {
+          updated.push(inv);
+          continue;
+        }
+        creditByKey.set(creditKey, balance - useAmount);
+        const nextPaid = inv.paidAmount + useAmount;
+        const nextStatus = statusAfterTitipan(inv, useAmount);
+        updated.push({
+          ...inv,
+          paidAmount: nextPaid,
+          status: nextStatus,
+          notes: `${inv.notes || `Tagihan ${inv.categoryName} (${inv.periodMonth}).`} — dibayar titipan ${formatIDR(useAmount)}`.slice(0, 300),
+          updatedAt: nowIso,
+        });
+        allocations.push({
+          id: `titipan-${inv.id}`.slice(0, 128),
+          cashflowId: '',
+          invoiceId: inv.id,
+          cadetId: inv.cadetId,
+          categoryId: inv.categoryId,
+          periodMonth: inv.periodMonth,
+          amount: useAmount,
+          source: 'titipan',
+          schoolId: SCHOOL_ID,
+          createdBy: currentUser?.uid ?? '',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+      }
+      const creditUpdates: Array<{ creditId: string; cadetId: string; categoryId: string; newBalance: number }> = [];
+      for (const [key, newBalance] of creditByKey) {
+        const original = cadetCredits.find((c) => c.id === key);
+        if (original && original.balance !== newBalance) {
+          creditUpdates.push({
+            creditId: key,
+            cadetId: original.cadetId,
+            categoryId: original.categoryId,
+            newBalance,
+          });
+        }
+      }
+      return { invoices: updated, allocations, creditUpdates };
+    },
+    [cadetCredits, currentUser]
+  );
+
   const addInvoice = useCallback(
     async (input: AddInvoiceInput): Promise<boolean> => {
       if (!currentUser || !canPerformAction(currentUser.role, 'manage_invoices')) {
@@ -3046,16 +3157,33 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         createdAt: nowIso,
         updatedAt: nowIso,
       };
+      // Saldo titipan langsung dipakai untuk invoice baru (pemakaian di muka).
+      const titipanApplied = applyTitipanToInvoices([newInv]);
+      const appliedInv = titipanApplied.invoices[0] ?? newInv;
 
       if (mode === 'cloud') {
         try {
           const batch = writeBatch(db);
-          const { id: _id, ...payload } = newInv;
+          const { id: _id, ...payload } = appliedInv;
           batch.set(doc(db, 'invoices', id), {
             ...payload,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
+          for (const alloc of titipanApplied.allocations) {
+            const { id: allocId, ...allocPayload } = alloc;
+            batch.set(doc(db, 'paymentAllocations', allocId), {
+              ...allocPayload,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          for (const upd of titipanApplied.creditUpdates) {
+            batch.update(doc(db, 'cadetCredits', upd.creditId), {
+              balance: upd.newBalance,
+              updatedAt: serverTimestamp(),
+            });
+          }
           const invoiceLog = await buildAuditLogEntry(
             currentUser,
             'buat_tagihan',
@@ -3070,7 +3198,9 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           handleFirestoreError(err, OperationType.CREATE, `invoices/${id}`);
         }
       } else {
-        const nextInvoices = [newInv, ...invoices];
+        const nextInvoices = [appliedInv, ...invoices];
+        if (titipanApplied.allocations.length > 0) setPaymentAllocations((prev) => [...titipanApplied.allocations, ...prev]);
+        if (titipanApplied.creditUpdates.length > 0) setCadetCredits((prev) => prev.map((c) => titipanApplied.creditUpdates.find((u) => u.creditId === c.id)?.newBalance !== undefined ? { ...c, balance: (titipanApplied.creditUpdates.find((u) => u.creditId === c.id)?.newBalance ?? c.balance) } : c));
         const nextLogs = await appendDemoAudit(
           auditLogs,
           'buat_tagihan',
@@ -3226,14 +3356,32 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         updatedAt: nowIso,
       }));
 
+      // Saldo titipan langsung dipakai untuk tagihan baru.
+      const titipanApplied = applyTitipanToInvoices(created);
+      const appliedCreated = titipanApplied.invoices;
+
       if (mode === 'cloud') {
         try {
           const batch = writeBatch(db);
-          for (const inv of created) {
+          for (const inv of appliedCreated) {
             const { id, ...payload } = inv;
             batch.set(doc(db, 'invoices', id), {
               ...payload,
               createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          for (const alloc of titipanApplied.allocations) {
+            const { id: allocId, ...allocPayload } = alloc;
+            batch.set(doc(db, 'paymentAllocations', allocId), {
+              ...allocPayload,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          for (const upd of titipanApplied.creditUpdates) {
+            batch.update(doc(db, 'cadetCredits', upd.creditId), {
+              balance: upd.newBalance,
               updatedAt: serverTimestamp(),
             });
           }
@@ -3251,7 +3399,9 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           handleFirestoreError(err, OperationType.CREATE, 'invoices/bulk');
         }
       } else {
-        const nextInvoices = [...created, ...invoices];
+        const nextInvoices = [...appliedCreated, ...invoices];
+        if (titipanApplied.allocations.length > 0) setPaymentAllocations((prev) => [...titipanApplied.allocations, ...prev]);
+        if (titipanApplied.creditUpdates.length > 0) setCadetCredits((prev) => prev.map((c) => titipanApplied.creditUpdates.find((u) => u.creditId === c.id)?.newBalance !== undefined ? { ...c, balance: (titipanApplied.creditUpdates.find((u) => u.creditId === c.id)?.newBalance ?? c.balance) } : c));
         const nextLogs = await appendDemoAudit(
           auditLogs,
           'buat_tagihan',
@@ -3310,14 +3460,32 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       }));
       const totalIssued = created.reduce((sum, inv) => sum + inv.totalAmount, 0);
 
+      // Saldo titipan langsung dipakai untuk tagihan baru.
+      const titipanApplied = applyTitipanToInvoices(created);
+      const appliedCreated = titipanApplied.invoices;
+
       if (mode === 'cloud') {
         try {
           const batch = writeBatch(db);
-          for (const inv of created) {
+          for (const inv of appliedCreated) {
             const { id, ...payload } = inv;
             batch.set(doc(db, 'invoices', id), {
               ...payload,
               createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          for (const alloc of titipanApplied.allocations) {
+            const { id: allocId, ...allocPayload } = alloc;
+            batch.set(doc(db, 'paymentAllocations', allocId), {
+              ...allocPayload,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          for (const upd of titipanApplied.creditUpdates) {
+            batch.update(doc(db, 'cadetCredits', upd.creditId), {
+              balance: upd.newBalance,
               updatedAt: serverTimestamp(),
             });
           }
@@ -3336,7 +3504,9 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           return 0;
         }
       } else {
-        const nextInvoices = [...created, ...invoices];
+        const nextInvoices = [...appliedCreated, ...invoices];
+        if (titipanApplied.allocations.length > 0) setPaymentAllocations((prev) => [...titipanApplied.allocations, ...prev]);
+        if (titipanApplied.creditUpdates.length > 0) setCadetCredits((prev) => prev.map((c) => titipanApplied.creditUpdates.find((u) => u.creditId === c.id)?.newBalance !== undefined ? { ...c, balance: (titipanApplied.creditUpdates.find((u) => u.creditId === c.id)?.newBalance ?? c.balance) } : c));
         const nextLogs = await appendDemoAudit(
           auditLogs,
           'buat_tagihan',
@@ -3653,6 +3823,345 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       return { ok: true, referenceNo: finalReferenceNo, updatedInvoice: finalInvoice };
     },
     [currentUser, invoices, cashflows, fundSources, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+  );
+
+  /**
+   * Pembayaran Multi-Tagihan & Di Muka (Model B + saldo titipan).
+   *
+   * Satu kas masuk tunai/transfer dipecah FIFO ke invoice belum-lunas
+   * (semua pos yang dipilih, tertua dulu). Sisa yang tidak habis menjadi
+   * saldo titipan pada pos pertama terpilih. Alokasi per invoice disimpan
+   * di koleksi paymentAllocations; saldo titipan di cadetCredits.
+   */
+  const recordMultiPayment = useCallback(
+    async (params: {
+      cadetId: string;
+      categoryIds: string[];
+      amount: number;
+      paymentMethod: PaymentMethod;
+      fundSourceId?: string;
+      notes?: string;
+      proofStatus?: ProofStatus;
+      proofDataUrl?: string;
+      proofFileName?: string;
+      proofReason?: string;
+      idempotencyKey?: string;
+    }): Promise<{ ok: boolean; referenceNo?: string; titipanAmount?: number; allocatedCount?: number; error?: string }> => {
+      if (!currentUser || !canPerformAction(currentUser.role, 'record_installment')) {
+        const err = 'Akses ditolak: peran Anda tidak memiliki izin mencatat pembayaran iuran.';
+        notifyError(err);
+        return { ok: false, error: err };
+      }
+      const cadet = cadets.find((c) => c.id === params.cadetId);
+      if (!cadet) return { ok: false, error: 'Taruna tidak ditemukan.' };
+      const categoryIds = [...new Set(params.categoryIds.map((c) => c.trim()).filter(Boolean))];
+      if (categoryIds.length === 0) return { ok: false, error: 'Pilih minimal satu pos iuran.' };
+      for (const catId of categoryIds) {
+        const cat = categories.find((c) => c.id === catId);
+        if (!cat || !isCadetFeeCategory(catId)) return { ok: false, error: `Kategori ${catId} bukan pos iuran taruna.` };
+      }
+      const totalAmt = Math.round(Number(params.amount) || 0);
+      const plan = planMultiPayment({ invoices, cadetId: cadet.id, categoryIds, totalAmount: totalAmt });
+      if (!plan.valid) {
+        notifyError(plan.error ?? 'Rencana pembayaran tidak valid.');
+        return { ok: false, error: plan.error };
+      }
+      const cadetInvoices = invoices.filter((i) => i.cadetId === cadet.id);
+      const proofStatus: ProofStatus = params.proofStatus ?? 'tanpa_bukti';
+      const proofDataUrl = (params.proofDataUrl ?? '').trim();
+      const proofFileName = (params.proofFileName ?? '').trim().slice(0, 120);
+      const proofReason =
+        proofStatus === 'tanpa_bukti'
+          ? (
+              params.proofReason?.trim() ||
+              (params.paymentMethod === 'tunai'
+                ? 'Penerimaan tunai loket — kuitansi cetak diterbitkan sistem'
+                : 'Belum melampirkan bukti transfer saat pencatatan')
+            ).slice(0, 200)
+          : '';
+      if (params.proofStatus) {
+        const proofCheck = validateTransactionProof({
+          paymentMethod: params.paymentMethod,
+          proofStatus,
+          proofDataUrl,
+          proofReason: params.proofReason,
+        });
+        if (!proofCheck.valid) {
+          const err = proofCheck.error ?? 'Lampiran bukti pembayaran belum valid.';
+          notifyError(err);
+          return { ok: false, error: err };
+        }
+      }
+      const today = getTodayISO();
+      const periodMonth = today.slice(0, 7);
+      const nowIso = new Date().toISOString();
+      const idempotencyKey = (
+        params.idempotencyKey?.trim() ||
+        `multi-${cadet.id}-${totalAmt}-${params.paymentMethod}-${today}-${categoryIds.join('_')}`
+      )
+        .replace(/[^a-zA-Z0-9_-]/g, '')
+        .slice(0, 100);
+      const txId = `tx-${idempotencyKey || makeDocId('pay')}`;
+      const logId = `log-${txId}`.slice(0, 128);
+      const referenceNo = nextReferenceNo(
+        'KWT',
+        periodMonth,
+        cashflows.map((c) => c.referenceNo)
+      );
+      const primaryCategoryId = plan.titipanCategoryId || categoryIds[0];
+      const primaryCategory = categories.find((c) => c.id === primaryCategoryId);
+      const primaryInvoiceId = plan.allocations[0]?.invoiceId ?? '';
+      const allocationSummary = plan.allocations
+        .map((a) => `${a.categoryName} ${a.periodMonth} ${formatIDR(a.amount)}`)
+        .join('; ');
+      const description = (`Pembayaran Multi ${primaryCategory?.name ?? categoryIds.join(', ')} — ${cadet.fullName} (${cadet.className}) — ${plan.allocations.length} tagihan${plan.titipanAmount > 0 ? ` + titipan ${formatIDR(plan.titipanAmount)}` : ''}`).slice(0, 240);
+
+      const resolvedFundId =
+        params.fundSourceId ||
+        (params.paymentMethod === 'tunai'
+          ? fundSources.find((f) => f.active && f.kind === 'kas_tunai')?.id ||
+            suggestFundSourceForCategory(primaryCategoryId, fundSources)
+          : suggestFundSourceForCategory(primaryCategoryId, fundSources));
+      const selectedFund = fundSources.find((f) => f.id === resolvedFundId);
+      const fundLabel = selectedFund ? ` ke ${selectedFund.name}` : '';
+
+      const updatedInvoiceById = new Map<string, Invoice>();
+      for (const alloc of plan.allocations) {
+        const inv = cadetInvoices.find((i) => i.id === alloc.invoiceId);
+        if (!inv) continue;
+        const calc = applyInstallmentPayment(inv, alloc.amount);
+        if (!calc.valid) continue;
+        updatedInvoiceById.set(inv.id, {
+          ...inv,
+          paidAmount: calc.newPaidAmount,
+          status: calc.newStatus,
+          notes: (`Pembayaran multi ${formatIDR(alloc.amount)} (${params.paymentMethod.toUpperCase()}) tgl ${today} — ${params.notes?.trim() ?? ''}`).slice(0, 300),
+          updatedAt: nowIso,
+        });
+      }
+      const nextCredits = new Map(cadetCredits.map((c) => [c.id, c]));
+      if (plan.titipanAmount > 0) {
+        const creditId = `${cadet.id}__${primaryCategoryId}`;
+        const existingCredit = nextCredits.get(creditId);
+        nextCredits.set(creditId, {
+          id: creditId,
+          cadetId: cadet.id,
+          categoryId: primaryCategoryId,
+          balance: (existingCredit?.balance ?? 0) + plan.titipanAmount,
+          schoolId: SCHOOL_ID,
+          createdBy: existingCredit?.createdBy ?? currentUser.uid,
+          createdAt: existingCredit?.createdAt ?? nowIso,
+          updatedAt: nowIso,
+        });
+      }
+      const newAllocations: PaymentAllocation[] = plan.allocations.map((alloc) => ({
+        id: `${txId}__${alloc.invoiceId}`.slice(0, 128),
+        cashflowId: txId,
+        invoiceId: alloc.invoiceId,
+        cadetId: cadet.id,
+        categoryId: alloc.categoryId,
+        periodMonth: alloc.periodMonth,
+        amount: alloc.amount,
+        source: 'tunai',
+        schoolId: SCHOOL_ID,
+        createdBy: currentUser.uid,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      }));
+
+      const integrityHash = await computeCashflowHash({
+        id: txId,
+        type: 'pemasukan',
+        amount: totalAmt,
+        date: today,
+        referenceNo,
+        categoryId: primaryCategoryId,
+        fundSourceId: selectedFund?.id ?? '',
+      });
+      const newCashflow: Cashflow = {
+        id: txId,
+        type: 'pemasukan',
+        categoryId: primaryCategoryId,
+        categoryName: primaryCategory?.name ?? primaryCategoryId,
+        amount: totalAmt,
+        date: today,
+        periodMonth,
+        description,
+        referenceNo,
+        paymentMethod: params.paymentMethod,
+        fundSourceId: selectedFund?.id ?? '',
+        fundSourceName: selectedFund?.name ?? '',
+        proofStatus,
+        proofDataUrl: proofStatus === 'ada_bukti' ? proofDataUrl : '',
+        proofFileName: proofStatus === 'ada_bukti' ? proofFileName : '',
+        proofReason,
+        bankReconciled: false,
+        bankStatementRef: '',
+        bankReconciledAt: '',
+        bankReconciledBy: '',
+        invoiceId: primaryInvoiceId,
+        cadetId: cadet.id,
+        recordedBy: currentUser.uid,
+        recordedByName: currentUser.displayName,
+        integrityHash,
+        hashVersion: HASH_VERSION,
+        schoolId: SCHOOL_ID,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      if (mode === 'cloud' && proofStatus === 'ada_bukti' && isDataUrl(proofDataUrl)) {
+        newCashflow.proofDataUrl = '';
+        newCashflow.proofRefPath = proofRefPath(txId);
+      }
+
+      if (mode === 'cloud') {
+        try {
+          const { id: _id, ...txPayload } = newCashflow;
+          const result = await withAuditChainLock(async () => {
+            if (!getAuditChainHead()) {
+              setAuditChainHead(await fetchAuditChainHead());
+            }
+            const head = getAuditChainHead();
+            const entry = await createAuditEntry({
+              logId,
+              actor: currentUser,
+              action: 'bayar_multi',
+              entityType: 'cashflow',
+              entityId: txId,
+              summary: (`Pembayaran multi ${formatIDR(totalAmt)} untuk ${cadet.fullName}${fundLabel} (${referenceNo}) — dialokasikan ke ${plan.allocations.length} tagihan${plan.titipanAmount > 0 ? ` + titipan ${formatIDR(plan.titipanAmount)} (${primaryCategory?.name ?? ''})` : ''}${allocationSummary ? `: ${allocationSummary}` : ''}`).slice(0, 500),
+              amount: totalAmt,
+              prevLogId: head?.id ?? '',
+              prevHash: head?.hash ?? '',
+              schoolId: SCHOOL_ID,
+              createdAt: serverTimestamp(),
+            });
+            const txRef = doc(db, 'cashflows', txId);
+            return runTransaction(db, async (transaction) => {
+              const existing = await transaction.get(txRef);
+              if (existing.exists()) {
+                const data = existing.data();
+                if (data.cadetId !== cadet.id || data.amount !== totalAmt) {
+                  throw new Error('Kunci idempotensi bentrok dengan pembayaran lain. Muat ulang data lalu coba lagi.');
+                }
+                return { replay: true, referenceNo: String(data.referenceNo ?? referenceNo) };
+              }
+              for (const alloc of plan.allocations) {
+                const snap = await transaction.get(doc(db, 'invoices', alloc.invoiceId));
+                if (!snap.exists()) throw new Error(`Tagihan ${alloc.invoiceId} tidak ditemukan.`);
+                const fresh = snap.data() as Invoice;
+                const snapshot = cadetInvoices.find((i) => i.id === alloc.invoiceId);
+                if (
+                  snapshot &&
+                  (fresh.paidAmount !== snapshot.paidAmount ||
+                    fresh.status !== snapshot.status ||
+                    fresh.totalAmount !== snapshot.totalAmount ||
+                    (fresh.discountAmount ?? 0) !== (snapshot.discountAmount ?? 0))
+                ) {
+                  throw new Error('Ada tagihan yang berubah sejak rencana dibuat. Muat ulang data lalu coba lagi.');
+                }
+                const freshCalc = applyInstallmentPayment(fresh, alloc.amount);
+                if (!freshCalc.valid) throw new Error(freshCalc.error ?? 'Alokasi tidak valid.');
+              }
+              for (const alloc of plan.allocations) {
+                const snap = await transaction.get(doc(db, 'invoices', alloc.invoiceId));
+                const fresh = { ...snap.data(), id: alloc.invoiceId } as Invoice;
+                const freshCalc = applyInstallmentPayment(fresh, alloc.amount);
+                transaction.update(doc(db, 'invoices', alloc.invoiceId), {
+                  paidAmount: freshCalc.newPaidAmount,
+                  status: freshCalc.newStatus,
+                  notes: (`Pembayaran multi ${formatIDR(alloc.amount)} (${params.paymentMethod.toUpperCase()}) tgl ${today} — ${params.notes?.trim() ?? ''}`).slice(0, 300),
+                  updatedAt: serverTimestamp(),
+                });
+              }
+              for (const alloc of newAllocations) {
+                const { id: allocId, ...allocPayload } = alloc;
+                transaction.set(doc(db, 'paymentAllocations', allocId), {
+                  ...allocPayload,
+                  createdAt: serverTimestamp(),
+                  updatedAt: serverTimestamp(),
+                });
+              }
+              if (plan.titipanAmount > 0) {
+                const creditRef = doc(db, 'cadetCredits', `${cadet.id}__${primaryCategoryId}`);
+                const creditSnap = await transaction.get(creditRef);
+                const baseBalance = creditSnap.exists() ? Number(creditSnap.data().balance ?? 0) : 0;
+                if (creditSnap.exists()) {
+                  transaction.update(creditRef, {
+                    balance: baseBalance + plan.titipanAmount,
+                    updatedAt: serverTimestamp(),
+                  });
+                } else {
+                  transaction.set(creditRef, {
+                    cadetId: cadet.id,
+                    categoryId: primaryCategoryId,
+                    balance: plan.titipanAmount,
+                    schoolId: SCHOOL_ID,
+                    createdBy: currentUser.uid,
+                    createdAt: serverTimestamp(),
+                    updatedAt: serverTimestamp(),
+                  });
+                }
+              }
+              transaction.set(txRef, {
+                ...txPayload,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+              if (isProofRefPath(newCashflow.proofRefPath)) {
+                transaction.set(doc(db, PROOF_COLLECTION, txId), {
+                  ...buildProofDoc({
+                    dataUrl: proofDataUrl,
+                    fileName: proofFileName,
+                    uploadedBy: currentUser.uid,
+                  }),
+                  createdAt: serverTimestamp(),
+                  updatedAt: serverTimestamp(),
+                });
+              }
+              stageAuditLog(transaction, entry);
+              return { replay: false, referenceNo };
+            }).then((committed) => {
+              if (!committed.replay) {
+                setAuditChainHead({ id: logId, hash: entry.integrityHash });
+              }
+              return committed;
+            });
+          });
+          void result;
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : String(err);
+          console.error('Firestore Error: ', detail);
+          const message = `Gagal menyimpan pembayaran multi: ${detail}`;
+          notifyError(message);
+          return { ok: false, error: message };
+        }
+      } else {
+        const nextInvoices = invoices.map((i) => updatedInvoiceById.get(i.id) ?? i);
+        const nextCashflows = [newCashflow, ...cashflows];
+        const nextAllocations = [...newAllocations, ...paymentAllocations];
+        const nextCreditsList = [...nextCredits.values()];
+        const nextLogs = await appendDemoAudit(
+          auditLogs,
+          'bayar_multi',
+          'cashflow',
+          txId,
+          (`Pembayaran multi ${formatIDR(totalAmt)} untuk ${cadet.fullName}${fundLabel} (${referenceNo}) — ${plan.allocations.length} tagihan${plan.titipanAmount > 0 ? ` + titipan ${formatIDR(plan.titipanAmount)}` : ''}`).slice(0, 500),
+          totalAmt
+        );
+        setInvoices(nextInvoices);
+        setCashflows(nextCashflows);
+        setPaymentAllocations(nextAllocations);
+        setCadetCredits(nextCreditsList);
+        setAuditLogs(nextLogs);
+        persistDemo({ invoices: nextInvoices, cashflows: nextCashflows, auditLogs: nextLogs });
+      }
+
+      notify(
+        `Pembayaran multi ${formatIDR(totalAmt)} untuk ${cadet.fullName} berhasil dicatat${fundLabel}: ${plan.allocations.length} tagihan dilunasi${plan.titipanAmount > 0 ? `, titipan ${formatIDR(plan.titipanAmount)} masuk saldo` : ''}.`
+      );
+      return { ok: true, referenceNo, titipanAmount: plan.titipanAmount, allocatedCount: plan.allocations.length };
+    },
+    [currentUser, cadets, categories, invoices, cadetCredits, cashflows, fundSources, mode, auditLogs, paymentAllocations, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
   const logWhatsAppSent = useCallback(
@@ -5319,6 +5828,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         cadets,
         invoices,
         cashflows: sortedCashflows,
+        paymentAllocations,
+        cadetCredits,
         bankStatements: sortedBankStatements,
         budgets,
         monthlyClosings,
@@ -5376,6 +5887,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         generateMonthlySppInvoices,
         generateAnnualCadetInvoices,
         recordInstallment,
+        recordMultiPayment,
         logWhatsAppSent,
         upsertBudget,
         saveMonthlyClosing,

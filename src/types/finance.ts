@@ -138,6 +138,7 @@ export type AuditAction =
   | 'unggah_bukti'
   | 'rekonsiliasi_bank'
   | 'bayar_cicilan'
+  | 'bayar_multi'
   | 'buat_tagihan'
   | 'keringanan_tagihan'
   | 'kirim_wa'
@@ -604,6 +605,54 @@ export interface DueReminder {
   invoiceId?: string;
   cadetId?: string;
   advanceId?: string;
+}
+
+/** Alokasi satu pembayaran ke satu invoice. Satu cashflow boleh punya banyak alokasi (multi-bulan/multi-pos). */
+export interface PaymentAllocation {
+  id: string;
+  /** Cashflow asal pembayaran; kosong bila alokasi dari pemakaian saldo titipan. */
+  cashflowId: string;
+  invoiceId: string;
+  cadetId: string;
+  categoryId: string;
+  periodMonth: string; // YYYY-MM (bulan SPP/tagihan yang dibayar)
+  amount: number; // nominal yang dialokasikan ke invoice ini (int)
+  source: 'tunai' | 'titipan';
+  schoolId: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Saldo titipan (uang titipan) per taruna per pos/kategori. Sisa pembayaran di muka yang belum dipakai. */
+export interface CadetCredit {
+  id: string; // cadetId__categoryId
+  cadetId: string;
+  categoryId: string;
+  balance: number; // int >= 0
+  schoolId: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Rencana satu baris alokasi untuk dialog multi-bayar (hasil planMultiPayment). */
+export interface MultiAllocationPlan {
+  invoiceId: string;
+  periodMonth: string;
+  categoryId: string;
+  categoryName: string;
+  amount: number;
+}
+
+export interface MultiPaymentPlan {
+  allocations: MultiAllocationPlan[];
+  /** Sisa uang yang menjadi saldo titipan (per kategori pemisah bukan; disimpan per kategori pertama) */
+  titipanAmount: number;
+  titipanCategoryId: string;
+  allocatedTotal: number;
+  valid: boolean;
+  error?: string;
 }
 
 export type PermissionKey =

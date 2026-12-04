@@ -355,8 +355,9 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
             </div>
           </div>
 
-          <div className="h-72 w-full min-h-[260px]">
-            <ResponsiveContainer width="100%" height="100%">
+          <div className="overflow-x-auto w-full pb-1 -mx-1 px-1">
+            <div className="h-72 min-w-[600px] w-full min-h-[260px]">
+              <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData} margin={{ top: 8, right: 8, left: 4, bottom: 4 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
                 <XAxis
@@ -383,7 +384,8 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                 <Bar dataKey="pemasukan" name="Pemasukan" fill="#0F3D73" radius={[4, 4, 0, 0]} />
                 <Bar dataKey="pengeluaran" name="Pengeluaran" fill="#B91C1C" radius={[4, 4, 0, 0]} />
               </BarChart>
-            </ResponsiveContainer>
+              </ResponsiveContainer>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 mt-4 pt-4 border-t border-slate-100 text-xs text-slate-600">

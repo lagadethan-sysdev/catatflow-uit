@@ -19,6 +19,7 @@ const ACTION_LABELS: Record<AuditAction, string> = {
   unggah_bukti: 'Lampiran Bukti / Status SPJ',
   rekonsiliasi_bank: 'Verifikasi Transfer & Rekonsiliasi Bank',
   bayar_cicilan: 'Pembayaran / Cicilan',
+  bayar_multi: 'Pembayaran Multi / Di Muka',
   buat_tagihan: 'Penerbitan Tagihan',
   keringanan_tagihan: 'Beasiswa / Keringanan',
   kirim_wa: 'Notifikasi WhatsApp',
