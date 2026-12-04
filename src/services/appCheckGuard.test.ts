@@ -10,7 +10,7 @@ const envExample = readFileSync(`${root}/.env.example`, 'utf8');
 
 test('T-5: App Check diinisialisasi sebelum Auth dan Firestore', () => {
   assert.match(source, /initializeAppCheck/);
-  assert.match(source, /ReCaptchaV3Provider/);
+  assert.match(source, /ReCaptchaEnterpriseProvider/);
   const init = source.indexOf('initializeAppCheck(firebaseApp');
   const auth = source.indexOf('getAuth(firebaseApp)');
   const firestore = source.indexOf('initializeFirestore(firebaseApp');

@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import {
   clearIndexedDbPersistence,
@@ -18,10 +18,11 @@ export const firebaseApp = initializeApp(firebaseConfig);
  * `firebase-applet-config.json` dulu memuat `recaptchaSiteKey: ""`, jadi tidak
  * ada attestation sama sekali. Inisialisasi kini dibuat lebih awal daripada
  * `getAuth()`/`initializeFirestore()` sesuai panduan Firebase, dan memakai
- * reCAPTCHA v3 (site key publik; secret key tetap di konsol).
+ * reCAPTCHA Enterprise (score-based, Google Cloud Fraud Defense — reCAPTCHA
+ * Classic sudah tidak didukung). Site key publik; secret key tetap di konsol.
  *
- * Kunci belum saya isi karena harus dibuat di Google reCAPTCHA Admin lalu
- * didaftarkan di Firebase Console → Security → App Check. Selama kosong,
+ * Kunci harus dibuat di Google Cloud Console → Fraud Defense lalu didaftarkan
+ * di Firebase Console → Security → App Check. Selama kosong,
  * aplikasi sengaja berjalan tanpa App Check dan `isAppCheckConfigured` false —
  * tidak ada provider dengan site key palsu yang bisa menggagalkan boot.
  * Enforcement Firestore juga HARUS ditekan manual di konsol setelah metrik
@@ -35,7 +36,7 @@ export const isAppCheckConfigured = appCheckSiteKey.length > 0;
 
 export const appCheck = isAppCheckConfigured
   ? initializeAppCheck(firebaseApp, {
-      provider: new ReCaptchaV3Provider(appCheckSiteKey),
+      provider: new ReCaptchaEnterpriseProvider(appCheckSiteKey),
       isTokenAutoRefreshEnabled: true,
     })
   : null;

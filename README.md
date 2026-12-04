@@ -70,10 +70,10 @@ Tanpa undangan, pengguna melihat layar **“akun belum terdaftar”** meskipun l
 
 1. **Authentication → Sign-in method:** Google aktif.
 2. **Firestore Database:** aturan dari `firestore.rules` sudah di-deploy.
-3. **App Check:** buat reCAPTCHA v3 di Google reCAPTCHA Admin.
+3. **App Check:** buat reCAPTCHA Enterprise (score-based) key di Google Cloud Console → Fraud Defense. reCAPTCHA Classic sudah tidak didukung. Buat **Web-type key**, daftarkan domain hosting (JANGAN tambahkan `localhost` ke key produksi — untuk development gunakan App Check debug provider atau key test terpisah).
    - Site key (publik) → `.env.local` sebagai `VITE_APPCHECK_SITE_KEY`.
    - Secret key → Firebase Console → Security → App Check → Apps.
-   - Daftarkan `localhost` di **Domains** saat development; tambahkan domain hosting saat deploy.
+   - Daftarkan domain hosting di **Domains** (untuk development, gunakan debug provider atau key test terpisah — jangan `localhost` di key produksi).
    - Setelah metrik **Security → App Check → APIs → Cloud Firestore** menunjukkan permintaan **Verified**, aktifkan **Enforce**. Efeknya bisa memakan waktu sampai ~15 menit.
 4. Jangan mengaktifkan Enforce sebelum site key terpasang dan metrik Verified terlihat, karena permintaan Firestore akan ditolak.
 
