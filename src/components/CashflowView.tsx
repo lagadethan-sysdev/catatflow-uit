@@ -126,7 +126,6 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
   const [corrDesc, setCorrDesc] = useState('');
   const [corrRef, setCorrRef] = useState('');
   const [corrMethod, setCorrMethod] = useState<PaymentMethod>('transfer');
-  const [corrFundId, setCorrFundId] = useState('');
   const [corrReason, setCorrReason] = useState('');
   const [contraDate, setContraDate] = useState(getTodayISO());
   const [corrError, setCorrError] = useState<string | null>(null);
@@ -569,7 +568,6 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
     setCorrDesc(tx.description);
     setCorrRef(tx.referenceNo);
     setCorrMethod(tx.paymentMethod);
-    setCorrFundId(tx.fundSourceId || activeFundSources[0]?.id || '');
     setCorrReason('');
     setContraDate(getTodayISO());
     setCorrError(null);
@@ -591,7 +589,6 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
           description: corrDesc,
           referenceNo: corrRef,
           paymentMethod: corrMethod,
-          fundSourceId: corrFundId,
           correctionReason: corrReason.trim(),
         });
       } else {
@@ -2150,7 +2147,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
               {correctMode === 'edit' ? (
                 <>
                   <p className="text-[11px] text-slate-500">
-                    Perbaikan keterangan, no. referensi, metode, atau sumber dana tercatat permanen di Histori Audit. (Untuk mengubah nominal, gunakan Jurnal Pembalikan lalu catat nominal yang benar.)
+                    Perbaikan keterangan, no. referensi, dan metode pembayaran tercatat permanen di Histori Audit. (Untuk mengubah nominal atau sumber dana, gunakan Jurnal Pembalikan lalu catat dengan benar.)
                   </p>
                   <div>
                     <label htmlFor="corr-desc" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -2198,21 +2195,13 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                     </div>
                   </div>
                   <div>
-                    <label htmlFor="corr-fund" className="block text-xs font-semibold text-slate-700 mb-1">
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
                       Sumber Dana / Kantong Kas
                     </label>
-                    <select
-                      id="corr-fund"
-                      value={corrFundId}
-                      onChange={(e) => setCorrFundId(e.target.value)}
-                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
-                    >
-                      {activeFundSources.map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.name}
-                        </option>
-                      ))}
-                    </select>
+                    <p className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-slate-50 text-slate-700">
+                      {correctTarget.fundSourceName || '—'}{' '}
+                      <span className="text-xs text-slate-500">(tidak bisa diubah — pemindahan uang antar-akun harus lewat jurnal pembalikan)</span>
+                    </p>
                   </div>
                 </>
               ) : (

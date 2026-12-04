@@ -218,8 +218,8 @@ service cloud.firestore {
         data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
         data.type in ['pemasukan', 'pengeluaran'] &&
         data.isRoutine is bool &&
-        data.dueDay is number && data.dueDay >= 0 && data.dueDay <= 28 &&
-        data.defaultAmount is number && data.defaultAmount >= 0 && data.defaultAmount <= 10000000000 &&
+        data.dueDay is int && data.dueDay >= 0 && data.dueDay <= 28 &&
+        data.defaultAmount is int && data.defaultAmount >= 0 && data.defaultAmount <= 10000000000 &&
         (!('billingCycle' in data) || data.billingCycle in ['bulanan', 'tahunan', 'saat_pkl', 'insidental']) &&
         data.active is bool &&
         data.description is string && data.description.size() <= 200 &&
@@ -235,7 +235,7 @@ service cloud.firestore {
         data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
         data.kind in ['pos_dana', 'rekening_bank', 'kas_tunai'] &&
         data.accountInfo is string && data.accountInfo.size() <= 100 &&
-        data.openingBalance is number && data.openingBalance >= 0 && data.openingBalance <= 10000000000 &&
+        data.openingBalance is int && data.openingBalance >= 0 && data.openingBalance <= 10000000000 &&
         data.active is bool &&
         data.description is string && data.description.size() <= 200 &&
         isSameSchool(data) &&
@@ -291,10 +291,10 @@ service cloud.firestore {
         isValidId(data.categoryId) &&
         data.categoryName is string && data.categoryName.size() >= 2 && data.categoryName.size() <= 80 &&
         isValidMonth(data.periodMonth) &&
-        data.totalAmount is number && data.totalAmount > 0 && data.totalAmount <= 1000000000 &&
-        (!('discountAmount' in data) || (data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= data.totalAmount)) &&
+        data.totalAmount is int && data.totalAmount > 0 && data.totalAmount <= 1000000000 &&
+        (!('discountAmount' in data) || (data.discountAmount is int && data.discountAmount >= 0 && data.discountAmount <= data.totalAmount)) &&
         (!('discountReason' in data) || (data.discountReason is string && data.discountReason.size() <= 160)) &&
-        data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= effectiveInvoiceNet(data) &&
+        data.paidAmount is int && data.paidAmount >= 0 && data.paidAmount <= effectiveInvoiceNet(data) &&
         isValidDate(data.dueDate) &&
         (
           (data.status == 'belum_bayar' && data.paidAmount == 0 && effectiveInvoiceNet(data) > 0) ||
@@ -302,7 +302,7 @@ service cloud.firestore {
           (data.status == 'lunas' && data.paidAmount == effectiveInvoiceNet(data))
         ) &&
         data.allowInstallment is bool &&
-        data.waSentCount is number && data.waSentCount >= 0 && data.waSentCount <= 1000 &&
+        data.waSentCount is int && data.waSentCount >= 0 && data.waSentCount <= 1000 &&
         data.lastWaSentAt is string && data.lastWaSentAt.size() <= 40 &&
         data.notes is string && data.notes.size() <= 300 &&
         isSameSchool(data) &&
@@ -333,7 +333,7 @@ service cloud.firestore {
         data.type in ['pemasukan', 'pengeluaran'] &&
         isValidId(data.categoryId) &&
         data.categoryName is string && data.categoryName.size() >= 2 && data.categoryName.size() <= 80 &&
-        data.amount is number && data.amount > 0 && data.amount <= 10000000000 &&
+        data.amount is int && data.amount > 0 && data.amount <= 10000000000 &&
         isValidDate(data.date) &&
         isValidMonth(data.periodMonth) &&
         data.description is string && data.description.size() >= 2 && data.description.size() <= 240 &&
@@ -380,7 +380,7 @@ service cloud.firestore {
         isValidId(data.fundSourceId) &&
         data.fundSourceName is string && data.fundSourceName.size() >= 2 && data.fundSourceName.size() <= 80 &&
         data.type in ['pemasukan', 'pengeluaran'] &&
-        data.amount is number && data.amount > 0 && data.amount <= 10000000000 &&
+        data.amount is int && data.amount > 0 && data.amount <= 10000000000 &&
         data.description is string && data.description.size() >= 2 && data.description.size() <= 240 &&
         data.statementRef is string && data.statementRef.size() >= 1 && data.statementRef.size() <= 80 &&
         data.matchedCashflowId is string && data.matchedCashflowId.size() <= 128 &&
@@ -397,7 +397,7 @@ service cloud.firestore {
         isValidId(data.categoryId) &&
         data.categoryName is string && data.categoryName.size() >= 2 && data.categoryName.size() <= 80 &&
         data.type in ['pemasukan', 'pengeluaran'] &&
-        data.allocatedAmount is number && data.allocatedAmount >= 0 && data.allocatedAmount <= 10000000000 &&
+        data.allocatedAmount is int && data.allocatedAmount >= 0 && data.allocatedAmount <= 10000000000 &&
         data.notes is string && data.notes.size() <= 240 &&
         isSameSchool(data) &&
         isValidId(data.createdBy) &&
@@ -410,12 +410,12 @@ service cloud.firestore {
         data.keys().hasOnly(['periodMonth', 'closingDate', 'bookCashBalance', 'physicalCashCount', 'cashVariance', 'bookBankBalance', 'bankStatementBalance', 'bankVariance', 'varianceNotes', 'status', 'principalName', 'treasurerName', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
         isValidMonth(data.periodMonth) &&
         isValidDate(data.closingDate) &&
-        data.bookCashBalance is number && data.bookCashBalance >= -10000000000 && data.bookCashBalance <= 10000000000 &&
-        data.physicalCashCount is number && data.physicalCashCount >= 0 && data.physicalCashCount <= 10000000000 &&
-        data.cashVariance is number && data.cashVariance == (data.physicalCashCount - data.bookCashBalance) &&
-        data.bookBankBalance is number && data.bookBankBalance >= -10000000000 && data.bookBankBalance <= 10000000000 &&
-        data.bankStatementBalance is number && data.bankStatementBalance >= -10000000000 && data.bankStatementBalance <= 10000000000 &&
-        data.bankVariance is number && data.bankVariance == (data.bankStatementBalance - data.bookBankBalance) &&
+        data.bookCashBalance is int && data.bookCashBalance >= -10000000000 && data.bookCashBalance <= 10000000000 &&
+        data.physicalCashCount is int && data.physicalCashCount >= 0 && data.physicalCashCount <= 10000000000 &&
+        data.cashVariance is int && data.cashVariance == (data.physicalCashCount - data.bookCashBalance) &&
+        data.bookBankBalance is int && data.bookBankBalance >= -10000000000 && data.bookBankBalance <= 10000000000 &&
+        data.bankStatementBalance is int && data.bankStatementBalance >= -10000000000 && data.bankStatementBalance <= 10000000000 &&
+        data.bankVariance is int && data.bankVariance == (data.bankStatementBalance - data.bookBankBalance) &&
         data.varianceNotes is string && data.varianceNotes.size() <= 500 &&
         data.status in ['draft', 'closed'] &&
         (data.status == 'draft' || (data.cashVariance == 0 && data.bankVariance == 0) || data.varianceNotes.size() >= 5) &&
@@ -438,10 +438,10 @@ service cloud.firestore {
         data.categoryName is string && data.categoryName.size() >= 2 && data.categoryName.size() <= 80 &&
         isValidDate(data.disbursementDate) &&
         isValidDate(data.dueDate) &&
-        data.advanceAmount is number && data.advanceAmount > 0 && data.advanceAmount <= 10000000000 &&
-        data.realizedAmount is number && data.realizedAmount >= 0 && data.realizedAmount <= 10000000000 &&
-        data.returnAmount is number && data.returnAmount >= 0 && data.returnAmount <= 10000000000 &&
-        data.reimburseAmount is number && data.reimburseAmount >= 0 && data.reimburseAmount <= 10000000000 &&
+        data.advanceAmount is int && data.advanceAmount > 0 && data.advanceAmount <= 10000000000 &&
+        data.realizedAmount is int && data.realizedAmount >= 0 && data.realizedAmount <= 10000000000 &&
+        data.returnAmount is int && data.returnAmount >= 0 && data.returnAmount <= 10000000000 &&
+        data.reimburseAmount is int && data.reimburseAmount >= 0 && data.reimburseAmount <= 10000000000 &&
         data.status in ['belum_dipertanggungjawabkan', 'selesai_lpj', 'dibatalkan'] &&
         data.disbursementTxId is string && data.disbursementTxId.size() <= 128 &&
         data.settlementTxId is string && data.settlementTxId.size() <= 128 &&
@@ -499,7 +499,7 @@ service cloud.firestore {
         data.entityType is string && data.entityType.size() >= 2 && data.entityType.size() <= 40 &&
         data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
         data.summary is string && data.summary.size() >= 3 && data.summary.size() <= 300 &&
-        data.amount is number && data.amount >= 0 && data.amount <= 10000000000 &&
+        data.amount is int && data.amount >= 0 && data.amount <= 10000000000 &&
         data.integrityHash is string && data.integrityHash.size() >= 16 && data.integrityHash.size() <= 128 &&
         // Versi hash juga wajib di create baru; entri lama tetap dapat dibaca.
         data.hashVersion == 3 &&
@@ -853,8 +853,11 @@ service cloud.firestore {
         incoming().recordedBy == existing().recordedBy &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
-          // Action: Bendahara corrects descriptive/fund/reference metadata
-          incoming().diff(existing()).affectedKeys().hasOnly(['description', 'paymentMethod', 'fundSourceId', 'fundSourceName', 'referenceNo', 'correctionReason', 'integrityHash', 'hashVersion', 'updatedAt']) ||
+          // Action: Bendahara corrects descriptive/reference metadata.
+          // Fund source sengaja TIDAK bisa diganti di sini (T-7): pemindahan uang
+          // antar-akun harus lewat jurnal pembalikan, bukan edit in-place —
+          // begitu, rekonsiliasi per akun tidak pernah terancam koreksi diam-diam.
+          incoming().diff(existing()).affectedKeys().hasOnly(['description', 'paymentMethod', 'referenceNo', 'correctionReason', 'integrityHash', 'hashVersion', 'updatedAt']) ||
           // Action: Bendahara attaches or updates SPJ receipt/transfer proof photo
           incoming().diff(existing()).affectedKeys().hasOnly(['proofStatus', 'proofDataUrl', 'proofRefPath', 'proofFileName', 'proofReason', 'updatedAt']) ||
           // Action: Bendahara verifies transfer & reconciles against weekly bank statement

@@ -1445,9 +1445,9 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         notifyError('Alasan koreksi wajib diisi (minimal 5 karakter) demi transparansi audit.');
         return false;
       }
-      const selectedFund = fundSources.find((f) => f.id === input.fundSourceId);
-      const fundSourceId = selectedFund?.id ?? target.fundSourceId ?? '';
-      const fundSourceName = selectedFund?.name ?? target.fundSourceName ?? '';
+      // T-7: sumber dana TIDAK bisa diubah lewat koreksi — pemindahan uang antar-akun
+      // harus lewat jurnal pembalikan. Target tetap memakai dana sumber aslinya.
+      const fundSourceId = target.fundSourceId ?? '';
       const integrityHash = await computeCashflowHash({
         id: target.id,
         type: target.type,
@@ -1464,8 +1464,6 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           batch.update(doc(db, 'cashflows', txId), {
             description: desc,
             paymentMethod: input.paymentMethod,
-            fundSourceId,
-            fundSourceName,
             referenceNo: refNo,
             correctionReason: reason,
             integrityHash,
@@ -1492,8 +1490,6 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
                 ...t,
                 description: desc,
                 paymentMethod: input.paymentMethod,
-                fundSourceId,
-                fundSourceName,
                 referenceNo: refNo,
                 correctionReason: reason,
                 integrityHash,

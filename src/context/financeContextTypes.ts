@@ -133,7 +133,6 @@ export interface AddInvoiceInput {
 export interface CorrectCashflowInput {
   description: string;
   paymentMethod: PaymentMethod;
-  fundSourceId: string;
   referenceNo: string;
   correctionReason: string;
 }

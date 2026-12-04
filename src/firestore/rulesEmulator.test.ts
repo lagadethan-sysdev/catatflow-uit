@@ -806,8 +806,6 @@ test('Koreksi transaksi: bendahara DITERIMA mengubah metadata dan menulis audit 
   batch.update(doc(db, 'cashflows', txId), {
     description: 'Uraian hasil koreksi',
     paymentMethod: 'transfer',
-    fundSourceId: 'fund-uji',
-    fundSourceName: 'Kas Uji',
     referenceNo: 'KOR-202612-001',
     correctionReason: 'Salah ketik nomor bukti',
     integrityHash: 'c'.repeat(64),
@@ -820,6 +818,31 @@ test('Koreksi transaksi: bendahara DITERIMA mengubah metadata dan menulis audit 
     amount: 100000,
   });
   await assertSucceeds(batch.commit());
+});
+
+test('Koreksi transaksi: mengubah sumber dana DITOLAK (T-7)', async () => {
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+  await seedAt('categories/cat-uji', categoryDocFixed());
+  await seedAt(`cashflows/${txId}`, cashflowDocFixed(bendaharaUid, { fundSourceId: 'fund-lama', fundSourceName: 'Kas Lama' }));
+
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
+  await assertFails(
+    updateDoc(doc(db, 'cashflows', txId), {
+      fundSourceId: 'fund-baru',
+      fundSourceName: 'Kas Baru',
+      updatedAt: serverTimestamp(),
+    })
+  );
+});
+
+test('T-8: nominal non-integer (pecahan) DITOLAK', async () => {
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+  await seedAt('categories/cat-uji', categoryDocFixed());
+
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
+  await assertFails(
+    setDoc(doc(db, 'cashflows', 'tx-pecahan'), cashflowDocFixed(bendaharaUid, { amount: 100.5 }))
+  );
 });
 
 test('Koreksi transaksi: mengubah nominal DITOLAK', async () => {
