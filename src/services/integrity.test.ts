@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
+  buildAuditAnchor,
   buildAuditLogHashInput,
   buildCashflowHashInput,
   computeAuditLogHash,
@@ -277,4 +278,20 @@ test('K-4: verifikasi rantai menerima rantai utuh dan menolak tautan yang diputu
     },
   ]);
   assert.equal(forked.status, 'bercabang');
+});
+
+test('K-4: jangkar audit memilih kepala terbaru yang ber-hash dan melewati entri tanpa hash', () => {
+  const anchor = buildAuditAnchor([
+    { id: 'log-lama', createdAt: '2026-12-01T00:00:00.000Z', integrityHash: 'a'.repeat(64) },
+    { id: 'log-baru', createdAt: '2026-12-03T00:00:00.000Z', integrityHash: 'b'.repeat(64) },
+    { id: 'log-tanpa-hash', createdAt: '2026-12-04T00:00:00.000Z', integrityHash: '' },
+  ]);
+  assert.equal(anchor.headId, 'log-baru');
+  assert.equal(anchor.headHash, 'b'.repeat(64));
+  assert.equal(anchor.entryCount, 3);
+  assert.equal(anchor.verifiableCount, 2);
+
+  const empty = buildAuditAnchor([]);
+  assert.equal(empty.headId, '');
+  assert.equal(empty.headHash, '');
 });

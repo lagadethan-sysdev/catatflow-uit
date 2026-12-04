@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Lock, Search, ShieldCheck } from 'lucide-react';
+import { Download, Lock, Search, ShieldCheck } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import {
   INTEGRITY_LABELS,
@@ -11,6 +11,7 @@ import {
 } from '../services/integrity';
 import { AuditAction, ROLE_LABELS } from '../types/finance';
 import { formatDateID, formatIDR, formatTimeID } from '../utils/financeRules';
+import { exportAuditChainAnchorPDF } from '../utils/pdfReports';
 
 const ACTION_LABELS: Record<AuditAction, string> = {
   catat_transaksi: 'Transaksi Arus Kas',
@@ -70,7 +71,7 @@ function IntegrityCell({
 }
 
 export function AuditView() {
-  const { auditLogs, cashflows, dataWindow } = useFinance();
+  const { auditLogs, cashflows, dataWindow, currentUser } = useFinance();
   const [viewMode, setViewMode] = useState<'audit' | 'pembayaran'>('audit');
   const [actionFilter, setActionFilter] = useState<'semua' | AuditAction>('semua');
   const [searchQuery, setSearchQuery] = useState('');
@@ -78,6 +79,7 @@ export function AuditView() {
   const [verifiedPayments, setVerifiedPayments] = useState<Record<string, IntegrityVerdict>>({});
   const [verifying, setVerifying] = useState(true);
   const [verifyProgress, setVerifyProgress] = useState({ done: 0, total: 0 });
+  const [exportingAnchor, setExportingAnchor] = useState(false);
 
   const filteredLogs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -168,6 +170,21 @@ export function AuditView() {
 
   const chainVerdict = useMemo(() => verifyAuditChain(auditLogs), [auditLogs]);
 
+  const handleExportAnchor = async () => {
+    setExportingAnchor(true);
+    try {
+      await exportAuditChainAnchorPDF({
+        logs: auditLogs,
+        chainStatus: chainVerdict.status,
+        chainDetail: chainVerdict.detail,
+        windowTruncated: dataWindow.truncated.includes('auditLogs'),
+        signerName: currentUser?.displayName ?? '',
+      });
+    } finally {
+      setExportingAnchor(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <section className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -181,7 +198,7 @@ export function AuditView() {
               Setiap transaksi dan perubahan dicatat permanen (immutable — tidak dapat dihapus atau diubah melalui aturan keamanan Cloud Firestore). Sidik SHA-256 dihitung ulang saat halaman ini dibuka: status <b>Konsisten</b> berarti isi dokumen masih sama dengan sidik yang tersimpan — bukan bukti keaslian atau tanda tangan digital. Kontak wali murid dipisahkan ke koleksi tersendiri yang tidak dapat dibaca peran Auditor.
             </p>
             <p className="text-[11px] text-slate-500 mt-1.5">
-              Batas jujur: rantai hash dan tautan pendahulu diperiksa ulang, tetapi keduanya belum ditandatangani dengan rahasia server. Orang yang memiliki akses tulis masih dapat membuat entri baru yang tampak sah; yang tidak bisa lagi adalah mengubah atau menghapus entri lama tanpa rantai terdeteksi. Jaminan keaslian penuh tetap butuh penandatanganan di server.
+              Batas jujur: rantai hash dan tautan pendahulu diperiksa ulang, tetapi keduanya belum ditandatangani dengan rahasia server. Orang yang memiliki akses tulis masih dapat membuat entri baru yang tampak sah; yang tidak bisa lagi adalah mengubah atau menghapus entri lama tanpa rantai terdeteksi. Jaminan keaslian penuh tetap butuh penandatanganan di server. Gunakan <b>Unduh Bukti Rantai</b> secara berkala, lalu simpan hasilnya di luar SiKeu Maritim.
             </p>
             <p className="text-xs text-slate-700 mt-2 font-semibold" aria-live="polite">
               {verifying
@@ -263,6 +280,18 @@ export function AuditView() {
                 className="pl-9 pr-3 py-2 text-xs w-full sm:w-64 bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
               />
             </div>
+
+            {viewMode === 'audit' && (
+              <button
+                type="button"
+                onClick={() => void handleExportAnchor()}
+                disabled={exportingAnchor || auditLogs.length === 0}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#142F54] rounded-lg transition-colors whitespace-nowrap disabled:opacity-60"
+              >
+                <Download className="w-4 h-4" aria-hidden="true" />
+                {exportingAnchor ? 'Menyiapkan...' : 'Unduh Bukti Rantai'}
+              </button>
+            )}
           </div>
         </div>
 

@@ -357,6 +357,33 @@ export function summarizeVerdicts(verdicts: IntegrityVerdict[]): IntegritySummar
   };
 }
 
+export interface AuditAnchor {
+  headId: string;
+  headHash: string;
+  headCreatedAt: string;
+  entryCount: number;
+  verifiableCount: number;
+}
+
+/**
+ * Titik jangkar untuk bukti eksternal: entri ber-hash terbaru yang bisa
+ * dibandingkan lagi nanti. Entri terbaru tanpa hash dilewati agar yang
+ * dicetak benar-benar dapat diverifikasi.
+ */
+export function buildAuditAnchor(
+  logs: Array<{ id: string; createdAt: string; integrityHash?: string }>
+): AuditAnchor {
+  const sorted = [...logs].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const head = sorted.find((log) => isVerifiableHash(log.integrityHash ?? '')) ?? sorted[0];
+  return {
+    headId: head?.id ?? '',
+    headHash: head?.integrityHash ?? '',
+    headCreatedAt: head?.createdAt ?? '',
+    entryCount: logs.length,
+    verifiableCount: logs.filter((log) => isVerifiableHash(log.integrityHash ?? '')).length,
+  };
+}
+
 export const INTEGRITY_LABELS: Record<IntegrityStatus, string> = {
   // Label sengaja tidak "Sah"/"Asli": SHA-256 hanya membuktikan isi konsisten
   // dengan sidik tersimpan, bukan keaslian yang ditandatangani server.

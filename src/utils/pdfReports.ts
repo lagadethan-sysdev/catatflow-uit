@@ -26,6 +26,7 @@ async function loadPdfLibs() {
 }
 import {
   AcademicYearReport,
+  AuditLog,
   BankStatementMutation,
   Cadet,
   CadetClearance,
@@ -47,6 +48,7 @@ import {
   formatDateID,
   formatIDR,
   formatMonthLabel,
+  formatTimeID,
   getInvoiceDiscount,
   getInvoiceNetAmount,
   getInvoiceRemaining,
@@ -54,6 +56,7 @@ import {
   MonthlyRecap,
   requiresStampDuty,
 } from './financeRules';
+import { buildAuditAnchor } from '../services/integrity';
 
 function renderLetterhead(doc: JsPdfDocument, title: string, subtitle: string): number {
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -910,6 +913,70 @@ export async function exportWeeklyBankReconciliationPDF(
   const finalY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 160;
   renderSignatureBlock(doc, finalY, signerName);
   doc.save(`Rekonsiliasi_Mingguan_Bank_${periodMonth}_SMK_Maritim_Kupang.pdf`);
+}
+
+export async function exportAuditChainAnchorPDF(params: {
+  logs: AuditLog[];
+  chainStatus: string;
+  chainDetail: string;
+  windowTruncated: boolean;
+  signerName: string;
+}) {
+  const { jsPDF, autoTable } = await loadPdfLibs();
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const anchor = buildAuditAnchor(params.logs);
+  const generatedAt = new Date().toISOString();
+  const startY = renderLetterhead(
+    doc,
+    'BUKTI RANTAI AUDIT',
+    `Dicetak ${formatDateID(generatedAt)} ${formatTimeID(generatedAt)} · jangkar eksternal`
+  );
+
+  autoTable(doc, {
+    startY,
+    theme: 'grid',
+    headStyles: { fillColor: [11, 31, 58], textColor: 255, fontSize: 8 },
+    bodyStyles: { fontSize: 8 },
+    head: [['Ringkasan', 'Nilai']],
+    body: [
+      ['Jumlah entri audit dimuat', String(anchor.entryCount)],
+      ['Entri dengan hash terverifikasi', String(anchor.verifiableCount)],
+      ['Status rantai', params.chainStatus.replace('_', ' ')],
+      ['Keterangan rantai', params.chainDetail],
+      ['Kepala rantai (ID)', anchor.headId || '—'],
+      [
+        'Waktu entri kepala',
+        anchor.headCreatedAt
+          ? `${formatDateID(anchor.headCreatedAt)} ${formatTimeID(anchor.headCreatedAt)}`
+          : '—',
+      ],
+      ['Hash kepala (SHA-256)', anchor.headHash || '—'],
+      [
+        'Cakupan',
+        params.windowTruncated
+          ? 'Jendela 400 entri terbaru; entri lama di luar jendela tidak tercakup.'
+          : 'Seluruh entri audit yang dimuat aplikasi.',
+      ],
+    ],
+    columnStyles: {
+      0: { cellWidth: 55, fontStyle: 'bold' },
+      1: { cellWidth: 'auto' },
+    },
+  });
+
+  const finalY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 140;
+  const note =
+    'Simpan dokumen ini di luar SiKeu Maritim (cetak, tanda tangan, arsip sekolah/auditor). ' +
+    'Saat audit berikutnya, bandingkan hash kepala di aplikasi dengan hash pada dokumen ini. ' +
+    'Perbedaan berarti riwayat audit telah ditulis ulang. Dokumen ini adalah jangkar eksternal, ' +
+    'bukan tanda tangan kriptografis server.';
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(71, 85, 105);
+  const noteLines = doc.splitTextToSize(note, doc.internal.pageSize.getWidth() - 28);
+  doc.text(noteLines, 14, finalY + 8);
+  renderSignatureBlock(doc, finalY + 8 + noteLines.length * 4, params.signerName);
+  doc.save(`Bukti_Rantai_Audit_${generatedAt.slice(0, 10)}.pdf`);
 }
 
 export async function exportAcademicYearReportPDF(
