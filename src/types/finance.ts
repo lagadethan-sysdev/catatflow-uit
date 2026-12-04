@@ -264,8 +264,11 @@ export interface Cadet {
    * publik di bundle, sehingga siapa pun yang bisa membaca koleksi (termasuk
    * peran `auditor`) juga bisa mendekripsinya — enkripsi itu hanya kamuflase.
    *
-   * Sekarang nomor disimpan di koleksi terpisah `cadetContacts/{cadetId}` yang
-   * aturan Firestore-nya hanya mengizinkan Admin, Bendahara, dan Staf TU membaca.
+   * Sekarang nomor disimpan sebagai digit plaintext di koleksi terpisah
+   * `cadetContacts/{cadetId}` yang aturan Firestore-nya hanya mengizinkan Admin,
+   * Bendahara, dan Staf TU membaca. Kunci kripto dihapus dari bundle (temuan
+   * K-5): kunci yang ter-bundle bersifat publik, jadi perlindungan nyata adalah
+   * aturan Firestore, bukan kripto klien.
    * Field ini hanya terisi di memori setelah kontak dimuat, atau di mode demo.
    */
   guardianPhonePlain?: string;

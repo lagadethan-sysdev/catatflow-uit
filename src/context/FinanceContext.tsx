@@ -790,24 +790,15 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       unsubs.push(
         onSnapshot(
           contactsQuery,
-          async (snap) => {
+          (snap) => {
             const requestId = ++contactRequestSeq;
             const phoneByCadet = new Map<string, string>();
-            let decryptionFailed = false;
             for (const docSnap of snap.docs) {
-              try {
-                phoneByCadet.set(docSnap.id, await readCadetContactPhone(docSnap.data()));
-              } catch {
-                decryptionFailed = true;
-                phoneByCadet.set(docSnap.id, '');
-              }
+              phoneByCadet.set(docSnap.id, readCadetContactPhone(docSnap.data()));
             }
-            // Hasil dekripsi lama tidak boleh menimpa snapshot yang lebih baru.
+            // Hasil snapshot lama tidak boleh menimpa snapshot yang lebih baru.
             if (requestId !== contactRequestSeq) return;
             guardianPhones = phoneByCadet;
-            if (decryptionFailed) {
-              notifyError('Kunci enkripsi kontak wali belum tersedia. Isi VITE_CADET_CONTACT_KEY.');
-            }
             setCadets((prev) =>
               prev.map((c) => {
                 const phone = phoneByCadet.get(c.id) ?? '';
@@ -1091,7 +1082,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       ids.map(async (id) => {
         try {
           const snap = await getDoc(doc(db, CADET_CONTACT_COLLECTION, id));
-          return [id, snap.exists() ? await readCadetContactPhone(snap.data()) : ''] as const;
+          return [id, snap.exists() ? readCadetContactPhone(snap.data()) : ''] as const;
         } catch {
           return [id, ''] as const;
         }
@@ -1198,7 +1189,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       // K-2: nomor wali punya dokumen sendiri agar `auditor` tidak bisa membacanya.
       for (const contact of seed.cadetContacts) {
         batch.set(doc(db, CADET_CONTACT_COLLECTION, contact.cadetId), {
-          ...(await buildCadetContactDoc(contact.phone, currentUser.uid)),
+          ...buildCadetContactDoc(contact.phone, currentUser.uid),
           updatedAt: serverTimestamp(),
         });
       }
@@ -2739,7 +2730,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           });
           // K-2: nomor wali disimpan di koleksi terpisah yang menolak peran `auditor`.
           batch.set(doc(db, CADET_CONTACT_COLLECTION, id), {
-            ...(await buildCadetContactDoc(normalizedPhone, currentUser.uid)),
+            ...buildCadetContactDoc(normalizedPhone, currentUser.uid),
             updatedAt: serverTimestamp(),
           });
           const cadetLog = await buildAuditLogEntry(
@@ -2818,7 +2809,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       // Nomor kosong pada form edit berarti "tidak diubah", bukan "hapus".
       // Jangan menulis kontak invalid yang memblokir edit nama/kelas.
       const contactPatch = newPhone
-        ? await buildCadetContactDoc(guardianPhonePlain, currentUser.uid)
+        ? buildCadetContactDoc(guardianPhonePlain, currentUser.uid)
         : null;
 
       if (mode === 'cloud') {

@@ -262,14 +262,16 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
-    // Kontak wali murid — dokumen terpisah dari `/cadets` (temuan K-2) dan
-    // kini tersimpan sebagai ciphertext AES-GCM, bukan digit plaintext.
+    // Kontak wali murid — dokumen terpisah dari `/cadets` (temuan K-2).
+    // Nomor disimpan sebagai digit plaintext; perlindungannya adalah aturan
+    // baca koleksi (Admin/Bendahara/Staf), bukan kripto klien — kunci yang
+    // ter-bundle tidak bisa dianggap sekret (temuan K-5).
     function isValidCadetContact(data) {
-      return data.keys().hasAll(['phoneEnc', 'phoneIv', 'phoneAlg', 'schoolId', 'updatedBy', 'updatedAt']) &&
-        data.keys().hasOnly(['phoneEnc', 'phoneIv', 'phoneAlg', 'schoolId', 'updatedBy', 'updatedAt']) &&
-        data.phoneAlg == 'AES-GCM:v1' &&
-        data.phoneEnc is string && data.phoneEnc.size() >= 16 && data.phoneEnc.size() <= 512 &&
-        data.phoneIv is string && data.phoneIv.size() >= 16 && data.phoneIv.size() <= 64 &&
+      return data.keys().hasAll(['phone', 'schoolId', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['phone', 'schoolId', 'updatedBy', 'updatedAt']) &&
+        data.phone is string &&
+        data.phone.size() >= 8 && data.phone.size() <= 20 &&
+        data.phone.matches('^[0-9]+$') &&
         isSameSchool(data) &&
         isValidId(data.updatedBy) &&
         data.updatedAt is timestamp;

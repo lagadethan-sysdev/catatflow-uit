@@ -675,9 +675,7 @@ function classDocFixed(createdBy = adminUid) {
 
 function contactDocFixed(updatedBy = adminUid) {
   return {
-    phoneEnc: 'ZW5jcnlwdGVkLXBoLTEyMzQ1Njc4OTA=',
-    phoneIv: 'aXZfMTIzNDU2Nzg5MDEy',
-    phoneAlg: 'AES-GCM:v1',
+    phone: '081234567890',
     schoolId: SCHOOL_ID,
     updatedBy,
     updatedAt: fixedCreatedAt,
@@ -1157,12 +1155,22 @@ test('S7: admin DITERIMA list cadetContacts', async () => {
   );
 });
 
-test('Enkripsi at-rest: dokumen dengan phone plaintext DITOLAK', async () => {
+test('Kontak wali: dokumen ciphertext lama DITOLAK', async () => {
   await seedUser(adminUid, adminEmail, 'admin', 'Admin Uji');
   const db = verified(adminUid, adminEmail).firestore();
   await assertFails(
-    setDoc(doc(db, 'cadetContacts', 'cadet-plaintext'), {
-      phone: '081234567890',
+    setDoc(doc(db, 'cadetContacts', 'cadet-lama'), {
+      phoneEnc: 'ZW5jcnlwdGVkLXBoLTEyMzQ1Njc4OTA=',
+      phoneIv: 'aXZfMTIzNDU2Nzg5MDEy',
+      phoneAlg: 'AES-GCM:v1',
+      schoolId: SCHOOL_ID,
+      updatedBy: adminUid,
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    setDoc(doc(db, 'cadetContacts', 'cadet-tidak-angka'), {
+      phone: '08-1234-567-890',
       schoolId: SCHOOL_ID,
       updatedBy: adminUid,
       updatedAt: serverTimestamp(),
