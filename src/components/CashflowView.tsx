@@ -871,7 +871,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
             </div>
 
             {/* High-Density Financial Table */}
-            <div className="overflow-x-auto">
+            <div className="hidden sm:block overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
@@ -1017,6 +1017,79 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                 </tbody>
               </table>
             </div>
+            <div className="sm:hidden space-y-2">
+              {filteredTransactions.map((tx) => {
+                const txLocked = isMonthClosed(tx.periodMonth);
+                const hasProof = hasProofAttachment(tx);
+                return (
+                  <div key={tx.id} className="rounded-lg border border-slate-200 bg-white p-3 space-y-2 min-w-0">
+                    <div className="flex items-start justify-between gap-2 min-w-0">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-semibold text-xs text-slate-900 leading-snug">{tx.categoryName}</p>
+                          {tx.isCorrection && (
+                            <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 rounded">Jurnal Koreksi</span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-600 leading-snug">{tx.description}</p>
+                        {tx.correctionReason && (
+                          <p className="text-[11px] text-amber-800">Catatan koreksi: {tx.correctionReason}</p>
+                        )}
+                        <p className="text-[11px] font-mono text-slate-400 mt-0.5">
+                          {formatDateID(tx.date)} · {tx.referenceNo}
+                        </p>
+                        <p className="text-[11px] text-slate-400">{tx.fundSourceName || 'Kas Umum'} · {tx.paymentMethod.toUpperCase()}</p>
+                      </div>
+                      <p className={'num-amount text-sm font-bold whitespace-nowrap ' + (tx.type === 'pemasukan' ? 'text-emerald-700' : 'text-red-700')}>
+                        {tx.type === 'pemasukan' ? '+' : '-'}{formatIDR(tx.amount)}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {hasProof ? (
+                        <button type="button" onClick={() => setPreviewProofTx(tx)} className="inline-flex items-center gap-1 px-2.5 py-2 text-[11px] font-medium text-[#0F3D73] bg-slate-50 border border-slate-200 rounded min-h-[40px]">
+                          <Eye className="w-3.5 h-3.5" aria-hidden="true" />Lihat Bukti
+                        </button>
+                      ) : (
+                        <>
+                          <span className="inline-flex items-center px-2 py-2 text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 rounded">Tanpa Bukti</span>
+                          {canRecord && (
+                            <button type="button" onClick={() => openAttachProofModal(tx)} className="inline-flex items-center gap-1 px-2.5 py-2 text-[11px] font-semibold text-[#0F3D73] min-h-[40px]">
+                              <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />Lampirkan
+                            </button>
+                          )}
+                        </>
+                      )}
+                      {canRecord && (
+                        <button type="button" onClick={() => openCorrectionModal(tx)} className="inline-flex items-center gap-1 px-2.5 py-2 text-[11px] font-medium text-[#0F3D73] bg-slate-50 border border-slate-200 rounded min-h-[40px]">
+                          <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />Koreksi
+                        </button>
+                      )}
+                      {canDelete && !txLocked && (
+                        <button type="button" onClick={() => void deleteCashflow(tx.id)} className="inline-flex items-center gap-1 px-2.5 py-2 text-[11px] font-medium text-slate-500 border border-slate-300 rounded min-h-[40px]">
+                          <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />Balik
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+              {filteredTransactions.length === 0 && (
+                <div className="py-8 text-center">
+                  <p className="text-xs font-medium text-slate-700">
+                    Tidak ada catatan arus kas yang sesuai dengan filter periode {formatMonthLabel(selectedMonth)}.
+                  </p>
+                  {canRecord && !monthLocked && proofFilter === 'semua' && (
+                    <button
+                      type="button"
+                      onClick={() => openAddModal('pemasukan')}
+                      className="mt-3 inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white bg-[#0B1F3A] rounded-lg min-h-[40px]"
+                    >
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />Catat Transaksi Pertama
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </>
         )}
 
@@ -1128,6 +1201,43 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                   </tr>
                 </tfoot>
               </table>
+            </div>
+            <div className="sm:hidden space-y-2">
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 min-w-0">
+                <p className="text-[11px] text-slate-500">Saldo Awal Periode {formatMonthLabel(selectedMonth)}</p>
+                <p className="text-base num-amount font-bold text-slate-900 mt-0.5">{formatIDR(bkuLedger.openingBalance)}</p>
+              </div>
+              {bkuLedger.rows.map((row) => (
+                <div key={row.tx.id} className="rounded-lg border border-slate-200 bg-white p-3 space-y-1.5 min-w-0">
+                  <div className="flex items-start justify-between gap-2 min-w-0">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-xs text-slate-900 truncate">{row.tx.categoryName}</p>
+                      <p className="text-[11px] text-slate-600 leading-snug">{row.tx.description}</p>
+                      <p className="text-[11px] font-mono text-slate-400 mt-0.5">
+                        {formatDateID(row.tx.date)} · {row.tx.referenceNo}
+                      </p>
+                      <p className="text-[11px] text-slate-400">{row.tx.fundSourceName || 'Kas Umum'}</p>
+                    </div>
+                    <p className={'num-amount text-sm font-bold whitespace-nowrap ' + (row.credit > 0 ? 'text-red-700' : 'text-emerald-700')}>
+                      {row.credit > 0 ? '-' : '+'}{formatIDR(row.credit > 0 ? row.credit : row.debit)}
+                    </p>
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    Saldo berjalan: <span className="num-amount font-semibold text-slate-800">{formatIDR(row.runningBalance)}</span>
+                  </p>
+                </div>
+              ))}
+              {bkuLedger.rows.length === 0 && (
+                <p className="py-6 text-center text-xs text-slate-500">
+                  Belum ada mutasi kas pada {formatMonthLabel(selectedMonth)}.
+                </p>
+              )}
+              <div className="rounded-lg border border-slate-300 bg-slate-50 p-3 min-w-0">
+                <p className="text-[11px] font-bold text-slate-700">Jumlah &amp; Saldo Akhir ({formatMonthLabel(selectedMonth)})</p>
+                <p className="text-xs text-emerald-700 mt-1">Penerimaan: <span className="num-amount font-semibold">{formatIDR(bkuLedger.totalIncome)}</span></p>
+                <p className="text-xs text-red-700">Pengeluaran: <span className="num-amount font-semibold">{formatIDR(bkuLedger.totalExpense)}</span></p>
+                <p className="text-sm text-slate-900 mt-1">Saldo akhir: <span className="num-amount font-bold">{formatIDR(bkuLedger.closingBalance)}</span></p>
+              </div>
             </div>
           </div>
         )}
@@ -1313,7 +1423,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                       ditandai cocok dengan mutasi bank.
                     </p>
                   </div>
-                  <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                  <div className="hidden sm:block overflow-x-auto border border-slate-200 rounded-lg">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
@@ -1440,6 +1550,63 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                       </tbody>
                     </table>
                   </div>
+                  <div className="sm:hidden space-y-2">
+                    {bankBookTxs.map((tx) => {
+                      const hasProof = hasProofAttachment(tx);
+                      const verifyCheck = canVerifyBankTransfer(tx);
+                      return (
+                        <div key={tx.id} className="rounded-lg border border-slate-200 bg-white p-3 space-y-2 min-w-0">
+                          <div className="flex items-start justify-between gap-2 min-w-0">
+                            <div className="min-w-0">
+                              <p className="font-semibold text-xs text-slate-900 truncate">{tx.categoryName}</p>
+                              <p className="text-[11px] text-slate-600 leading-snug">{tx.description}</p>
+                              <p className="text-[11px] font-mono text-slate-400 mt-0.5">
+                                {formatDateID(tx.date)} · {tx.referenceNo}
+                              </p>
+                              <p className="text-[11px] text-slate-400">{tx.fundSourceName || 'Rekening Bank'} · {tx.paymentMethod.toUpperCase()}</p>
+                            </div>
+                            <p className={'num-amount text-sm font-bold whitespace-nowrap ' + (tx.type === 'pemasukan' ? 'text-emerald-700' : 'text-red-700')}>
+                              {tx.type === 'pemasukan' ? '+' : '-'}{formatIDR(tx.amount)}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {tx.bankReconciled ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                                <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />Cocok Rek. Koran
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-slate-500">Belum Dicocokkan</span>
+                            )}
+                            {hasProof ? (
+                              <button type="button" onClick={() => setPreviewProofTx(tx)} className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-medium text-[#0F3D73] bg-slate-50 border border-slate-200 rounded min-h-[36px]">
+                                <Eye className="w-3 h-3" aria-hidden="true" />Lihat Bukti
+                              </button>
+                            ) : (
+                              canRecord && <button type="button" onClick={() => openAttachProofModal(tx)} className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-[#0F3D73] min-h-[36px]">
+                                <ImagePlus className="w-3 h-3" aria-hidden="true" />Lampirkan Bukti
+                              </button>
+                            )}
+                            {canRecord && (
+                              tx.bankReconciled ? (
+                                <button type="button" onClick={() => void toggleBankReconciled(tx.id, false)} className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-medium text-slate-600 border border-slate-300 rounded min-h-[36px]">
+                                  <Link2Off className="w-3 h-3" aria-hidden="true" />Lepas
+                                </button>
+                              ) : (
+                                <button type="button" onClick={() => void toggleBankReconciled(tx.id, true)} className={'inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold rounded min-h-[36px] ' + (verifyCheck.ok ? 'text-white bg-[#0B1F3A]' : 'text-amber-900 bg-amber-100 border border-amber-300')}>
+                                  <ShieldCheck className="w-3 h-3" aria-hidden="true" />{verifyCheck.ok ? 'Verifikasi' : 'Butuh Bukti'}
+                                </button>
+                              )
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {bankBookTxs.length === 0 && (
+                      <p className="py-6 text-center text-xs text-slate-500">
+                        Belum ada transaksi transfer/rekening bank pada {formatMonthLabel(selectedMonth)}.
+                      </p>
+                    )}
+                  </div>
                 </div>
 
                 {/* Panel 2: Mutasi Rekening Koran Bank */}
@@ -1453,7 +1620,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                       yang belum dicatat atau biaya administrasi bank.
                     </p>
                   </div>
-                  <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                  <div className="hidden sm:block overflow-x-auto border border-slate-200 rounded-lg">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
@@ -1614,6 +1781,103 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                       </tbody>
                     </table>
                   </div>
+                  <div className="sm:hidden space-y-2">
+                    {periodBankStatements.map((st) => {
+                      const matchedTx = st.matchedCashflowId ? cashflowById.get(st.matchedCashflowId) : undefined;
+                      const sug = suggestionByStmtId.get(st.id);
+                      const sugTx = sug ? cashflowById.get(sug.cashflowId) : undefined;
+                      const pickedTxId = manualMatchPick[st.id] ?? '';
+                      return (
+                        <div key={st.id} className="rounded-lg border border-slate-200 bg-white p-3 space-y-2 min-w-0">
+                          <div className="flex items-start justify-between gap-2 min-w-0">
+                            <div className="min-w-0">
+                              <p className="font-semibold text-xs text-slate-900 truncate">{st.description}</p>
+                              <p className="text-[11px] font-mono text-slate-400">
+                                {formatDateID(st.date)} · {st.statementRef}
+                              </p>
+                              <p className="text-[11px] text-slate-400">{st.fundSourceName}</p>
+                            </div>
+                            <p className={'num-amount text-sm font-bold whitespace-nowrap ' + (st.type === 'pemasukan' ? 'text-emerald-700' : 'text-red-700')}>
+                              {st.type === 'pemasukan' ? '+' : '-'}{formatIDR(st.amount)}
+                            </p>
+                          </div>
+                          <p className="text-[11px]">
+                            {matchedTx ? (
+                              <span className="font-semibold text-emerald-700">Cocok: {matchedTx.referenceNo}</span>
+                            ) : sugTx ? (
+                              <span className="text-[#0F3D73] font-semibold">Saran: {sugTx.referenceNo} ({sug?.dateDiffDays ?? 0} hr)</span>
+                            ) : (
+                              <span className="font-semibold text-red-700">Belum Tercatat di Buku</span>
+                            )}
+                          </p>
+                          {canRecord && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {matchedTx ? (
+                                <button type="button" onClick={() => void unmatchBankStatement(st.id)} className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-medium text-slate-600 border border-slate-300 rounded min-h-[36px]">
+                                  <Link2Off className="w-3 h-3" aria-hidden="true" />Lepas
+                                </button>
+                              ) : (
+                                <>
+                                  {sugTx ? (
+                                    <button type="button" onClick={() => void matchBankStatementToCashflow(st.id, sugTx.id)} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-emerald-700 rounded min-h-[36px]">
+                                      <Link2 className="w-3 h-3" aria-hidden="true" />Cocokkan Saran
+                                    </button>
+                                  ) : (
+                                    <>
+                                      {unreconciledVerifiedBookTxs.length > 0 && (
+                                        <>
+                                          <select
+                                            aria-label={"Pilih transaksi buku untuk " + st.statementRef}
+                                            value={pickedTxId}
+                                            onChange={(e) => setManualMatchPick((prev) => ({ ...prev, [st.id]: e.target.value }))}
+                                            className="px-2 py-1.5 text-[11px] bg-white border border-slate-300 rounded max-w-[170px] min-h-[36px]"
+                                          >
+                                            <option value="">Pilih buku...</option>
+                                            {unreconciledVerifiedBookTxs.map((btx) => (
+                                              <option key={btx.id} value={btx.id}>
+                                                {btx.referenceNo} ({formatIDR(btx.amount)})
+                                              </option>
+                                            ))}
+                                          </select>
+                                          {pickedTxId && (
+                                            <button type="button" onClick={() => void matchBankStatementToCashflow(st.id, pickedTxId)} className="px-2.5 py-1.5 text-[11px] font-semibold text-white bg-[#0B1F3A] rounded min-h-[36px]">
+                                              Cocokkan
+                                            </button>
+                                          )}
+                                        </>
+                                      )}
+                                      {!monthLocked && (
+                                        <button
+                                          type="button"
+                                          onClick={() => openAddModal(st.type, { amount: st.amount, date: st.date, fundSourceId: st.fundSourceId, description: st.description, referenceNo: st.statementRef, paymentMethod: 'transfer' })}
+                                          className="inline-flex items-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-[#0F3D73] bg-slate-50 border border-slate-300 rounded min-h-[36px]"
+                                        >
+                                          <Plus className="w-3 h-3" aria-hidden="true" />Catat ke Buku
+                                        </button>
+                                      )}
+                                    </>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => void deleteBankStatementMutation(st.id)}
+                                    aria-label={"Hapus mutasi rekening koran " + st.statementRef}
+                                    className="p-2 text-slate-400 hover:text-red-700 rounded min-h-[36px] min-w-[36px]"
+                                  >
+                                    <Trash2 className="w-4 h-4" aria-hidden="true" />
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                    {periodBankStatements.length === 0 && (
+                      <p className="py-6 text-center text-xs text-slate-500">
+                        Belum ada baris mutasi rekening koran untuk {formatMonthLabel(selectedMonth)}.
+                      </p>
+                    )}
+                  </div>
                 </div>
               </div>
             ) : (
@@ -1652,7 +1916,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                   </div>
                 </div>
 
-                <div className="overflow-x-auto">
+                <div className="hidden sm:block overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
@@ -1730,6 +1994,43 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                       </tr>
                     </tfoot>
                   </table>
+                </div>
+                <div className="sm:hidden space-y-2">
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 min-w-0">
+                    <p className="text-[11px] text-slate-500">Saldo Awal Rekening Bank — {formatMonthLabel(selectedMonth)}</p>
+                    <p className="text-base num-amount font-bold text-slate-900 mt-0.5">{formatIDR(bankLedger.openingBalance)}</p>
+                  </div>
+                  {bankLedger.rows.map((row) => (
+                    <div key={row.tx.id} className="rounded-lg border border-slate-200 bg-white p-3 min-w-0">
+                      <div className="flex items-start justify-between gap-2 min-w-0">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-xs text-slate-900 truncate">{row.tx.categoryName}</p>
+                          <p className="text-[11px] text-slate-600 leading-snug">{row.tx.description}</p>
+                          <p className="text-[11px] font-mono text-slate-400 mt-0.5">
+                            {formatDateID(row.tx.date)} · {row.tx.referenceNo}
+                          </p>
+                          <p className="text-[11px] text-slate-400">{row.tx.fundSourceName || 'Rekening Bank'}</p>
+                        </div>
+                        <p className={'num-amount text-sm font-bold whitespace-nowrap ' + (row.credit > 0 ? 'text-red-700' : 'text-emerald-700')}>
+                          {row.credit > 0 ? '-' : '+'}{formatIDR(row.credit > 0 ? row.credit : row.debit)}
+                        </p>
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        Saldo berjalan: <span className="num-amount font-semibold text-slate-800">{formatIDR(row.runningBalance)}</span>
+                      </p>
+                    </div>
+                  ))}
+                  {bankLedger.rows.length === 0 && (
+                    <p className="py-6 text-center text-xs text-slate-500">
+                      Belum ada mutasi rekening bank pada {formatMonthLabel(selectedMonth)}.
+                    </p>
+                  )}
+                  <div className="rounded-lg border border-slate-300 bg-slate-50 p-3 min-w-0">
+                    <p className="text-[11px] font-bold text-slate-700">Jumlah &amp; Saldo Akhir Buku Bank ({formatMonthLabel(selectedMonth)})</p>
+                    <p className="text-xs text-emerald-700 mt-1">Masuk: <span className="num-amount font-semibold">{formatIDR(bankLedger.totalIncome)}</span></p>
+                    <p className="text-xs text-red-700">Keluar: <span className="num-amount font-semibold">{formatIDR(bankLedger.totalExpense)}</span></p>
+                    <p className="text-sm text-slate-900 mt-1">Saldo akhir: <span className="num-amount font-bold">{formatIDR(bankLedger.closingBalance)}</span></p>
+                  </div>
                 </div>
               </div>
             )}

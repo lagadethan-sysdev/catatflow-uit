@@ -298,7 +298,8 @@ export function AuditView() {
         </div>
 
         {viewMode === 'audit' ? (
-          <div className="overflow-x-auto mt-4">
+          <>
+          <div className="hidden sm:block overflow-x-auto mt-4">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
@@ -341,8 +342,33 @@ export function AuditView() {
               </tbody>
             </table>
           </div>
+          <div className="sm:hidden space-y-2 mt-4">
+            {filteredLogs.map((log) => (
+              <div key={log.id} className="rounded-lg border border-slate-200 bg-white p-3 min-w-0">
+                <div className="flex items-start justify-between gap-2 min-w-0">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[#0F3D73] leading-snug">{ACTION_LABELS[log.action]}</p>
+                    <p className="text-[11px] text-slate-600 leading-snug">{log.summary}</p>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      {log.actorName} · {ROLE_LABELS[log.actorRole]}
+                    </p>
+                    <p className="text-[11px] num-amount text-slate-400">{formatDateID(log.createdAt)} · {formatTimeID(log.createdAt)}</p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    {log.amount > 0 && <p className="num-amount text-sm font-bold text-slate-900">{formatIDR(log.amount)}</p>}
+                    <IntegrityCell verdict={verifiedLogs[log.id]} verifying={verifying} />
+                  </div>
+                </div>
+              </div>
+            ))}
+            {filteredLogs.length === 0 && (
+              <p className="py-6 text-center text-xs text-slate-500">Belum ada catatan audit yang cocok.</p>
+            )}
+          </div>
+          </>
         ) : (
-          <div className="overflow-x-auto mt-4">
+          <>
+          <div className="hidden sm:block overflow-x-auto mt-4">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
@@ -388,6 +414,28 @@ export function AuditView() {
               </tbody>
             </table>
           </div>
+          <div className="sm:hidden space-y-2 mt-4">
+            {paymentHistory.map((tx) => (
+              <div key={tx.id} className="rounded-lg border border-slate-200 bg-white p-3 min-w-0">
+                <div className="flex items-start justify-between gap-2 min-w-0">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-xs text-slate-900 leading-snug">{tx.categoryName}</p>
+                    <p className="text-[11px] text-slate-600 leading-snug">{tx.description}</p>
+                    <p className="text-[11px] font-mono text-slate-400 mt-0.5">{formatDateID(tx.date)} · {tx.referenceNo}</p>
+                    <p className="text-[11px] uppercase text-slate-400">{tx.paymentMethod} · {tx.recordedByName}</p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p className="num-amount text-sm font-bold text-emerald-700">{formatIDR(tx.amount)}</p>
+                    <IntegrityCell verdict={verifiedPayments[tx.id]} verifying={verifying} />
+                  </div>
+                </div>
+              </div>
+            ))}
+            {paymentHistory.length === 0 && (
+              <p className="py-6 text-center text-xs text-slate-500">Belum ada histori pembayaran iuran taruna.</p>
+            )}
+          </div>
+          </>
         )}
       </section>
     </div>

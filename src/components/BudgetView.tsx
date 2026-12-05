@@ -133,7 +133,7 @@ export function BudgetView() {
           </p>
         )}
 
-        <div className="overflow-x-auto mt-4">
+        <div className="hidden sm:block overflow-x-auto mt-4">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
@@ -212,6 +212,62 @@ export function BudgetView() {
               )}
             </tbody>
           </table>
+        </div>
+        <div className="sm:hidden space-y-2 mt-4">
+          {recap.budgetRows.map((row) => {
+            const barWidth = Math.min(100, row.absorptionPercent);
+            const statusColor =
+              row.statusLabel === 'Melebihi Pagu'
+                ? 'text-red-700'
+                : row.statusLabel === 'Mendekati Pagu'
+                  ? 'text-amber-700'
+                  : 'text-emerald-700';
+            const barColor =
+              row.statusLabel === 'Melebihi Pagu'
+                ? 'bg-red-600'
+                : row.statusLabel === 'Mendekati Pagu'
+                  ? 'bg-amber-600'
+                  : 'bg-[#0F3D73]';
+            return (
+              <div key={row.budgetId} className="rounded-lg border border-slate-200 bg-white p-3 space-y-2 min-w-0">
+                <div className="flex items-start justify-between gap-2 min-w-0">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-xs text-slate-900 leading-snug">{row.categoryName}</p>
+                    <p className="text-[11px] text-slate-500">{row.type === 'pemasukan' ? 'Target Pemasukan' : 'Pagu Pengeluaran'}</p>
+                    {row.notes && <p className="text-[11px] text-slate-400">{row.notes}</p>}
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p className="num-amount text-sm font-bold text-slate-900">{formatIDR(row.realizedAmount)}</p>
+                    <p className="text-[11px] text-slate-500 num-amount">Pagu: {formatIDR(row.allocatedAmount)}</p>
+                    <p className="text-[11px] text-slate-500 num-amount">Selisih: {formatIDR(row.varianceAmount)}</p>
+                  </div>
+                </div>
+                <div>
+                  <div className="flex items-center justify-between text-[11px] mb-1">
+                    <span className={'font-semibold ' + statusColor}>{row.statusLabel}</span>
+                    <span className="num-amount text-slate-600">{row.absorptionPercent}%</span>
+                  </div>
+                  <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                    <div className={'h-full ' + barColor} style={{ width: String(barWidth) + '%' }} />
+                  </div>
+                </div>
+                {canManage && (
+                  <button
+                    type="button"
+                    onClick={() => openModal(row.categoryId)}
+                    className="w-full px-3 py-2.5 text-xs font-semibold text-[#0F3D73] bg-slate-50 border border-slate-300 rounded-md min-h-[40px]"
+                  >
+                    Ubah Pagu
+                  </button>
+                )}
+              </div>
+            );
+          })}
+          {recap.budgetRows.length === 0 && (
+            <p className="py-6 text-center text-xs text-slate-500">
+              Belum ada pagu anggaran ditetapkan untuk periode {formatMonthLabel(selectedMonth)}.
+            </p>
+          )}
         </div>
       </section>
 

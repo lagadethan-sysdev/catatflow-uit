@@ -847,7 +847,7 @@ export function CadetDuesView() {
 
         {/* TAB 1: Tagihan & Cicilan */}
         {subTab === 'tagihan' && (
-          <div className="overflow-x-auto">
+          <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
@@ -1035,6 +1035,102 @@ export function CadetDuesView() {
             </table>
           </div>
         )}
+        {subTab === 'tagihan' && (
+          <div className="sm:hidden space-y-2">
+            {filteredInvoices.map((inv) => {
+              const disc = getInvoiceDiscount(inv);
+              const net = getInvoiceNetAmount(inv);
+              const remaining = getInvoiceRemaining(inv);
+              const aging = classifyArrearsAging(inv, todayIso);
+              const isOverdue = remaining > 0 && aging.overdueDays > 0;
+              const cadet = cadetMap.get(inv.cadetId);
+              return (
+                <div key={inv.id} className="rounded-lg border border-slate-200 bg-white p-3 space-y-2 min-w-0">
+                  <div className="flex items-start justify-between gap-2 min-w-0">
+                    <div className="min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => setPaymentCardCadetId(inv.cadetId)}
+                        className="font-semibold text-xs text-slate-900 hover:text-[#0F3D73] text-left leading-snug"
+                      >
+                        {inv.cadetName}
+                      </button>
+                      <p className="text-[11px] text-slate-500">{inv.categoryName} · {formatInvoicePeriodLabel(inv, categoryMap.get(inv.categoryId))}</p>
+                      <p className="text-[11px] text-slate-400 font-mono">{inv.cadetNis} · {inv.className}</p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="num-amount text-sm font-bold text-slate-900">{formatIDR(remaining)}</p>
+                      <p className="text-[11px] text-emerald-700 num-amount">Bayar: {formatIDR(inv.paidAmount)}</p>
+                      <p className="text-[11px] text-slate-400 num-amount">Total: {formatIDR(net)}</p>
+                    </div>
+                  </div>
+                  <p className={'text-[11px] font-semibold ' + (inv.status === 'lunas' ? 'text-emerald-700' : isOverdue ? 'text-orange-700' : 'text-amber-700')}>
+                    {inv.status === 'lunas' ? 'Lunas' : isOverdue ? aging.label : inv.status === 'cicilan' ? 'Cicilan Berjalan' : 'Belum Bayar'}
+                    <span className="text-slate-400 font-normal"> · JT {formatDateID(inv.dueDate)}{inv.waSentCount > 0 ? ' · WA ' + inv.waSentCount + 'x' : ''}</span>
+                  </p>
+                  {disc > 0 && <p className="text-[11px] text-[#0F3D73]">Keringanan: -{formatIDR(disc)}</p>}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {canPay && remaining > 0 && (
+                      <button type="button" onClick={() => openPayModal(inv)} className="inline-flex items-center gap-1 px-2.5 py-2 text-[11px] font-semibold text-white bg-[#0B1F3A] rounded-md min-h-[40px]">
+                        <Wallet className="w-3.5 h-3.5" aria-hidden="true" />Cicilan
+                      </button>
+                    )}
+                    {canManageInvoices && remaining > 0 && (
+                      <button type="button" onClick={() => openDiscountModal(inv)} className="inline-flex items-center gap-1 px-2.5 py-2 text-[11px] font-medium text-[#0F3D73] bg-slate-50 border border-slate-300 rounded-md min-h-[40px]">
+                        <Award className="w-3.5 h-3.5" aria-hidden="true" />Keringanan
+                      </button>
+                    )}
+                    {canSendWa && remaining > 0 && cadet && (
+                      <button type="button" onClick={() => openWhatsAppModal(cadet, 'single_invoice', inv)} className="inline-flex items-center gap-1 px-2.5 py-2 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md min-h-[40px]">
+                        <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />WA
+                      </button>
+                    )}
+                    {inv.paidAmount > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={async () =>
+                            (await loadPdfReports()).exportPaymentReceiptPDF({
+                              invoice: inv,
+                              cadet,
+                              paymentAmount: inv.paidAmount,
+                              referenceNo: 'KWT-' + inv.id.slice(-6).toUpperCase(),
+                              paymentMethod: 'TERCATAT',
+                              receiverName: currentUser?.displayName ?? 'Bendahara Sekolah',
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-2 text-[11px] font-medium text-slate-700 border border-slate-300 rounded-md min-h-[40px]"
+                        >
+                          <FileText className="w-3.5 h-3.5" aria-hidden="true" />Kwitansi
+                        </button>
+                        {canSendWa && cadet && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openWhatsAppReceiptModal({
+                                cadet,
+                                invoice: inv,
+                                paymentAmount: inv.paidAmount,
+                                referenceNo: 'KWT-' + inv.id.slice(-6).toUpperCase(),
+                                paymentMethod: 'TERCATAT',
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-2 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md min-h-[40px]"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />Kuitansi WA
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+            {filteredInvoices.length === 0 && (
+              <p className="py-6 text-center text-xs text-slate-500">Tidak ada tagihan yang sesuai dengan filter saat ini.</p>
+            )}
+          </div>
+        )}
 
         {/* TAB 2: Kelayakan Taruna & Wali Murid */}
 
@@ -1043,7 +1139,8 @@ export function CadetDuesView() {
             {titipanSummary.cadetCount === 0 ? (
               <p className="text-xs text-slate-500">Tidak ada saldo titipan yang tersedia. Semua uang di muka sudah terpakai atau direfund.</p>
             ) : (
-              <div className="overflow-x-auto border border-slate-200 rounded-lg">
+              <>
+              <div className="hidden sm:block overflow-x-auto border border-slate-200 rounded-lg">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
@@ -1099,12 +1196,51 @@ export function CadetDuesView() {
                   </tbody>
                 </table>
               </div>
+              <div className="sm:hidden space-y-2">
+                {cadetCredits
+                  .filter((c) => c.balance > 0)
+                  .sort((a, b) => b.balance - a.balance)
+                  .map((c) => {
+                    const cadet = cadetMap.get(c.cadetId);
+                    if (!cadet) return null;
+                    return (
+                      <div key={c.id} className="rounded-lg border border-slate-200 bg-white p-3 min-w-0">
+                        <div className="flex items-start justify-between gap-2 min-w-0">
+                          <div className="min-w-0">
+                            <button type="button" onClick={() => setPaymentCardCadetId(cadet.id)} className="font-semibold text-xs text-slate-900 hover:text-[#0F3D73] text-left">
+                              {cadet.fullName}
+                            </button>
+                            <p className="text-[11px] text-slate-500">{cadet.nis} · {cadet.className}</p>
+                            <p className="text-[11px] text-slate-500">{categoryMap.get(c.categoryId)?.name ?? c.categoryId}</p>
+                          </div>
+                          <p className="num-amount text-sm font-bold text-amber-700 whitespace-nowrap">{formatIDR(c.balance)}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPaymentCardCadetId(cadet.id);
+                            setRefundCatId(c.categoryId);
+                            setRefundAmount(String(c.balance));
+                            setRefundMethod('tunai');
+                            setRefundFundSourceId('');
+                            setRefundNotes('');
+                            setRefundError(null);
+                          }}
+                          className="mt-2 w-full px-3 py-2.5 text-xs font-semibold text-white bg-red-700 hover:bg-red-800 rounded-lg min-h-[40px]"
+                        >
+                          Kembalikan
+                        </button>
+                      </div>
+                    );
+                  })}
+              </div>
+              </>
             )}
           </div>
         )}
 
         {subTab === 'taruna' && (
-          <div className="overflow-x-auto">
+          <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
@@ -1247,6 +1383,96 @@ export function CadetDuesView() {
                 )}
               </tbody>
             </table>
+          </div>
+        )}
+        {subTab === 'taruna' && (
+          <div className="sm:hidden space-y-2">
+            {filteredCadets.map((cadet) => {
+              const cl = clearances.get(cadet.id);
+              const eligible = cl?.canTakeExam ?? true;
+              return (
+                <div key={cadet.id} className="rounded-lg border border-slate-200 bg-white p-3 space-y-2 min-w-0">
+                  <div className="flex items-start justify-between gap-2 min-w-0">
+                    <div className="min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => setPaymentCardCadetId(cadet.id)}
+                        className="font-semibold text-xs text-slate-900 hover:text-[#0F3D73] text-left leading-snug"
+                      >
+                        {cadet.fullName}
+                      </button>
+                      {(titipanMap.get(cadet.id) ?? 0) > 0 && (
+                        <p className="inline-flex items-center px-1.5 py-0.5 mt-1 rounded bg-amber-100 text-amber-800 text-[11px] font-semibold">
+                          Titipan {formatIDR(titipanMap.get(cadet.id) ?? 0)}
+                        </p>
+                      )}
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        <span className="font-mono">{cadet.nis}</span> · {cadet.className} · {cadet.major}
+                      </p>
+                      <p className="text-[11px] text-slate-500">{cadet.guardianName}</p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className={'num-amount text-sm font-bold ' + (eligible ? 'text-emerald-700' : 'text-red-700')}>
+                        {formatIDR(cl?.totalArrears ?? 0)}
+                      </p>
+                      <p className="text-[11px] font-semibold text-slate-600">
+                        {canManageMaster && cadet.status !== 'aktif' ? cadet.status.replace('_', ' ') : eligible ? 'Memenuhi Syarat' : 'Tertahan'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setPaymentCardCadetId(cadet.id)}
+                      className="inline-flex items-center gap-1 px-2.5 py-2 text-[11px] font-semibold text-[#0B1F3A] bg-slate-100 rounded-md min-h-[40px]"
+                    >
+                      <CreditCard className="w-3.5 h-3.5" aria-hidden="true" />Kartu Bayar
+                    </button>
+                    {canSendWa && !eligible && (
+                      <button
+                        type="button"
+                        onClick={() => openWhatsAppModal(cadet, 'periodic_arrears')}
+                        className="inline-flex items-center gap-1 px-2.5 py-2 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md min-h-[40px]"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />WA Berkala
+                      </button>
+                    )}
+                    {cl && (
+                      <button
+                        type="button"
+                        onClick={async () =>
+                          (await loadPdfReports()).exportClearanceCertificatePDF(
+                            cadet,
+                            cl,
+                            'Ujian Semester',
+                            currentUser?.displayName ?? 'Bendahara Sekolah'
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-2 text-[11px] font-medium text-slate-700 border border-slate-300 rounded-md min-h-[40px]"
+                      >
+                        <FileDown className="w-3.5 h-3.5" aria-hidden="true" />Surat Kelayakan
+                      </button>
+                    )}
+                    {canManageMaster && (
+                      <select
+                        aria-label={"Ubah status taruna " + cadet.fullName}
+                        value={cadet.status}
+                        onChange={(e) => void updateCadetStatus(cadet.id, e.target.value as Cadet['status'])}
+                        className="px-2 py-2 text-[11px] bg-white border border-slate-300 rounded-md min-h-[40px] max-w-[150px]"
+                      >
+                        <option value="aktif">Aktif</option>
+                        <option value="pkl_kapal">PKL di Kapal</option>
+                        <option value="pindah">Pindah Sekolah</option>
+                        <option value="lulus">Lulus</option>
+                      </select>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+            {filteredCadets.length === 0 && (
+              <p className="py-6 text-center text-xs text-slate-500">Tidak ada data taruna yang sesuai dengan pencarian saat ini.</p>
+            )}
           </div>
         )}
       </section>
@@ -2037,7 +2263,7 @@ export function CadetDuesView() {
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
                   Rincian Kewajiban Iuran ({paymentCardInvoices.length})
                 </h4>
-                <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                <div className="hidden sm:block overflow-x-auto border border-slate-200 rounded-lg">
                   <table className="w-full min-w-[560px] text-left border-collapse text-xs">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
@@ -2099,6 +2325,34 @@ export function CadetDuesView() {
                     </tbody>
                   </table>
                 </div>
+                <div className="sm:hidden space-y-2">
+                  {paymentCardInvoices.map((inv) => {
+                    const disc = getInvoiceDiscount(inv);
+                    const rem = getInvoiceRemaining(inv);
+                    const ag = classifyArrearsAging(inv, todayIso);
+                    return (
+                      <div key={inv.id} className="rounded-lg border border-slate-200 bg-white p-3 min-w-0">
+                        <div className="flex items-start justify-between gap-2 min-w-0">
+                          <div className="min-w-0">
+                            <p className="font-semibold text-xs text-slate-900 leading-snug">{inv.categoryName}</p>
+                            <p className="text-[11px] text-slate-500">{formatInvoicePeriodLabel(inv, categoryMap.get(inv.categoryId))}</p>
+                            <p className="text-[11px] text-slate-400 num-amount">
+                              Pokok {formatIDR(inv.totalAmount)}{disc > 0 ? ' · Keringanan ' + formatIDR(disc) : ''}
+                            </p>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <p className={'num-amount text-sm font-bold ' + (rem === 0 ? 'text-slate-900' : 'text-red-700')}>{formatIDR(rem)}</p>
+                            <p className="text-[11px] text-emerald-700 num-amount">Bayar: {formatIDR(inv.paidAmount)}</p>
+                            <p className="text-[11px] font-semibold">{rem === 0 ? 'Lunas' : ag.label}</p>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {paymentCardInvoices.length === 0 && (
+                    <p className="py-6 text-center text-xs text-slate-500">Belum ada tagihan tercatat untuk taruna ini.</p>
+                  )}
+                </div>
               </div>
 
 
@@ -2111,7 +2365,8 @@ export function CadetDuesView() {
                   {cadetCredits.filter((c) => c.cadetId === paymentCardCadet.id && c.balance > 0).length === 0 ? (
                     <p className="text-xs text-slate-500">Tidak ada saldo titipan yang tersedia.</p>
                   ) : (
-                    <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                    <>
+                    <div className="hidden sm:block overflow-x-auto border border-slate-200 rounded-lg">
                       <table className="w-full text-left border-collapse text-xs">
                         <thead>
                           <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
@@ -2150,6 +2405,33 @@ export function CadetDuesView() {
                         </tbody>
                       </table>
                     </div>
+                    <div className="sm:hidden space-y-2">
+                      {cadetCredits
+                        .filter((c) => c.cadetId === paymentCardCadet.id && c.balance > 0)
+                        .map((c) => (
+                          <div key={c.id} className="rounded-lg border border-slate-200 bg-white p-3 min-w-0">
+                            <div className="flex items-center justify-between gap-2 min-w-0">
+                              <p className="font-medium text-xs text-slate-900 truncate">{categoryMap.get(c.categoryId)?.name ?? c.categoryId}</p>
+                              <p className="num-amount text-sm font-bold text-amber-700 whitespace-nowrap">{formatIDR(c.balance)}</p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRefundCatId(c.categoryId);
+                                setRefundAmount(String(c.balance));
+                                setRefundMethod('tunai');
+                                setRefundFundSourceId('');
+                                setRefundNotes('');
+                                setRefundError(null);
+                              }}
+                              className="mt-2 w-full px-3 py-2.5 text-xs font-semibold text-white bg-red-700 hover:bg-red-800 rounded-lg min-h-[40px]"
+                            >
+                              Kembalikan
+                            </button>
+                          </div>
+                        ))}
+                    </div>
+                    </>
                   )}
                 </div>
               )}
@@ -2243,7 +2525,7 @@ export function CadetDuesView() {
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
                   Riwayat Transaksi Pembayaran ({paymentCardTransactions.length})
                 </h4>
-                <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                <div className="hidden sm:block overflow-x-auto border border-slate-200 rounded-lg">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
@@ -2277,6 +2559,27 @@ export function CadetDuesView() {
                       )}
                     </tbody>
                   </table>
+                </div>
+                <div className="sm:hidden space-y-2">
+                  {paymentCardTransactions.map((tx) => (
+                    <div key={tx.id} className="rounded-lg border border-slate-200 bg-white p-3 min-w-0">
+                      <div className="flex items-start justify-between gap-2 min-w-0">
+                        <div className="min-w-0">
+                          <p className="text-[11px] text-slate-600 leading-snug">{tx.description}</p>
+                          <p className="text-[11px] font-mono text-slate-400 mt-0.5">
+                            {formatDateID(tx.date)} · {tx.referenceNo}
+                          </p>
+                          <p className="text-[11px] uppercase text-slate-400">{tx.paymentMethod}</p>
+                        </div>
+                        <p className={'num-amount text-sm font-bold whitespace-nowrap ' + (tx.type === 'pengeluaran' ? 'text-red-700' : 'text-emerald-700')}>
+                          {tx.type === 'pengeluaran' ? '-' : ''}{formatIDR(tx.amount)}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                  {paymentCardTransactions.length === 0 && (
+                    <p className="py-6 text-center text-xs text-slate-500">Belum ada transaksi pembayaran tercatat.</p>
+                  )}
                 </div>
               </div>
             </div>
