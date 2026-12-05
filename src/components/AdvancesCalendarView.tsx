@@ -264,11 +264,11 @@ export function AdvancesCalendarView() {
     <div className="space-y-6">
       {/* Module Intro & Sub-tab Switcher */}
       <section className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="inline-flex max-w-full flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+        <div className="flex w-full max-w-full flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
           <button
             type="button"
             onClick={() => setActiveTab('panjar')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+            className={`inline-flex flex-1 items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
               activeTab === 'panjar' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -278,7 +278,7 @@ export function AdvancesCalendarView() {
           <button
             type="button"
             onClick={() => setActiveTab('kalender')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+            className={`inline-flex flex-1 items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
               activeTab === 'kalender' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
             }`}
           >

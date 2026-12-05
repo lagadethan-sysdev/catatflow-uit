@@ -628,11 +628,11 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
       {/* Toolbar & Ledger */}
       <section className="bg-white border border-slate-200 rounded-xl p-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-200">
-          <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg w-fit">
+          <div className="flex w-full max-w-full flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
             <button
               type="button"
               onClick={() => setViewTab('transaksi')}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              className={`flex-1 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                 viewTab === 'transaksi' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -641,7 +641,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
             <button
               type="button"
               onClick={() => setViewTab('bku')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              className={`inline-flex flex-1 items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                 viewTab === 'bku' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -651,7 +651,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
             <button
               type="button"
               onClick={() => setViewTab('bank')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              className={`inline-flex flex-1 items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                 viewTab === 'bank' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -661,7 +661,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
             <button
               type="button"
               onClick={() => setViewTab('tahun_ajaran')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              className={`inline-flex flex-1 items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                 viewTab === 'tahun_ajaran'
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -799,13 +799,13 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
 
             {/* Filter Bar */}
             <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 py-4">
-              <div className="inline-flex max-w-full flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+              <div className="flex w-full max-w-full flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
                 {(['semua', 'pemasukan', 'pengeluaran'] as const).map((t) => (
                   <button
                     key={t}
                     type="button"
                     onClick={() => setTypeFilter(t)}
-                    className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                    className={`flex-1 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                       typeFilter === t
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
@@ -1246,11 +1246,11 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
         {viewTab === 'bank' && (
           <div className="mt-5 space-y-5">
             <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-              <div className="inline-flex max-w-full flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+              <div className="flex w-full max-w-full flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
                 <button
                   type="button"
                   onClick={() => setBankSubTab('rekonsiliasi')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  className={`inline-flex flex-1 items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                     bankSubTab === 'rekonsiliasi'
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -1267,7 +1267,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                 <button
                   type="button"
                   onClick={() => setBankSubTab('buku')}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  className={`flex-1 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                     bankSubTab === 'buku'
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
