@@ -79,7 +79,7 @@ export function CadetDuesView() {
   } = useFinance();
 
   const [subTab, setSubTab] = useState<'tagihan' | 'taruna' | 'titipan'>('tagihan');
-  const [titipanOnly, setTitipanOnly] = useState(false);
+
   const [statusFilter, setStatusFilter] = useState<'semua' | InvoiceStatus>('semua');
   const [agingFilter, setAgingFilter] = useState<'semua' | Exclude<ArrearsAgingBucket, 'lancar'>>('semua');
   const [searchQuery, setSearchQuery] = useState('');
@@ -223,7 +223,7 @@ export function CadetDuesView() {
     const q = searchQuery.trim().toLowerCase();
     return invoices
       .filter((inv) => {
-        if (titipanOnly && !titipanMap.has(inv.cadetId)) return false;
+
         if (statusFilter !== 'semua' && inv.status !== statusFilter) return false;
         if (agingFilter !== 'semua') {
           const aging = classifyArrearsAging(inv, todayIso);
@@ -244,12 +244,12 @@ export function CadetDuesView() {
         const order: Record<InvoiceStatus, number> = { belum_bayar: 0, cicilan: 1, lunas: 2 };
         return order[a.status] - order[b.status] || a.dueDate.localeCompare(b.dueDate);
       });
-  }, [invoices, statusFilter, agingFilter, todayIso, searchQuery, titipanOnly, titipanMap]);
+  }, [invoices, statusFilter, agingFilter, todayIso, searchQuery, titipanMap]);
 
   const filteredCadets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return cadets.filter((c) => {
-      if (titipanOnly && !titipanMap.has(c.id)) return false;
+
       if (
         q &&
         !c.fullName.toLowerCase().includes(q) &&
@@ -261,7 +261,7 @@ export function CadetDuesView() {
       }
       return true;
     });
-  }, [cadets, searchQuery, titipanOnly, titipanMap]);
+  }, [cadets, searchQuery, titipanMap]);
 
   const activeFundSources = useMemo(
     () => fundSources.filter((f) => f.active),
@@ -780,14 +780,10 @@ export function CadetDuesView() {
         )}
 
         {/* Search & Status Filter */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-4">
-          <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
-            <input type="checkbox" checked={titipanOnly} onChange={(e) => setTitipanOnly(e.target.checked)} />
-            Hanya taruna yang punya saldo titipan
-          </label>
+        <div className="flex flex-col gap-2.5 py-4">
           {subTab === 'tagihan' ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex max-w-full flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+            <div className="flex flex-col gap-2.5">
+              <div className="flex w-full max-w-full items-center gap-1 p-1 bg-slate-100 rounded-lg sm:w-fit">
                 {(
                   [
                     { id: 'semua', label: 'Semua' },
@@ -800,7 +796,7 @@ export function CadetDuesView() {
                     key={tab.id}
                     type="button"
                     onClick={() => setStatusFilter(tab.id)}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                    className={`flex-1 px-3 py-1.5 text-center text-xs font-medium rounded-md transition-colors whitespace-nowrap sm:flex-none ${
                       statusFilter === tab.id
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
@@ -840,7 +836,7 @@ export function CadetDuesView() {
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari nama taruna, NIS, kelas..."
               aria-label="Cari taruna atau tagihan"
-              className="pl-9 pr-3 py-2 text-xs w-full sm:w-64 bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
+              className="pl-9 pr-3 py-2 text-xs w-full bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F3D73] lg:w-64"
             />
           </div>
         </div>
