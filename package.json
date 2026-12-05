@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "clean": "node -e \"for (const p of ['dist','server.js']) require('fs').rmSync(p,{recursive:true,force:true})\"",
     "lint": "tsc --noEmit && eslint \"src/**/*.{ts,tsx}\" firestore.rules",
-    "test": "tsx --test src/components/CurrencyInput.test.ts src/utils/financeRules.test.ts src/context/deleteAuditGuard.test.ts src/services/integrity.test.ts src/services/t2InvoiceGuard.test.ts src/services/t3AuditGuard.test.ts src/services/paymentFlowGuard.test.ts src/services/appCheckGuard.test.ts src/services/cloudErrorGuard.test.ts",
+    "test": "tsx --test src/components/CurrencyInput.test.ts src/utils/financeRules.test.ts src/utils/financeRules.property.test.ts src/context/deleteAuditGuard.test.ts src/services/integrity.test.ts src/services/t2InvoiceGuard.test.ts src/services/t3AuditGuard.test.ts src/services/paymentFlowGuard.test.ts src/services/appCheckGuard.test.ts src/services/cloudErrorGuard.test.ts",
     "test:rules": "eslint firestore.rules",
     "test:rules:emulator": "npx --yes firebase-tools@15.37.0 emulators:exec --only firestore --project demo-catatflow \"tsx --test src/firestore/rulesEmulator.test.ts\""
   },
@@ -33,6 +33,7 @@
     "@vitejs/plugin-react": "^6.1.1",
     "esbuild": "^0.28.0",
     "eslint": "^10.16.0",
+    "fast-check": "^4.11.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^6.0.3",
