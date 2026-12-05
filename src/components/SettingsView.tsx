@@ -745,7 +745,7 @@ export function SettingsView() {
                         <input
                           aria-label={`Tarif ${cat.name} untuk tahun masuk ${cohortYear}`}
                           inputMode="numeric"
-                          value={cohortAmountDrafts[cat.id] ?? String(cat.cohortAmounts?.[cohortYear] ?? cat.defaultAmount)}
+                          value={(() => { const raw = cohortAmountDrafts[cat.id] ?? String(cat.cohortAmounts?.[cohortYear] ?? cat.defaultAmount); return raw === '' ? '' : Number(raw).toLocaleString('id-ID'); })()}
                           onChange={(e) => setCohortAmountDrafts((prev) => ({ ...prev, [cat.id]: e.target.value.replace(/[^0-9]/g, '') }))}
                           className="w-28 rounded border border-slate-300 px-2 py-1 text-right text-xs"
                         />
