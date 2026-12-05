@@ -225,10 +225,7 @@ export function AuditView() {
             )}
           </div>
         </div>
-        <div className="flex items-center gap-2 text-xs font-mono text-slate-600 shrink-0">
-          <Lock className="w-4 h-4 text-emerald-700" aria-hidden="true" />
-          <span>SHA-256 · PII terisolasi</span>
-        </div>
+
       </section>
 
       <section className="bg-white border border-slate-200 rounded-xl p-6">
