@@ -985,13 +985,14 @@ export function SettingsView() {
                 <label htmlFor="cat-desc" className="block text-xs font-semibold text-slate-700 mb-1">
                   Deskripsi Singkat
                 </label>
-                <input
+                <textarea
                   id="cat-desc"
+                  rows={3}
                   maxLength={200}
                   value={catDesc}
                   onChange={(e) => setCatDesc(e.target.value)}
-                  placeholder="Keterangan peruntukan pos keuangan"
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                  placeholder="Keterangan peruntukan pos keuangan (maks. 200 karakter)"
+                  className="w-full px-3 py-2.5 text-sm leading-relaxed border border-slate-300 rounded-lg resize-y min-h-[96px] focus:outline-none focus:ring-2 focus:ring-[#0F3D73]/30 focus:border-[#0F3D73]"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
