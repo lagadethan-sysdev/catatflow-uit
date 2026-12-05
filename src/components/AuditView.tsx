@@ -11,7 +11,7 @@ import {
 } from '../services/integrity';
 import { AuditAction, ROLE_LABELS } from '../types/finance';
 import { formatDateID, formatIDR, formatTimeID } from '../utils/financeRules';
-import { exportAuditChainAnchorPDF } from '../utils/pdfReports';
+const loadPdfReports = () => import('../utils/pdfReports');
 
 const ACTION_LABELS: Record<AuditAction, string> = {
   catat_transaksi: 'Transaksi Arus Kas',
@@ -20,6 +20,7 @@ const ACTION_LABELS: Record<AuditAction, string> = {
   rekonsiliasi_bank: 'Verifikasi Transfer & Rekonsiliasi Bank',
   bayar_cicilan: 'Pembayaran / Cicilan',
   bayar_multi: 'Pembayaran Multi / Di Muka',
+  refund_titipan: 'Refund Saldo Titipan',
   buat_tagihan: 'Penerbitan Tagihan',
   keringanan_tagihan: 'Beasiswa / Keringanan',
   kirim_wa: 'Notifikasi WhatsApp',
@@ -174,7 +175,7 @@ export function AuditView() {
   const handleExportAnchor = async () => {
     setExportingAnchor(true);
     try {
-      await exportAuditChainAnchorPDF({
+      await (await loadPdfReports()).exportAuditChainAnchorPDF({
         logs: auditLogs,
         chainStatus: chainVerdict.status,
         chainDetail: chainVerdict.detail,

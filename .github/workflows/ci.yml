@@ -40,5 +40,5 @@ jobs:
       - name: Test aturan di emulator
         run: npm run test:rules:emulator
 
-      - name: Build produksi
+      - name: Build produksi dan batas ukuran bundle
         run: npm run build

@@ -40,6 +40,16 @@ export interface StandardCadetFeePreset {
 }
 
 /** Tarif resmi pemasukan dari taruna SMK Maritim Nusantara Kupang */
+export const STANDARD_CADET_ENTRY_YEAR_BASE = 2024;
+export const STANDARD_CADET_COHORT_BASE = 3;
+
+export function cadetCohortLabel(entryYear: number): string {
+  const cohortNumber = entryYear - STANDARD_CADET_ENTRY_YEAR_BASE + STANDARD_CADET_COHORT_BASE;
+  return Number.isInteger(entryYear) && entryYear >= 2000 && entryYear <= 2100 && cohortNumber > 0
+    ? `Angkatan ke-${cohortNumber}`
+    : `Angkatan ${entryYear}`;
+}
+
 export const STANDARD_CADET_FEE_PRESETS: readonly StandardCadetFeePreset[] = [
   {
     id: 'cat-spp',
@@ -139,6 +149,7 @@ export type AuditAction =
   | 'rekonsiliasi_bank'
   | 'bayar_cicilan'
   | 'bayar_multi'
+  | 'refund_titipan'
   | 'buat_tagihan'
   | 'keringanan_tagihan'
   | 'kirim_wa'
@@ -211,6 +222,7 @@ export interface Category {
   isRoutine: boolean;
   dueDay: number; // 0 if non-routine, 1..28 for monthly due day
   defaultAmount: number;
+  cohortAmounts?: Record<string, number>;
   billingCycle?: BillingCycle;
   active: boolean;
   description: string;
@@ -257,6 +269,7 @@ export interface Cadet {
   className: string;
   major: CadetMajor;
   guardianName: string;
+  entryYear?: number;
   /**
    * Nomor WhatsApp wali murid.
    *
@@ -672,7 +685,7 @@ export type PermissionKey =
 export const ROLE_LABELS: Record<UserRole, string> = {
   admin: 'Admin Sistem',
   bendahara: 'Bendahara Sekolah',
-  staf: 'Staf Administrasi',
+  staf: 'Staf Administrasi (Wakil Bendahara)',
   auditor: 'Auditor Internal',
 };
 
@@ -680,7 +693,10 @@ export const ROLE_LABELS: Record<UserRole, string> = {
  * Strict Segregation of Duties:
  * - Admin Sistem: creates staff accounts by role, manages master data (kelas & taruna) and categories.
  * - Bendahara Sekolah: executes all daily financial input (arus kas, tagihan/cicilan taruna, pagu anggaran, WA, koreksi kas, saldo awal).
- * - Staf Administrasi: assists with WA reminders and read-only operational views.
+ * - Staf Administrasi (Wakil Bendahara): menerima pembayaran TUNAI dari orang tua
+ *   (cicilan per-tagihan maupun multi-tagihan lump sum) saat bendahara berhalangan,
+ *   kirim WA pengingat/kuitansi, dan cetak PDF. Transfer/QRIS, refund titipan,
+ *   koreksi, dan kelola master tetap eksklusif Bendahara.
  * - Auditor Internal: full read-only audit & PDF reporting access.
  */
 export const ROLE_PERMISSIONS: Record<UserRole, Record<PermissionKey, boolean>> = {
@@ -715,7 +731,10 @@ export const ROLE_PERMISSIONS: Record<UserRole, Record<PermissionKey, boolean>> 
   staf: {
     view_all: true,
     record_cashflow: false,
-    record_installment: false,
+    // Staf = Wakil Bendahara (kasir tunai): menerima tunai + multi tunai
+    // dari orang tua saat bendahara berhalangan (sakit/kegiatan luar).
+    // Transfer/QRIS, refund, koreksi, dan kelola master tetap Bendahara.
+    record_installment: true,
     manage_invoices: false,
     manage_budgets: false,
     send_wa_reminder: true,

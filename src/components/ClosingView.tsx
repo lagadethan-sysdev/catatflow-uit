@@ -23,7 +23,7 @@ import {
   formatMonthLabel,
   getTodayISO,
 } from '../utils/financeRules';
-import { exportCashInspectionMinutesPDF } from '../utils/pdfReports';
+const loadPdfReports = () => import('../utils/pdfReports');
 
 const DENOMINATIONS = [
   { label: 'Rp 100.000', value: 100000 },
@@ -260,8 +260,8 @@ export function ClosingView() {
 
         <button
           type="button"
-          onClick={() =>
-            exportCashInspectionMinutesPDF(
+          onClick={async () =>
+            (await loadPdfReports()).exportCashInspectionMinutesPDF(
               buildPrintableClosing(),
               fundBalances,
               treasurerName || currentUser?.displayName || 'Bendahara Sekolah'
@@ -637,8 +637,8 @@ export function ClosingView() {
 
             <button
               type="button"
-              onClick={() =>
-                exportCashInspectionMinutesPDF(
+              onClick={async () =>
+                (await loadPdfReports()).exportCashInspectionMinutesPDF(
                   buildPrintableClosing(),
                   fundBalances,
                   treasurerName || currentUser?.displayName || 'Bendahara Sekolah'
@@ -763,8 +763,8 @@ export function ClosingView() {
                     <td className="py-3 px-3 text-right whitespace-nowrap">
                       <button
                         type="button"
-                        onClick={() =>
-                          exportCashInspectionMinutesPDF(
+                        onClick={async () =>
+                          (await loadPdfReports()).exportCashInspectionMinutesPDF(
                             item,
                             computeFundBalances(fundSources, cashflows, item.periodMonth),
                             item.treasurerName || currentUser?.displayName || 'Bendahara Sekolah'

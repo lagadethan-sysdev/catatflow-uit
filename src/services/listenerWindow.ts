@@ -43,6 +43,18 @@ export const LISTENER_WINDOW: Record<string, ListenerWindowConfig> = {
     label: 'jejak audit',
     affectsTotals: false,
   },
+  cadets: {
+    limit: 1000,
+    orderBy: 'fullName',
+    label: 'data taruna',
+    affectsTotals: false,
+  },
+  cadetContacts: {
+    limit: 1000,
+    orderBy: 'updatedAt',
+    label: 'kontak wali taruna',
+    affectsTotals: false,
+  },
   bankStatements: {
     limit: 1000,
     orderBy: 'date',
@@ -52,7 +64,8 @@ export const LISTENER_WINDOW: Record<string, ListenerWindowConfig> = {
 };
 
 /** Tambahan dokumen setiap kali pengguna menekan "muat lebih banyak". */
-export const PAGE_STEP = 2000;
+export const PAGE_STEP = 1000;
+export const MAX_WINDOW_SIZE = 50000;
 
 export function initialWindowLimits(): Record<string, number> {
   const result: Record<string, number> = {};

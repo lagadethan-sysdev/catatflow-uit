@@ -1,3 +1,4 @@
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -16,12 +17,14 @@ function cashflowCreateBlock(): string {
   return rules.slice(start, end);
 }
 
-test('T-2: staf tidak boleh membuat cashflow penerimaan sama sekali', () => {
+test('T-2: staf Wakil Bendahara hanya tunai (transfer eksklusif bendahara)', () => {
   const block = cashflowCreateBlock();
-  assert.equal(block.includes("incoming().type == 'pemasukan' && incoming().invoiceId.size() > 0"), false);
-  assert.equal(block.includes('isStaf()'), false);
+  // Staf boleh menulis penerimaan TUNAI; transfer/QRIS ditolak.
+  assert.match(block, /isStaf\(\)/);
+  assert.match(block, /incoming\(\)\.paymentMethod == 'tunai'/);
+  assert.match(block, /incoming\(\)\.cadetId\.size\(\) > 0/);
   assert.match(block, /isBendahara\(\)/);
-  // Helper relasional lama tidak dipakai lagi setelah jalur staf ditutup.
+  // Helper relasional lama tidak dipakai lagi setelah jalur staf dibuka (tunai).
   assert.equal(rules.includes('isLinkedInvoiceValidForReceipt'), false);
   assert.equal(rules.includes('isLinkedInvoiceDataValid'), false);
 });

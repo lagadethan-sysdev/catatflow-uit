@@ -41,6 +41,7 @@ import {
   formatInvoicePeriodLabel,
   formatMonthLabel,
   getAcademicYearLabel,
+  getCadetCategoryAmount,
   getCategoryBillingCycle,
   getInvoiceDiscount,
   getInvoiceNetAmount,
@@ -53,12 +54,7 @@ import {
   validateTransactionProof,
 } from '../utils/financeRules';
 import { compressProofImage } from '../utils/imageProof';
-import {
-  exportArrearsReportPDF,
-  exportCadetPaymentCardPDF,
-  exportClearanceCertificatePDF,
-  exportPaymentReceiptPDF,
-} from '../utils/pdfReports';
+const loadPdfReports = () => import('../utils/pdfReports');
 
 export function CadetDuesView() {
   const {
@@ -77,11 +73,13 @@ export function CadetDuesView() {
     generateAnnualCadetInvoices,
     recordInstallment,
     recordMultiPayment,
+    recordTitipanRefund,
     cadetCredits,
     logWhatsAppSent,
   } = useFinance();
 
-  const [subTab, setSubTab] = useState<'tagihan' | 'taruna'>('tagihan');
+  const [subTab, setSubTab] = useState<'tagihan' | 'taruna' | 'titipan'>('tagihan');
+  const [titipanOnly, setTitipanOnly] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'semua' | InvoiceStatus>('semua');
   const [agingFilter, setAgingFilter] = useState<'semua' | Exclude<ArrearsAgingBucket, 'lancar'>>('semua');
   const [searchQuery, setSearchQuery] = useState('');
@@ -190,6 +188,8 @@ export function CadetDuesView() {
 
   const categoryMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const cadetMap = useMemo(() => new Map(cadets.map((c) => [c.id, c])), [cadets]);
+  const selectedCadetForInvoice = cadets.find((cadet) => cadet.id === iCadetId);
+  const selectedCategoryForInvoice = incomeCategories.find((category) => category.id === iCatId);
   const todayIso = getTodayISO();
   const activeAcademicYearLabel = getAcademicYearLabel(selectedMonth);
 
@@ -198,10 +198,32 @@ export function CadetDuesView() {
     [invoices, todayIso]
   );
 
+  const titipanMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const c of cadetCredits) {
+      if (c.balance > 0) map.set(c.cadetId, (map.get(c.cadetId) ?? 0) + c.balance);
+    }
+    return map;
+  }, [cadetCredits]);
+
+  const titipanSummary = useMemo(() => {
+    const byCadet = new Map<string, { total: number; rows: Array<{ categoryId: string; balance: number }> }>();
+    for (const c of cadetCredits) {
+      if (c.balance <= 0) continue;
+      const entry = byCadet.get(c.cadetId) ?? { total: 0, rows: [] };
+      entry.total += c.balance;
+      entry.rows.push({ categoryId: c.categoryId, balance: c.balance });
+      byCadet.set(c.cadetId, entry);
+    }
+    const total = [...byCadet.values()].reduce((sum, v) => sum + v.total, 0);
+    return { byCadet, cadetCount: byCadet.size, total };
+  }, [cadetCredits]);
+
   const filteredInvoices = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return invoices
       .filter((inv) => {
+        if (titipanOnly && !titipanMap.has(inv.cadetId)) return false;
         if (statusFilter !== 'semua' && inv.status !== statusFilter) return false;
         if (agingFilter !== 'semua') {
           const aging = classifyArrearsAging(inv, todayIso);
@@ -222,11 +244,12 @@ export function CadetDuesView() {
         const order: Record<InvoiceStatus, number> = { belum_bayar: 0, cicilan: 1, lunas: 2 };
         return order[a.status] - order[b.status] || a.dueDate.localeCompare(b.dueDate);
       });
-  }, [invoices, statusFilter, agingFilter, todayIso, searchQuery]);
+  }, [invoices, statusFilter, agingFilter, todayIso, searchQuery, titipanOnly, titipanMap]);
 
   const filteredCadets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return cadets.filter((c) => {
+      if (titipanOnly && !titipanMap.has(c.id)) return false;
       if (
         q &&
         !c.fullName.toLowerCase().includes(q) &&
@@ -238,7 +261,7 @@ export function CadetDuesView() {
       }
       return true;
     });
-  }, [cadets, searchQuery]);
+  }, [cadets, searchQuery, titipanOnly, titipanMap]);
 
   const activeFundSources = useMemo(
     () => fundSources.filter((f) => f.active),
@@ -462,10 +485,48 @@ export function CadetDuesView() {
       .filter((i) => i.cadetId === paymentCardCadetId)
       .sort((a, b) => a.periodMonth.localeCompare(b.periodMonth));
   }, [invoices, paymentCardCadetId]);
+  // Refund Saldo Titipan
+  const [refundCatId, setRefundCatId] = useState<string | null>(null);
+  const [refundAmount, setRefundAmount] = useState('');
+  const [refundMethod, setRefundMethod] = useState<PaymentMethod>('tunai');
+  const [refundFundSourceId, setRefundFundSourceId] = useState('');
+  const [refundNotes, setRefundNotes] = useState('');
+  const [refundError, setRefundError] = useState<string | null>(null);
+  const [refundSubmitting, setRefundSubmitting] = useState(false);
+  const refundCredit = paymentCardCadetId && refundCatId
+    ? (cadetCredits.find((c) => c.cadetId === paymentCardCadetId && c.categoryId === refundCatId) ?? null)
+    : null;
+  const handleRefundSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!paymentCardCadetId || !refundCatId) return;
+    setRefundError(null);
+    setRefundSubmitting(true);
+    try {
+      const res = await recordTitipanRefund({
+        cadetId: paymentCardCadetId,
+        categoryId: refundCatId,
+        amount: Math.round(Number(refundAmount) || 0),
+        paymentMethod: refundMethod,
+        fundSourceId: refundFundSourceId || undefined,
+        notes: refundNotes,
+        idempotencyKey: `refund-${paymentCardCadetId}-${refundCatId}-${Date.now()}`,
+      });
+      if (!res.ok) {
+        setRefundError(res.error ?? 'Gagal menyimpan refund titipan.');
+      } else {
+        setRefundCatId(null);
+        setRefundAmount('');
+        setRefundNotes('');
+      }
+    } finally {
+      setRefundSubmitting(false);
+    }
+  };
+
   const paymentCardTransactions = useMemo(() => {
     if (!paymentCardCadetId) return [];
     return cashflows
-      .filter((tx) => tx.cadetId === paymentCardCadetId && tx.type === 'pemasukan')
+      .filter((tx) => tx.cadetId === paymentCardCadetId)
       .sort((a, b) => b.date.localeCompare(a.date));
   }, [cashflows, paymentCardCadetId]);
 
@@ -490,8 +551,8 @@ export function CadetDuesView() {
         </div>
         <button
           type="button"
-          onClick={() =>
-            exportArrearsReportPDF(
+          onClick={async () =>
+            (await loadPdfReports()).exportArrearsReportPDF(
               cadets,
               invoices,
               clearances,
@@ -641,10 +702,17 @@ export function CadetDuesView() {
             >
               Kelayakan Taruna & Wali ({cadets.length})
             </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('titipan')}
+              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${subTab === 'titipan' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
+            >
+              Saldo Titipan ({titipanSummary.cadetCount} · {formatIDR(titipanSummary.total)})
+            </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {canManageInvoices && subTab === 'tagihan' && (
+            {(canManageInvoices || canPay) && subTab === 'tagihan' && (
               <>
                 <button
                   type="button"
@@ -678,10 +746,12 @@ export function CadetDuesView() {
                 <button
                   type="button"
                   onClick={() => {
-                    setICadetId(cadets[0]?.id ?? '');
+                    const firstCadet = cadets[0];
+                    setICadetId(firstCadet?.id ?? '');
                     const firstCat = incomeCategories[0];
                     setICatId(firstCat?.id ?? '');
-                    setIAmount(firstCat ? String(firstCat.defaultAmount || 250000) : '250000');
+                    const amount = firstCadet && firstCat ? getCadetCategoryAmount(firstCat, firstCadet.entryYear) : 0;
+                    setIAmount(String(amount || 250000));
                     const firstCycle = firstCat ? getCategoryBillingCycle(firstCat) : 'bulanan';
                     setIAllowInstallment(firstCycle !== 'saat_pkl');
                     setINotes(
@@ -711,6 +781,10 @@ export function CadetDuesView() {
 
         {/* Search & Status Filter */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-4">
+          <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+            <input type="checkbox" checked={titipanOnly} onChange={(e) => setTitipanOnly(e.target.checked)} />
+            Hanya taruna yang punya saldo titipan
+          </label>
           {subTab === 'tagihan' ? (
             <div className="flex flex-wrap items-center gap-2">
               <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg w-fit">
@@ -908,8 +982,8 @@ export function CadetDuesView() {
                             <>
                               <button
                                 type="button"
-                                onClick={() =>
-                                  exportPaymentReceiptPDF({
+                                onClick={async () =>
+                                  (await loadPdfReports()).exportPaymentReceiptPDF({
                                     invoice: inv,
                                     cadet,
                                     paymentAmount: inv.paidAmount,
@@ -963,6 +1037,72 @@ export function CadetDuesView() {
         )}
 
         {/* TAB 2: Kelayakan Taruna & Wali Murid */}
+
+        {subTab === 'titipan' && (
+          <div className="py-4">
+            {titipanSummary.cadetCount === 0 ? (
+              <p className="text-xs text-slate-500">Tidak ada saldo titipan yang tersedia. Semua uang di muka sudah terpakai atau direfund.</p>
+            ) : (
+              <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                      <th className="py-2 px-2.5">Taruna</th>
+                      <th className="py-2 px-2.5">Pos Titipan</th>
+                      <th className="py-2 px-2.5 text-right">Saldo</th>
+                      <th className="py-2 px-2.5 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {cadetCredits
+                      .filter((c) => c.balance > 0)
+                      .sort((a, b) => b.balance - a.balance)
+                      .map((c) => {
+                        const cadet = cadetMap.get(c.cadetId);
+                        if (!cadet) return null;
+                        return (
+                          <tr key={c.id}>
+                            <td className="py-2 px-2.5">
+                              <button
+                                type="button"
+                                onClick={() => setPaymentCardCadetId(cadet.id)}
+                                className="font-semibold text-slate-900 hover:text-[#0F3D73] hover:underline text-left"
+                              >
+                                {cadet.fullName}
+                              </button>
+                              <p className="text-[11px] text-slate-500 font-mono">{cadet.nis} · {cadet.className}</p>
+                            </td>
+                            <td className="py-2 px-2.5 font-medium text-slate-900">
+                              {categoryMap.get(c.categoryId)?.name ?? c.categoryId}
+                            </td>
+                            <td className="py-2 px-2.5 text-right num-amount whitespace-nowrap font-semibold">{formatIDR(c.balance)}</td>
+                            <td className="py-2 px-2.5 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPaymentCardCadetId(cadet.id);
+                                  setRefundCatId(c.categoryId);
+                                  setRefundAmount(String(c.balance));
+                                  setRefundMethod('tunai');
+                                  setRefundFundSourceId('');
+                                  setRefundNotes('');
+                                  setRefundError(null);
+                                }}
+                                className="px-2.5 py-1.5 text-xs font-semibold text-white bg-red-700 hover:bg-red-800 rounded-lg"
+                              >
+                                Kembalikan
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
         {subTab === 'taruna' && (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
@@ -991,6 +1131,11 @@ export function CadetDuesView() {
                         >
                           {cadet.fullName}
                         </button>
+                        {(titipanMap.get(cadet.id) ?? 0) > 0 && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 mt-1 rounded bg-amber-100 text-amber-800 font-semibold">
+                            Titipan {formatIDR(titipanMap.get(cadet.id) ?? 0)}
+                          </span>
+                        )}
                         <p className="text-xs text-slate-500 mt-0.5">
                           <span className="font-mono">{cadet.nis}</span> · {cadet.major}
                         </p>
@@ -1074,8 +1219,8 @@ export function CadetDuesView() {
                           {cl && (
                             <button
                               type="button"
-                              onClick={() =>
-                                exportClearanceCertificatePDF(
+                              onClick={async () =>
+                                (await loadPdfReports()).exportClearanceCertificatePDF(
                                   cadet,
                                   cl,
                                   'Ujian Semester',
@@ -1150,8 +1295,8 @@ export function CadetDuesView() {
                 <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
                   <button
                     type="button"
-                    onClick={() =>
-                      exportPaymentReceiptPDF({
+                    onClick={async () =>
+                      (await loadPdfReports()).exportPaymentReceiptPDF({
                         invoice: payReceiptReady.invoice,
                         cadet: cadetMap.get(payReceiptReady.invoice.cadetId),
                         paymentAmount: payReceiptReady.amount,
@@ -1266,7 +1411,8 @@ export function CadetDuesView() {
                   </label>
                   <select
                     id="pay-method"
-                    value={payMethod}
+                    value={currentUser?.role === 'staf' ? 'tunai' : payMethod}
+                    disabled={currentUser?.role === 'staf'}
                     onChange={(e) => setPayMethod(e.target.value as PaymentMethod)}
                     className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
                   >
@@ -1521,12 +1667,18 @@ export function CadetDuesView() {
                   id="i-cadet"
                   required
                   value={iCadetId}
-                  onChange={(e) => setICadetId(e.target.value)}
+                  onChange={(e) => {
+                    setICadetId(e.target.value);
+                    const selected = cadets.find((cadet) => cadet.id === e.target.value);
+                    if (selected && selectedCategoryForInvoice) {
+                      setIAmount(String(getCadetCategoryAmount(selectedCategoryForInvoice, selected.entryYear) || 250000));
+                    }
+                  }}
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                 >
                   {cadets.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.fullName} ({c.className})
+                      {c.fullName} ({c.className}, {c.entryYear ? c.entryYear : 'tahun masuk belum diisi'})
                     </option>
                   ))}
                 </select>
@@ -1543,7 +1695,9 @@ export function CadetDuesView() {
                     setICatId(e.target.value);
                     const cat = incomeCategories.find((c) => c.id === e.target.value);
                     if (cat) {
-                      if (cat.defaultAmount > 0) setIAmount(String(cat.defaultAmount));
+                      const cadet = cadets.find((item) => item.id === iCadetId);
+                      const amount = cadet ? getCadetCategoryAmount(cat, cadet.entryYear) : cat.defaultAmount;
+                      if (amount > 0) setIAmount(String(amount));
                       const cycle = getCategoryBillingCycle(cat);
                       if (cycle === 'saat_pkl') {
                         setIAllowInstallment(false);
@@ -1560,9 +1714,11 @@ export function CadetDuesView() {
                 >
                   {incomeCategories.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.name}
-                      {c.defaultAmount > 0 ? ` — ${formatIDR(c.defaultAmount)}` : ''} ({formatCategorySchedule(c)})
-                    </option>
+                    {c.name}
+                    {(selectedCadetForInvoice ? getCadetCategoryAmount(c, selectedCadetForInvoice.entryYear) : c.defaultAmount) > 0
+                      ? ` — ${formatIDR(selectedCadetForInvoice ? getCadetCategoryAmount(c, selectedCadetForInvoice.entryYear) : c.defaultAmount)}`
+                      : ''} ({formatCategorySchedule(c)})
+                  </option>
                   ))}
                 </select>
               </div>
@@ -1812,8 +1968,8 @@ export function CadetDuesView() {
                 {clearances.get(paymentCardCadet.id) && (
                   <button
                     type="button"
-                    onClick={() =>
-                      exportCadetPaymentCardPDF(
+                    onClick={async () =>
+                      (await loadPdfReports()).exportCadetPaymentCardPDF(
                         paymentCardCadet,
                         paymentCardInvoices,
                         paymentCardTransactions,
@@ -1882,16 +2038,16 @@ export function CadetDuesView() {
                   Rincian Kewajiban Iuran ({paymentCardInvoices.length})
                 </h4>
                 <div className="overflow-x-auto border border-slate-200 rounded-lg">
-                  <table className="w-full text-left border-collapse text-xs">
+                  <table className="w-full min-w-[560px] text-left border-collapse text-xs">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                        <th className="py-2 px-2.5">Periode</th>
+                        <th className="py-2 px-2.5 whitespace-nowrap">Periode</th>
                         <th className="py-2 px-2.5">Jenis Iuran</th>
-                        <th className="py-2 px-2.5 text-right">Pokok</th>
-                        <th className="py-2 px-2.5 text-right">Keringanan</th>
-                        <th className="py-2 px-2.5 text-right">Terbayar</th>
-                        <th className="py-2 px-2.5 text-right">Sisa</th>
-                        <th className="py-2 px-2.5">Status / Umur</th>
+                        <th className="py-2 px-2.5 text-right whitespace-nowrap">Pokok</th>
+                        <th className="py-2 px-2.5 text-right whitespace-nowrap">Keringanan</th>
+                        <th className="py-2 px-2.5 text-right whitespace-nowrap">Terbayar</th>
+                        <th className="py-2 px-2.5 text-right whitespace-nowrap">Sisa</th>
+                        <th className="py-2 px-2.5 whitespace-nowrap">Status / Umur</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -1905,13 +2061,13 @@ export function CadetDuesView() {
                               {formatInvoicePeriodLabel(inv, categoryMap.get(inv.categoryId))}
                             </td>
                             <td className="py-2 px-2.5 font-medium text-slate-900">{inv.categoryName}</td>
-                            <td className="py-2 px-2.5 text-right num-amount">
+                            <td className="py-2 px-2.5 text-right num-amount whitespace-nowrap">
                               {formatIDR(inv.totalAmount)}
                             </td>
-                            <td className="py-2 px-2.5 text-right num-amount text-[#0F3D73]">
+                            <td className="py-2 px-2.5 text-right num-amount whitespace-nowrap text-[#0F3D73]">
                               {disc > 0 ? `-${formatIDR(disc)}` : '-'}
                             </td>
-                            <td className="py-2 px-2.5 text-right num-amount text-emerald-700">
+                            <td className="py-2 px-2.5 text-right num-amount whitespace-nowrap text-emerald-700">
                               {formatIDR(inv.paidAmount)}
                             </td>
                             <td className="py-2 px-2.5 text-right num-amount font-semibold">
@@ -1945,6 +2101,143 @@ export function CadetDuesView() {
                 </div>
               </div>
 
+
+              {/* Saldo Titipan */}
+              {paymentCardCadet && (
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
+                    Saldo Titipan (Uang Titipan Taruna)
+                  </h4>
+                  {cadetCredits.filter((c) => c.cadetId === paymentCardCadet.id && c.balance > 0).length === 0 ? (
+                    <p className="text-xs text-slate-500">Tidak ada saldo titipan yang tersedia.</p>
+                  ) : (
+                    <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                            <th className="py-2 px-2.5">Pos</th>
+                            <th className="py-2 px-2.5 text-right">Saldo</th>
+                            <th className="py-2 px-2.5 text-right">Aksi</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {cadetCredits
+                            .filter((c) => c.cadetId === paymentCardCadet.id && c.balance > 0)
+                            .map((c) => (
+                              <tr key={c.id}>
+                                <td className="py-2 px-2.5 font-medium text-slate-900">
+                                  {categoryMap.get(c.categoryId)?.name ?? c.categoryId}
+                                </td>
+                                <td className="py-2 px-2.5 text-right num-amount font-semibold">{formatIDR(c.balance)}</td>
+                                <td className="py-2 px-2.5 text-right">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setRefundCatId(c.categoryId);
+                                      setRefundAmount(String(c.balance));
+                                      setRefundMethod('tunai');
+                                      setRefundFundSourceId('');
+                                      setRefundNotes('');
+                                      setRefundError(null);
+                                    }}
+                                    className="px-2.5 py-1.5 text-xs font-semibold text-white bg-red-700 hover:bg-red-800 rounded-lg"
+                                  >
+                                    Kembalikan
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+
+      {/* Dialog Refund Titipan */}
+      {refundCatId && paymentCardCadet && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/60" role="dialog" aria-modal="true" aria-label="Kembalikan saldo titipan">
+          <div className="w-full max-w-md bg-white rounded-xl shadow-xl p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-sm font-bold text-slate-900">
+                Refund Titipan — {paymentCardCadet.fullName} · {categoryMap.get(refundCatId)?.name ?? refundCatId}
+              </h3>
+              <button type="button" onClick={() => setRefundCatId(null)} className="text-slate-500 hover:text-slate-800" aria-label="Tutup">
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+            <form onSubmit={handleRefundSubmit} className="space-y-4">
+              <p className="text-xs text-slate-600">
+                Saldo saat ini: <strong className="num-amount">{formatIDR(refundCredit?.balance ?? 0)}</strong>. Pengembalian dicatat sebagai pengeluaran kas dan mengurangi titipan.
+              </p>
+              <div>
+                <label htmlFor="refund-amount" className="block text-xs font-semibold text-slate-700 mb-1.5">Nominal refund (Rp)</label>
+                <CurrencyInput
+                  id="refund-amount"
+                  required
+                  value={refundAmount}
+                  onValueChange={setRefundAmount}
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg num-amount focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="refund-method" className="block text-xs font-semibold text-slate-700 mb-1.5">Metode</label>
+                  <select
+                    id="refund-method"
+                    value={refundMethod}
+                    onChange={(e) => setRefundMethod(e.target.value as PaymentMethod)}
+                    className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                  >
+                    <option value="tunai">Tunai</option>
+                    <option value="transfer">Transfer</option>
+                    <option value="qris">QRIS</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="refund-fund" className="block text-xs font-semibold text-slate-700 mb-1.5">Sumber dana</label>
+                  <select
+                    id="refund-fund"
+                    value={refundFundSourceId}
+                    onChange={(e) => setRefundFundSourceId(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                  >
+                    <option value="">(Otomatis)</option>
+                    {fundSources.filter((f) => f.active).map((f) => (
+                      <option key={f.id} value={f.id}>{f.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label htmlFor="refund-notes" className="block text-xs font-semibold text-slate-700 mb-1.5">Keterangan (wajib)</label>
+                <input
+                  id="refund-notes"
+                  required
+                  value={refundNotes}
+                  onChange={(e) => setRefundNotes(e.target.value)}
+                  placeholder="Mis. Taruna pindah, titipan dikembalikan ke wali"
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                />
+              </div>
+              {refundError && <div role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">{refundError}</div>}
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setRefundCatId(null)} className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg">
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={refundSubmitting}
+                  className="px-3.5 py-2 text-xs font-semibold text-white bg-red-700 hover:bg-red-800 rounded-lg disabled:opacity-50"
+                >
+                  {refundSubmitting ? 'Menyimpan…' : 'Kembalikan Titipan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
               {/* Riwayat Pembayaran */}
               <div>
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
@@ -1970,8 +2263,8 @@ export function CadetDuesView() {
                           <td className="py-2 px-2.5 font-mono whitespace-nowrap">{tx.referenceNo}</td>
                           <td className="py-2 px-2.5 text-slate-700">{tx.description}</td>
                           <td className="py-2 px-2.5 uppercase whitespace-nowrap">{tx.paymentMethod}</td>
-                          <td className="py-2 px-2.5 text-right num-amount font-semibold text-emerald-700 whitespace-nowrap">
-                            {formatIDR(tx.amount)}
+                          <td className={`py-2 px-2.5 text-right num-amount font-semibold whitespace-nowrap ${tx.type === 'pengeluaran' ? 'text-red-700' : 'text-emerald-700'}`}>
+                            {tx.type === 'pengeluaran' ? `-${formatIDR(tx.amount)}` : formatIDR(tx.amount)}
                           </td>
                         </tr>
                       ))}
@@ -2007,7 +2300,17 @@ export function CadetDuesView() {
                   id="multi-cadet"
                   required
                   value={multiCadetId}
-                  onChange={(e) => setMultiCadetId(e.target.value)}
+                  onChange={(e) => {
+                    const cadet = cadets.find((item) => item.id === e.target.value);
+                    setMultiCadetId(e.target.value);
+                    if (cadet) {
+                      const amount = multiCatIds.reduce((sum, categoryId) => {
+                        const category = incomeCategories.find((item) => item.id === categoryId);
+                        return sum + (category ? getCadetCategoryAmount(category, cadet.entryYear) : 0);
+                      }, 0);
+                      setMultiAmount(String(amount));
+                    }
+                  }}
                   className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
                 >
                   <option value="">— Pilih taruna —</option>
@@ -2024,10 +2327,21 @@ export function CadetDuesView() {
                       <input
                         type="checkbox"
                         checked={multiCatIds.includes(cat.id)}
-                        onChange={(e) => setMultiCatIds((prev) => (e.target.checked ? [...prev, cat.id] : prev.filter((id) => id !== cat.id)))}
+                        onChange={(e) => {
+                          const nextIds = e.target.checked ? [...multiCatIds, cat.id] : multiCatIds.filter((id) => id !== cat.id);
+                          setMultiCatIds(nextIds);
+                          const cadet = cadetMap.get(multiCadetId);
+                          if (cadet) {
+                            const amount = nextIds.reduce((sum, id) => {
+                              const category = incomeCategories.find((item) => item.id === id);
+                              return sum + (category ? getCadetCategoryAmount(category, cadet.entryYear) : 0);
+                            }, 0);
+                            setMultiAmount(String(amount));
+                          }
+                        }}
                       />
                       <span>{cat.name}</span>
-                      <span className="text-slate-400">· {formatIDR(cat.defaultAmount || 0)}</span>
+                      <span className="text-slate-400">· {formatIDR(multiCadetId ? getCadetCategoryAmount(cat, cadetMap.get(multiCadetId)?.entryYear ?? 0) : cat.defaultAmount)}</span>
                     </label>
                   ))}
                 </div>
@@ -2047,7 +2361,8 @@ export function CadetDuesView() {
                   <label htmlFor="multi-method" className="block text-xs font-semibold text-slate-700 mb-1.5">Metode</label>
                   <select
                     id="multi-method"
-                    value={multiMethod}
+                    value={currentUser?.role === 'staf' ? 'tunai' : multiMethod}
+                    disabled={currentUser?.role === 'staf'}
                     onChange={(e) => setMultiMethod(e.target.value as PaymentMethod)}
                     className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
                   >

@@ -46,6 +46,7 @@ export function SettingsView() {
     toggleCategoryActive,
     deleteCategory,
     syncStandardCadetFeeCategories,
+    updateStandardCadetCohortAmount,
     addFundSource,
     updateFundSourceDetails,
     updateFundSourceOpeningBalance,
@@ -82,6 +83,8 @@ export function SettingsView() {
   const [catDesc, setCatDesc] = useState('');
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
   const [syncingStandardFees, setSyncingStandardFees] = useState(false);
+  const [cohortYear, setCohortYear] = useState(String(new Date().getFullYear()));
+  const [cohortAmountDrafts, setCohortAmountDrafts] = useState<Record<string, string>>({});
 
   // Edit Opening Balance modal state (Admin & Bendahara)
   const [editingFund, setEditingFund] = useState<FundSource | null>(null);
@@ -188,7 +191,17 @@ export function SettingsView() {
     }
   };
 
+  const handleSaveCohortAmount = async (categoryId: string, defaultAmount: number) => {
+    const amount = Number(cohortAmountDrafts[categoryId] ?? defaultAmount);
+    if (!Number.isSafeInteger(amount) || amount < 0 || amount > 10000000000 || !/^\d{4}$/.test(cohortYear) || Number(cohortYear) < 2000 || Number(cohortYear) > 2100) return;
+    if (await updateStandardCadetCohortAmount(categoryId, Number(cohortYear), amount)) {
+      setCohortAmountDrafts((prev) => ({ ...prev, [categoryId]: String(amount) }));
+    }
+  };
+
   const handleSyncStandardFees = async () => {
+    const confirmed = window.confirm('Terapkan tarif standar taruna?\n\nSPP: Rp250.000/bulan\nSarpras: Rp450.000/tahun\nKomite: Rp300.000/tahun\nOSIS: Rp100.000/tahun\nAsuransi PKL: Rp75.000\n\nTarif bersama akan ditetapkan ulang. Tarif khusus angkatan dan invoice lama tetap dipertahankan.');
+    if (!confirmed) return;
     setSyncingStandardFees(true);
     try {
       await syncStandardCadetFeeCategories();
@@ -691,6 +704,13 @@ export function SettingsView() {
           </p>
         )}
 
+        <div className="mt-4 rounded-lg border border-blue-100 bg-blue-50/60 p-4">
+          <h3 className="text-sm font-semibold text-slate-900">Tarif iuran per angkatan</h3>
+          <p className="mt-1 text-xs text-slate-600">Tarif khusus angkatan mengesampingkan tarif bersama saat menerbitkan invoice baru. Invoice yang sudah dibuat tidak berubah.</p>
+          <label htmlFor="cohort-year" className="mt-3 block text-xs font-semibold text-slate-700">Tahun masuk angkatan</label>
+          <input id="cohort-year" type="number" min="2000" max="2100" value={cohortYear} onChange={(e) => setCohortYear(e.target.value)} className="mt-1 w-36 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+        </div>
+
         <div className="overflow-x-auto mt-4">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -720,6 +740,18 @@ export function SettingsView() {
                   </td>
                   <td className="py-3 px-3 text-right num-amount text-slate-800 whitespace-nowrap">
                     {cat.defaultAmount > 0 ? formatIDR(cat.defaultAmount) : '-'}
+                    {canManageCategories && cat.type === 'pemasukan' && cat.id.startsWith('cat-') && !['cat-bantuan', 'cat-pengembalian-panjar', 'cat-pendapatan-lain'].includes(cat.id) && (
+                      <div className="mt-2 flex items-center justify-end gap-1.5">
+                        <input
+                          aria-label={`Tarif ${cat.name} untuk tahun masuk ${cohortYear}`}
+                          inputMode="numeric"
+                          value={cohortAmountDrafts[cat.id] ?? String(cat.cohortAmounts?.[cohortYear] ?? cat.defaultAmount)}
+                          onChange={(e) => setCohortAmountDrafts((prev) => ({ ...prev, [cat.id]: e.target.value.replace(/[^0-9]/g, '') }))}
+                          className="w-28 rounded border border-slate-300 px-2 py-1 text-right text-xs"
+                        />
+                        <button type="button" onClick={() => void handleSaveCohortAmount(cat.id, cat.defaultAmount)} className="rounded bg-blue-700 px-2 py-1 text-xs font-semibold text-white">Simpan</button>
+                      </div>
+                    )}
                   </td>
                   <td className="py-3 px-3 text-xs whitespace-nowrap">
                     <span className={cat.active ? 'text-emerald-700 font-semibold' : 'text-slate-400 font-medium'}>

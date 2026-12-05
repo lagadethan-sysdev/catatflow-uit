@@ -1,19 +1,38 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { FileDown, Menu, X } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FinanceProvider, useFinance } from './context/FinanceContext';
 import { LoginScreen } from './components/LoginScreen';
 import { AccessDeniedScreen } from './components/AccessDeniedScreen';
 import { NavSection, Sidebar } from './components/Sidebar';
-import { DashboardView } from './components/DashboardView';
-import { CashflowView } from './components/CashflowView';
-import { ClosingView } from './components/ClosingView';
-import { CadetDuesView } from './components/CadetDuesView';
-import { AdvancesCalendarView } from './components/AdvancesCalendarView';
-import { BudgetView } from './components/BudgetView';
-import { AuditView } from './components/AuditView';
-import { MasterDataView } from './components/MasterDataView';
-import { SettingsView } from './components/SettingsView';
+const DashboardView = lazy(() => import('./components/DashboardView').then((module) => ({ default: module.DashboardView })));
+function PrefetchRoutes() {
+  useEffect(() => {
+    const prefetch = () => {
+      void Promise.all([
+        import('./components/CashflowView'),
+        import('./components/ClosingView'),
+        import('./components/CadetDuesView'),
+        import('./components/AdvancesCalendarView'),
+        import('./components/BudgetView'),
+        import('./components/AuditView'),
+        import('./components/MasterDataView'),
+        import('./components/SettingsView'),
+      ]);
+    };
+    const idle = window.setTimeout(prefetch, 1500);
+    return () => window.clearTimeout(idle);
+  }, []);
+  return null;
+}
+const CashflowView = lazy(() => import('./components/CashflowView').then((module) => ({ default: module.CashflowView })));
+const ClosingView = lazy(() => import('./components/ClosingView').then((module) => ({ default: module.ClosingView })));
+const CadetDuesView = lazy(() => import('./components/CadetDuesView').then((module) => ({ default: module.CadetDuesView })));
+const AdvancesCalendarView = lazy(() => import('./components/AdvancesCalendarView').then((module) => ({ default: module.AdvancesCalendarView })));
+const BudgetView = lazy(() => import('./components/BudgetView').then((module) => ({ default: module.BudgetView })));
+const AuditView = lazy(() => import('./components/AuditView').then((module) => ({ default: module.AuditView })));
+const MasterDataView = lazy(() => import('./components/MasterDataView').then((module) => ({ default: module.MasterDataView })));
+const SettingsView = lazy(() => import('./components/SettingsView').then((module) => ({ default: module.SettingsView })));
 import { SCHOOL_NAME } from './types/finance';
 import { describeTruncation } from './services/listenerWindow';
 import {
@@ -21,7 +40,7 @@ import {
   computeMonthlyRecap,
   formatAcademicYearPeriod,
 } from './utils/financeRules';
-import { exportCashflowRecapPDF } from './utils/pdfReports';
+const loadPdfReports = () => import('./utils/pdfReports');
 
 const SECTION_META: Record<NavSection, { title: string; breadcrumb: string }> = {
   dashboard: { title: 'Dashboard Keuangan', breadcrumb: 'Ikhtisar Real-Time' },
@@ -150,8 +169,8 @@ function WorkspaceShell() {
                   ? 'Laporan dinonaktifkan karena data belum lengkap. Muat seluruh data terlebih dahulu.'
                   : 'Unduh rekap PDF bulan terpilih'
               }
-              onClick={() =>
-                exportCashflowRecapPDF(
+              onClick={async () =>
+                (await loadPdfReports()).exportCashflowRecapPDF(
                   selectedMonth,
                   recap,
                   cashflows,
@@ -182,7 +201,9 @@ function WorkspaceShell() {
                   <p className="leading-relaxed">
                     {dataWindow.totalsIncomplete
                       ? 'Saldo kantong kas dan laporan tahunan belum dihitung dari seluruh riwayat. Muat seluruh data sebelum membaca angka saldo atau mengunduh laporan.'
-                      : 'Daftar dibatasi pada dokumen terbaru untuk menghemat kuota baca. Data lama dapat dimuat bila diperlukan.'}
+                      : dataWindow.truncated.includes('cadets') || dataWindow.truncated.includes('cadetContacts')
+                        ? 'Daftar taruna atau kontak wali hanya memuat sebagian data terbaru. Muat seluruh data sebelum mengelola atau memeriksa daftar lengkap.'
+                        : 'Daftar dibatasi pada dokumen terbaru untuk menghemat kuota baca. Data lama dapat dimuat bila diperlukan.'}
                   </p>
                 </div>
                 <div className="flex gap-2 shrink-0">
@@ -257,15 +278,22 @@ function WorkspaceShell() {
             </div>
           )}
 
-          {activeSection === 'dashboard' && <DashboardView onNavigate={setActiveSection} />}
-          {activeSection === 'cashflow' && <CashflowView onNavigate={setActiveSection} />}
-          {activeSection === 'closing' && <ClosingView />}
-          {activeSection === 'cadets' && <CadetDuesView />}
-          {activeSection === 'advances' && <AdvancesCalendarView />}
-          {activeSection === 'budgets' && <BudgetView />}
-          {activeSection === 'audit' && <AuditView />}
-          {activeSection === 'master' && <MasterDataView />}
-          {activeSection === 'settings' && <SettingsView />}
+          <Suspense fallback={<p role="status" className="py-10 text-center text-sm text-slate-500">Memuat bagian aplikasi...</p>}>
+            {activeSection === 'dashboard' && (
+              <>
+                <DashboardView onNavigate={setActiveSection} />
+                <PrefetchRoutes />
+              </>
+            )}
+            {activeSection === 'cashflow' && <CashflowView onNavigate={setActiveSection} />}
+            {activeSection === 'closing' && <ClosingView />}
+            {activeSection === 'cadets' && <CadetDuesView />}
+            {activeSection === 'advances' && <AdvancesCalendarView />}
+            {activeSection === 'budgets' && <BudgetView />}
+            {activeSection === 'audit' && <AuditView />}
+            {activeSection === 'master' && <MasterDataView />}
+            {activeSection === 'settings' && <SettingsView />}
+          </Suspense>
         </main>
       </div>
     </div>

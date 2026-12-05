@@ -75,7 +75,7 @@ Tanpa undangan, pengguna melihat layar **“akun belum terdaftar”** meskipun l
    - Secret key → Firebase Console → Security → App Check → Apps.
    - Daftarkan domain hosting di **Domains** (untuk development, gunakan debug provider atau key test terpisah — jangan `localhost` di key produksi).
    - Setelah metrik **Security → App Check → APIs → Cloud Firestore** menunjukkan permintaan **Verified**, aktifkan **Enforce**. Efeknya bisa memakan waktu sampai ~15 menit.
-4. Jangan mengaktifkan Enforce sebelum site key terpasang dan metrik Verified terlihat, karena permintaan Firestore akan ditolak.
+4. **Status yang perlu diverifikasi:** kode ini tidak dapat mengetahui status Enforcement di Firebase Console. Jangan menganggap App Check aktif sebelum site key terpasang dan metrik Verified terlihat; aktifkan Enforce secara manual, karena tanpanya Firestore tetap menerima klien yang tidak terverifikasi.
 
 ## Bukti transaksi
 
@@ -93,8 +93,8 @@ Ini adalah **checksum konsistensi**, bukan tanda tangan digital. Seseorang yang 
 
 - Belum ada pengaman “admin terakhir” (T-4).
 - Enforce App Check masih merupakan langkah manual di Firebase Console (T-5).
-- Jendela listener membatasi jumlah dokumen yang dimuat; total keuangan bisa tidak lengkap saat data terpotong.
-- ESLint belum memeriksa kode `src` (M-1).
+- Jendela listener membatasi jumlah dokumen yang dimuat; total keuangan bisa tidak lengkap saat data terpotong. Daftar taruna dan kontak wali juga menampilkan indikator jika melewati batas 1.000 dokumen.
+- Penegakan App Check masih harus diaktifkan manual di Firebase Console setelah metrik Verified terlihat; status aktif harus dipastikan di proyek Firebase yang digunakan.
 
 ## Lisensi
 

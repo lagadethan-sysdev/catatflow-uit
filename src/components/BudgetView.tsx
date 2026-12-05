@@ -9,7 +9,7 @@ import {
   formatIDR,
   formatMonthLabel,
 } from '../utils/financeRules';
-import { exportBudgetReportPDF } from '../utils/pdfReports';
+const loadPdfReports = () => import('../utils/pdfReports');
 
 export function BudgetView() {
   const { currentUser, selectedMonth, categories, cashflows, budgets, invoices, upsertBudget } =
@@ -102,8 +102,8 @@ export function BudgetView() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() =>
-                exportBudgetReportPDF(
+              onClick={async () =>
+                (await loadPdfReports()).exportBudgetReportPDF(
                   selectedMonth,
                   recap,
                   currentUser?.displayName ?? 'Bendahara Sekolah'

@@ -10,7 +10,7 @@ import {
   getAcademicYearLabel,
   listAvailableAcademicYears,
 } from '../utils/financeRules';
-import { exportAcademicYearReportPDF } from '../utils/pdfReports';
+const loadPdfReports = () => import('../utils/pdfReports');
 
 export function AcademicYearReportTab() {
   const {
@@ -127,8 +127,8 @@ export function AcademicYearReportTab() {
 
           <button
             type="button"
-            onClick={() =>
-              exportAcademicYearReportPDF(
+            onClick={async () =>
+              (await loadPdfReports()).exportAcademicYearReportPDF(
                 report,
                 currentUser?.displayName ?? 'Bendahara Sekolah'
               )

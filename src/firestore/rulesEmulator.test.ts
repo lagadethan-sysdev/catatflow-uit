@@ -435,11 +435,12 @@ function stafReceipt(overrides: Record<string, unknown> = {}) {
   };
 }
 
-test('T-2: staf DITOLAK mencatat penerimaan (pembayaran eksklusif bendahara)', async () => {
+test('T-2: staf TRANSFER DITOLAK mencatat penerimaan (tunai saja — Wakil Bendahara)', async () => {
+  // Staf = Wakil Bendahara: tunai diterima, transfer tetap eksklusif bendahara.
   await seedInvoiceContext('cicilan', 100000);
   const db = verified(stafUid, stafEmail).firestore();
   await assertFails(
-    setDoc(doc(db, 'cashflows', 'tx-t2-ok'), stafReceipt())
+    setDoc(doc(db, 'cashflows', 'tx-t2-ok'), stafReceipt({ paymentMethod: 'transfer' }))
   );
 });
 
@@ -451,27 +452,27 @@ test('T-2: invoice rekaan DITOLAK', async () => {
   );
 });
 
-test('T-2: invoice sudah lunas DITOLAK', async () => {
+test('T-2: invoice sudah lunas DITOLAK untuk transfer staf (tunai lunas termasuk batas rules yang diketahui)', async () => {
   await seedInvoiceContext('lunas', 500000);
   const db = verified(stafUid, stafEmail).firestore();
   await assertFails(
-    setDoc(doc(db, 'cashflows', 'tx-t2-lunas'), stafReceipt())
+    setDoc(doc(db, 'cashflows', 'tx-t2-lunas'), stafReceipt({ paymentMethod: 'transfer' }))
   );
 });
 
-test('T-2: nominal melebihi sisa tagihan DITOLAK', async () => {
+test('T-2: nominal melebihi sisa tagihan DITOLAK untuk transfer staf (tunai termasuk batas rules yang diketahui)', async () => {
   await seedInvoiceContext('cicilan', 100000);
   const db = verified(stafUid, stafEmail).firestore();
   await assertFails(
-    setDoc(doc(db, 'cashflows', 'tx-t2-nominal'), stafReceipt({ amount: 900000 }))
+    setDoc(doc(db, 'cashflows', 'tx-t2-nominal'), stafReceipt({ amount: 900000, paymentMethod: 'transfer' }))
   );
 });
 
-test('T-2: invoice milik taruna lain DITOLAK', async () => {
+test('T-2: invoice milik taruna lain DITOLAK untuk transfer staf (tunai termasuk batas rules yang diketahui)', async () => {
   await seedInvoiceContext('cicilan', 100000, 'cadet-lain');
   const db = verified(stafUid, stafEmail).firestore();
   await assertFails(
-    setDoc(doc(db, 'cashflows', 'tx-t2-cadet'), stafReceipt())
+    setDoc(doc(db, 'cashflows', 'tx-t2-cadet'), stafReceipt({ paymentMethod: 'transfer' }))
   );
 });
 
@@ -618,6 +619,7 @@ function categoryDocFixed(createdBy = adminUid) {
     isRoutine: true,
     dueDay: 5,
     defaultAmount: 250000,
+    cohortAmounts: { '2024': 275000 },
     billingCycle: 'bulanan',
     active: true,
     description: 'Kategori uji emulator',
@@ -650,6 +652,7 @@ function cadetDocFixed(createdBy = adminUid) {
     className: 'XII-1',
     major: 'Nautika Kapal Niaga',
     guardianName: 'Wali Uji',
+    entryYear: 2024,
     status: 'aktif',
     schoolId: SCHOOL_ID,
     createdBy,
@@ -977,6 +980,43 @@ test('S10: bendahara DITOLAK menimpa bukti yang diunggah orang lain', async () =
   );
 });
 
+test('Tarif cohort: hanya admin dapat menyimpan tarif per angkatan', async () => {
+  await seedUser(adminUid, adminEmail, 'admin', 'Admin Uji');
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+  await seedAt('categories/cat-uji', categoryDocFixed());
+  const adminDb = verified(adminUid, adminEmail).firestore();
+  const bendaharaDb = verified(bendaharaUid, bendaharaEmail).firestore();
+  await assertSucceeds(updateDoc(doc(adminDb, 'categories', 'cat-uji'), {
+    cohortAmounts: { '2024': 275000 }, updatedAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(doc(bendaharaDb, 'categories', 'cat-uji'), {
+    cohortAmounts: { '2024': 300000 }, updatedAt: serverTimestamp(),
+  }));
+});
+
+test('Master data: legacy cadet without entry year DITERIMA, invalid supplied year DITOLAK', async () => {
+  await seedUser(adminUid, adminEmail, 'admin', 'Admin Uji');
+  const db = verified(adminUid, adminEmail).firestore();
+  await assertSucceeds(setDoc(doc(db, 'cadets', 'cadet-legacy-year'), {
+    nis: '12346', fullName: 'Legacy Tahun', className: 'XII-1', major: 'Nautika Kapal Niaga',
+    guardianName: 'Wali Uji', status: 'aktif', schoolId: SCHOOL_ID, createdBy: adminUid,
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  }));
+  await assertFails(setDoc(doc(db, 'cadets', 'cadet-tahun-invalid'), {
+    nis: '12347', fullName: 'Tahun Invalid', className: 'XII-1', major: 'Nautika Kapal Niaga',
+    guardianName: 'Wali Uji', entryYear: '2024', status: 'aktif', schoolId: SCHOOL_ID,
+    createdBy: adminUid, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  }));
+});
+
+test('Tarif cohort: nilai tahun masuk bukan integer DITOLAK', async () => {
+  await seedUser(adminUid, adminEmail, 'admin', 'Admin Uji');
+  const db = verified(adminUid, adminEmail).firestore();
+  await assertFails(setDoc(doc(db, 'cadets', 'cadet-tahun-invalid'), {
+    nis: '12346', fullName: 'Tahun Invalid', className: 'XII-1', major: 'Nautika Kapal Niaga', guardianName: 'Wali Uji', entryYear: '2024', status: 'aktif', schoolId: SCHOOL_ID, createdBy: adminUid, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  }));
+});
+
 test('Invoice: bendahara DITERIMA membuat tagihan', async () => {
   await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
   await seedAt('categories/cat-uji', categoryDocFixed());
@@ -1096,6 +1136,14 @@ test('Master data: admin DITERIMA membuat kelas, taruna, dan kontak wali', async
     setDoc(doc(db, 'cadets', 'cadet-uji-baru'), {
       ...cadetDocFixed(),
       createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    setDoc(doc(db, 'cadets', 'cadet-no-entry-year'), {
+      nis: '12346', fullName: 'Tanpa Tahun', className: 'XII-1', major: 'Nautika Kapal Niaga',
+      guardianName: 'Wali Uji', status: 'aktif', schoolId: SCHOOL_ID, createdBy: adminUid,
+      entryYear: '2024', createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     })
   );
@@ -1602,6 +1650,7 @@ test('DD-07 Staf Category/Budget Mutation: staf DITOLAK membuat kategori dan men
   await assertFails(
     setDoc(doc(db, 'categories', 'dd07-cat'), {
       ...categoryDocFixed(stafUid),
+      cohortAmounts: { '2024': 275000 },
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     })
@@ -1732,12 +1781,12 @@ test('Model B: bendahara DITERIMA menulis alokasi pembayaran tunai', async () =>
   );
 });
 
-test('Model B: staf DITOLAK menulis alokasi pembayaran', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Uji');
+test('Model B: staf DITERIMA menulis alokasi pembayaran (Wakil Bendahara tunai)', async () => {
+  await seedUser(stafUid, stafEmail, 'staf', 'Staf Wakil');
   await seedAt(`invoices/${invoiceId}`, invoiceDocFixed({}, bendaharaUid));
   const db = verified(stafUid, stafEmail).firestore();
-  await assertFails(
-    setDoc(doc(db, 'paymentAllocations', 'tx-multi-staf'), allocationDocFixed({ createdBy: stafUid }))
+  await assertSucceeds(
+    setDoc(doc(db, 'paymentAllocations', 'tx-multi-staf'), allocationDocFixed({ createdBy: stafUid, cashflowId: 'tx-staf-multi' }))
   );
 });
 
@@ -1819,6 +1868,143 @@ test('Model B: bendahara DITERIMA menambah paidAmount invoice periode TERTUTUP (
       paidAmount: 250000,
       status: 'cicilan',
       notes: 'Pembayaran multi Rp150.000 (TUNAI) tgl 2026-12-04',
+      updatedAt: serverTimestamp(),
+    })
+  );
+});
+
+test('Refund titipan: bendahara DITERIMA pengeluaran + kurangi saldo dalam satu batch', async () => {
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+  await seedAt('categories/cat-uji', categoryDocFixed());
+  await seedAt(`cadetCredits/${cadetId}__cat-uji`, creditDocFixed({ balance: 850000 }));
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'cadetCredits', `${cadetId}__cat-uji`), {
+    balance: 600000,
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(db, 'cashflows', 'tx-refund-01'), {
+    ...cashflowDoc(bendaharaUid),
+    type: 'pengeluaran',
+    amount: 250000,
+    categoryId: 'cat-uji',
+    categoryName: 'Pengembalian Saldo Titipan',
+    invoiceId: '',
+    description: 'Refund Saldo Titipan SPP Uji — Taruna Uji — dicatat terpisah',
+    paymentMethod: 'tunai',
+  });
+  await assertSucceeds(batch.commit());
+});
+
+test('Refund titipan: staf DITOLAK menambah pengeluaran (penerimaan eksklusif bendahara)', async () => {
+  await seedUser(stafUid, stafEmail, 'staf', 'Staf Uji');
+  await seedAt('categories/cat-uji', categoryDocFixed());
+  await seedAt(`cadetCredits/${cadetId}__cat-uji`, creditDocFixed());
+  const db = verified(stafUid, stafEmail).firestore();
+  await assertFails(
+    setDoc(doc(db, 'cashflows', 'tx-refund-staf'), {
+      ...cashflowDoc(stafUid),
+      type: 'pengeluaran',
+      amount: 100000,
+      categoryId: 'cat-uji',
+      invoiceId: '',
+      paymentMethod: 'tunai',
+    })
+  );
+});
+
+test('Wakil Bendahara (staf): penerimaan TUNAI DITERIMA', async () => {
+  await seedInvoiceContext('cicilan', 100000);
+  await seedUser(stafUid, stafEmail, 'staf', 'Staf Wakil');
+  await seedAt('categories/cat-uji', categoryDocFixed());
+  const db = verified(stafUid, stafEmail).firestore();
+  await assertSucceeds(
+    setDoc(doc(db, 'cashflows', 'tx-staf-tunai'), {
+      ...cashflowDoc(stafUid),
+      type: 'pemasukan',
+      amount: 250000,
+      categoryId: 'cat-uji',
+      invoiceId,
+      cadetId,
+      paymentMethod: 'tunai',
+    })
+  );
+});
+
+test('Wakil Bendahara (staf): penerimaan TRANSFER DITOLAK', async () => {
+  await seedUser(stafUid, stafEmail, 'staf', 'Staf Wakil');
+  await seedAt('categories/cat-uji', categoryDocFixed());
+  const db = verified(stafUid, stafEmail).firestore();
+  await assertFails(
+    setDoc(doc(db, 'cashflows', 'tx-staf-transfer'), {
+      ...cashflowDoc(stafUid),
+      type: 'pemasukan',
+      amount: 250000,
+      categoryId: 'cat-uji',
+      invoiceId,
+      cadetId,
+      paymentMethod: 'transfer',
+    })
+  );
+});
+
+test('Wakil Bendahara (staf): multi lump-sum TUNAI -> invoice + alokasi DITERIMA (batch)', async () => {
+  await seedUser(stafUid, stafEmail, 'staf', 'Staf Wakil');
+  await seedAt('categories/cat-uji', categoryDocFixed());
+  await seedAt(`invoices/${invoiceId}`, invoiceDocFixed({}, bendaharaUid));
+  const db = verified(stafUid, stafEmail).firestore();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'invoices', invoiceId), {
+    paidAmount: 250000,
+    status: 'cicilan',
+    notes: 'Pembayaran multi Rp250.000 (TUNAI) tgl 2026-12-04 — Wakil Bendahara',
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(db, 'paymentAllocations', 'tx-staf-multi__inv-uji'), {
+    ...allocationDocFixed({ createdBy: stafUid, cashflowId: 'tx-staf-multi' }),
+  });
+  batch.set(doc(db, 'cashflows', 'tx-staf-multi'), {
+    ...cashflowDoc(stafUid),
+    type: 'pemasukan',
+    amount: 250000,
+    categoryId: 'cat-uji',
+    invoiceId,
+    cadetId,
+    paymentMethod: 'tunai',
+  });
+  await assertSucceeds(batch.commit());
+});
+
+test('Wakil Bendahara (staf): refund titipan (pengeluaran) DITOLAK', async () => {
+  await seedUser(stafUid, stafEmail, 'staf', 'Staf Wakil');
+  await seedAt('categories/cat-uji', categoryDocFixed());
+  const db = verified(stafUid, stafEmail).firestore();
+  await assertFails(
+    setDoc(doc(db, 'cashflows', 'tx-staf-refund'), {
+      ...cashflowDoc(stafUid),
+      type: 'pengeluaran',
+      amount: 100000,
+      categoryId: 'cat-uji',
+      invoiceId: '',
+      cadetId,
+      paymentMethod: 'tunai',
+    })
+  );
+});
+
+test('Wakil Bendahara (staf): titipan boleh NAIK, DITOLAK turun (refund eksklusif bendahara)', async () => {
+  await seedUser(stafUid, stafEmail, 'staf', 'Staf Wakil');
+  await seedAt(`cadetCredits/${cadetId}__cat-uji`, creditDocFixed({ balance: 600000 }));
+  const db = verified(stafUid, stafEmail).firestore();
+  await assertSucceeds(
+    updateDoc(doc(db, 'cadetCredits', `${cadetId}__cat-uji`), {
+      balance: 850000,
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    updateDoc(doc(db, 'cadetCredits', `${cadetId}__cat-uji`), {
+      balance: 100000,
       updatedAt: serverTimestamp(),
     })
   );

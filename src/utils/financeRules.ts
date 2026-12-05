@@ -96,7 +96,8 @@ export function formatIDR(amount: number): string {
   const sign = safe < 0 ? '-' : '';
   const abs = Math.abs(safe);
   const formatted = abs.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-  return `${sign}Rp ${formatted}`;
+  // Non-breaking space: "Rp 100.000" tidak pernah pecah baris meskipun kolom sempit (mobile).
+  return `${sign}Rp ${formatted}`;
 }
 
 /**
@@ -352,6 +353,17 @@ export function titipanForInvoice(
 }
 
 /** Status invoice setelah memakai titipan sebesar useAmount. */
+/** Validasi nominal refund titipan terhadap saldo saat ini (murni, untuk unit test). */
+export function validateTitipanRefund(balance: number, amount: number): { valid: boolean; error?: string } {
+  const bal = Number.isFinite(balance) ? Math.max(0, Math.round(balance)) : 0;
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { valid: false, error: 'Nominal refund harus lebih besar dari Rp 0.' };
+  }
+  if (amount > bal) {
+    return { valid: false, error: `Nominal refund (${formatIDR(amount)}) melebihi saldo titipan (${formatIDR(bal)}).` };
+  }
+  return { valid: true };
+}
 export function statusAfterTitipan(
   invoice: Pick<Invoice, 'totalAmount' | 'discountAmount' | 'paidAmount'>,
   useAmount: number
@@ -1931,6 +1943,10 @@ export function computeAcademicYearReport(
 /**
  * Resolves the billing cycle for a category, falling back cleanly for legacy records.
  */
+export function getCadetCategoryAmount(category: Pick<Category, 'defaultAmount' | 'cohortAmounts'>, entryYear?: number): number {
+  return (entryYear ? category.cohortAmounts?.[String(entryYear)] : undefined) ?? category.defaultAmount;
+}
+
 export function getCategoryBillingCycle(
   cat: Pick<Category, 'id' | 'isRoutine' | 'billingCycle'>
 ): BillingCycle {
@@ -2047,7 +2063,8 @@ export function buildAnnualFeeInvoiceDrafts(
   for (const cadet of activeCadets) {
     for (const cat of annualCats) {
       const key = `${cadet.id}::${cat.id}`;
-      if (existingKeys.has(key)) continue;
+      const amount = getCadetCategoryAmount(cat, cadet.entryYear);
+      if (existingKeys.has(key) || amount <= 0) continue;
       drafts.push({
         cadetId: cadet.id,
         cadetName: cadet.fullName,
@@ -2056,7 +2073,7 @@ export function buildAnnualFeeInvoiceDrafts(
         categoryId: cat.id,
         categoryName: cat.name,
         periodMonth: ay.startMonth,
-        totalAmount: Math.round(cat.defaultAmount),
+        totalAmount: Math.round(amount),
         dueDate: `${ay.startMonth}-25`,
         notes: `Tagihan tahunan ${cat.name} TA ${ay.label} (mendukung cicilan bertahap).`,
       });

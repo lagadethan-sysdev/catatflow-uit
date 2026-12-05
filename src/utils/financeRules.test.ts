@@ -10,6 +10,7 @@ import {
   planMultiPayment,
   statusAfterTitipan,
   titipanForInvoice,
+  validateTitipanRefund,
   buildAcademicYearTrend,
   buildAnnualFeeInvoiceDrafts,
   buildDeadlineCalendarItems,
@@ -37,6 +38,7 @@ import {
   formatTimeID,
   getAcademicYearLabel,
   getAcademicYearRange,
+  getCadetCategoryAmount,
   getCategoryBillingCycle,
   getInvoiceNetAmount,
   getInvoiceRemaining,
@@ -66,9 +68,12 @@ import {
   describeTruncation,
   initialWindowLimits,
   LISTENER_WINDOW,
+  MAX_WINDOW_SIZE,
+  PAGE_STEP,
 } from '../services/listenerWindow';
 import {
   STANDARD_CADET_FEE_PRESETS,
+  cadetCohortLabel,
   type BankStatementMutation,
   type Budget,
   type Cadet,
@@ -88,6 +93,7 @@ const baseCadet: Cadet = {
   className: 'XI NKN-A',
   major: 'Nautika Kapal Niaga',
   guardianName: 'Bpk. Markus Bili',
+  entryYear: 2024,
   guardianPhonePlain: '081234567890',
   status: 'aktif',
   schoolId: 'SMK-MARITIM-KUPANG',
@@ -120,9 +126,9 @@ const baseInvoice: Invoice = {
 };
 
 test('formatIDR formats Indonesian Rupiah with dot separators', () => {
-  assert.equal(formatIDR(450000), 'Rp 450.000');
-  assert.equal(formatIDR(12500000), 'Rp 12.500.000');
-  assert.equal(formatIDR(-250000), '-Rp 250.000');
+  assert.equal(formatIDR(450000), 'Rp 450.000');
+  assert.equal(formatIDR(12500000), 'Rp 12.500.000');
+  assert.equal(formatIDR(-250000), '-Rp 250.000');
 });
 
 test('applyInstallmentPayment transitions belum_bayar -> cicilan -> lunas and rejects overpayment', () => {
@@ -315,7 +321,7 @@ test('RBAC permission matrix enforces strict segregation between Admin (accounts
   assert.equal(canPerformAction('bendahara', 'manage_categories'), false);
 
   // Staf & Auditor
-  assert.equal(canPerformAction('staf', 'record_installment'), false);
+  assert.equal(canPerformAction('staf', 'record_installment'), true); // Wakil Bendahara: tunai + multi tunai
   assert.equal(canPerformAction('staf', 'record_cashflow'), false);
   assert.equal(canPerformAction('auditor', 'record_installment'), false);
   assert.equal(canPerformAction('auditor', 'export_pdf'), true);
@@ -720,7 +726,7 @@ test('UU No. 10/2020 stamp duty rule requires Meterai Rp 10.000 strictly for rec
   assert.equal(requiresStampDuty(5_000_000), false);
   assert.equal(requiresStampDuty(5_000_001), true);
   assert.equal(requiresStampDuty(5_500_000), true);
-  assert.match(getStampDutyLabel(5_500_000), /Meterai Rp 10\.000/);
+  assert.match(getStampDutyLabel(5_500_000), /Meterai Rp\s10\.000/);
 
   const bigInv: Invoice = {
     ...baseInvoice,
@@ -739,7 +745,7 @@ test('UU No. 10/2020 stamp duty rule requires Meterai Rp 10.000 strictly for rec
     receiverName: 'Yuliana K. Talo, S.Ak.',
   });
   assert.match(bigReceipt.message, /UU No\. 10\/2020/);
-  assert.match(bigReceipt.message, /Wajib Meterai Rp 10\.000/);
+  assert.match(bigReceipt.message, /Wajib Meterai Rp\s10\.000/);
 
   const smallReceipt = buildWhatsAppReceiptMessage({
     cadet: baseCadet,
@@ -1207,6 +1213,25 @@ test('Official cadet fee structure defines exact tariffs, cycles, fund mapping, 
   );
 });
 
+test('cadetCohortLabel follows school numbering and handles invalid years', () => {
+  assert.equal(cadetCohortLabel(2024), 'Angkatan ke-3');
+  assert.equal(cadetCohortLabel(2025), 'Angkatan ke-4');
+  assert.equal(cadetCohortLabel(2026), 'Angkatan ke-5');
+  assert.equal(cadetCohortLabel(1999), 'Angkatan 1999');
+});
+
+test('getCadetCategoryAmount freezes the cohort rate choice at invoice creation', () => {
+  const category: Category = {
+    id: 'cat-spp', name: 'SPP', type: 'pemasukan', isRoutine: true, dueDay: 10,
+    defaultAmount: 250_000, cohortAmounts: { '2024': 275_000, '2025': 0 }, active: true,
+    description: '', schoolId: 'SMK-MARITIM-KUPANG', createdBy: 'u1',
+    createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
+  };
+  assert.equal(getCadetCategoryAmount(category, 2024), 275_000);
+  assert.equal(getCadetCategoryAmount(category, 2025), 0);
+  assert.equal(getCadetCategoryAmount(category, 2026), 250_000);
+});
+
 test('buildAnnualFeeInvoiceDrafts generates Sarpras/Komite/OSIS for active cadets and prevents duplicates across Jul–Jun AY', () => {
   const categories: Category[] = STANDARD_CADET_FEE_PRESETS.map((p) => ({
     ...p,
@@ -1220,7 +1245,7 @@ test('buildAnnualFeeInvoiceDrafts generates Sarpras/Komite/OSIS for active cadet
 
   const cadets: Cadet[] = [
     baseCadet,
-    { ...baseCadet, id: 'cadet-2', nis: '2024.0102', fullName: 'Maria Lopo', status: 'aktif' },
+    { ...baseCadet, id: 'cadet-2', nis: '2024.0102', fullName: 'Maria Lopo', entryYear: 2025, status: 'aktif' },
     { ...baseCadet, id: 'cadet-3', nis: '2023.0055', fullName: 'Rizal Neno', status: 'lulus' },
   ];
 
@@ -1257,6 +1282,13 @@ test('buildAnnualFeeInvoiceDrafts generates Sarpras/Komite/OSIS for active cadet
   assert.equal(drafts.find((d) => d.cadetId === 'cadet-2' && d.categoryId === 'cat-sarpras')?.totalAmount, 450_000);
   assert.equal(drafts.find((d) => d.cadetId === 'cadet-2' && d.categoryId === 'cat-komite')?.totalAmount, 300_000);
   assert.equal(drafts.find((d) => d.cadetId === 'cadet-2' && d.categoryId === 'cat-osis')?.totalAmount, 100_000);
+
+  const cohortCategories = categories.map((category) => category.id === 'cat-sarpras'
+    ? { ...category, cohortAmounts: { '2024': 500_000, '2025': 0 } }
+    : category);
+  const cohortDrafts = buildAnnualFeeInvoiceDrafts(cadets, cohortCategories, [], '2026-12');
+  assert.equal(cohortDrafts.find((draft) => draft.cadetId === 'cadet-1' && draft.categoryId === 'cat-sarpras')?.totalAmount, 500_000);
+  assert.equal(cohortDrafts.some((draft) => draft.cadetId === 'cadet-2' && draft.categoryId === 'cat-sarpras'), false);
 
   // Re-running after creating those drafts must yield 0 duplicates
   const allInvoices: Invoice[] = [
@@ -1383,6 +1415,15 @@ test('buildDataWindowState menandai total keuangan sebagai tidak lengkap hanya b
   assert.equal(bersih.totalsIncomplete, false);
 
   assert.equal(initialWindowLimits().cashflows, LISTENER_WINDOW.cashflows.limit);
+  assert.equal(LISTENER_WINDOW.cadets.limit, 1000);
+  assert.equal(LISTENER_WINDOW.cadetContacts.limit, 1000);
+  assert.equal(PAGE_STEP, 1000);
+  assert.equal(MAX_WINDOW_SIZE, 50000);
+  assert.equal(
+    Math.min(initialWindowLimits().cadets + PAGE_STEP, MAX_WINDOW_SIZE),
+    2000,
+    'load more should expand the cadet listener beyond its initial window'
+  );
   assert.equal(describeTruncation(['cashflows', 'invoices']), 'transaksi arus kas, tagihan taruna');
 });
 
@@ -1502,4 +1543,13 @@ test('titipanForInvoice + statusAfterTitipan: saldo titipan dipakai untuk invoic
   assert.equal(statusAfterTitipan(base, 250000), 'lunas');
   assert.equal(statusAfterTitipan(base, 100000), 'cicilan');
   assert.equal(statusAfterTitipan(base, 0), 'belum_bayar');
+});
+
+test('validateTitipanRefund: refund tidak melebihi saldo, tidak boleh negatif/ nol', () => {
+  assert.deepEqual(validateTitipanRefund(850000, 850000), { valid: true });
+  assert.deepEqual(validateTitipanRefund(850000, 1), { valid: true });
+  assert.equal(validateTitipanRefund(850000, 850001).valid, false);
+  assert.equal(validateTitipanRefund(850000, 0).valid, false);
+  assert.equal(validateTitipanRefund(850000, -1000).valid, false);
+  assert.equal(validateTitipanRefund(0, 1).valid, false);
 });

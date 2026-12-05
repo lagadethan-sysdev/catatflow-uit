@@ -8,6 +8,7 @@ import {
   DEFAULT_CADET_MAJORS,
   GradeLevel,
   SchoolClass,
+  cadetCohortLabel,
 } from '../types/finance';
 import { maskPhoneNumber } from '../utils/crypto';
 import { canPerformAction } from '../utils/financeRules';
@@ -24,6 +25,9 @@ export function MasterDataView() {
     currentUser,
     classes,
     cadets,
+    dataWindow,
+    loadMoreData,
+    loadAllData,
     addClass,
     updateClass,
     toggleClassActive,
@@ -41,6 +45,7 @@ export function MasterDataView() {
   const [showCadetModal, setShowCadetModal] = useState(false);
   const [editingCadet, setEditingCadet] = useState<Cadet | null>(null);
   const [cNis, setCNis] = useState('');
+  const [cEntryYear, setCEntryYear] = useState(String(new Date().getFullYear()));
   const [cName, setCName] = useState('');
   const [cClassId, setCClassId] = useState('');
   const [cMajor, setCMajor] = useState<CadetMajor>('Nautika Kapal Niaga');
@@ -159,6 +164,7 @@ export function MasterDataView() {
     const defaultClass = activeClasses[0] ?? classes[0];
     setEditingCadet(null);
     setCNis('');
+    setCEntryYear(String(new Date().getFullYear()));
     setCName('');
     setCClassId(defaultClass?.id ?? '');
     setCMajor(defaultClass?.major ?? majorOptions[0] ?? DEFAULT_CADET_MAJORS[0]);
@@ -174,6 +180,7 @@ export function MasterDataView() {
       classes.find((cls) => cls.name === cadet.className);
     setEditingCadet(cadet);
     setCNis(cadet.nis);
+    setCEntryYear(cadet.entryYear ? String(cadet.entryYear) : '');
     setCName(cadet.fullName);
     setCClassId(matchedClass?.id ?? '');
     setCMajor(cadet.major);
@@ -193,6 +200,8 @@ export function MasterDataView() {
 
   const handleCadetSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const entryYear = Number(cEntryYear);
+    if (!Number.isInteger(entryYear) || entryYear < 2000 || entryYear > 2100) return;
     const selectedClass = classes.find((cls) => cls.id === cClassId);
     const resolvedClassName = selectedClass?.name ?? editingCadet?.className ?? '';
     const resolvedClassId = selectedClass?.id ?? editingCadet?.classId ?? '';
@@ -206,6 +215,7 @@ export function MasterDataView() {
           major: cMajor,
           guardianName: cGuardian,
           guardianPhone: cPhone.trim() || undefined,
+          entryYear,
           status: cStatus,
         })
       : await addCadet({
@@ -216,6 +226,7 @@ export function MasterDataView() {
           major: cMajor,
           guardianName: cGuardian,
           guardianPhone: cPhone,
+          entryYear,
           status: cStatus,
         });
 
@@ -279,6 +290,15 @@ export function MasterDataView() {
 
   return (
     <div className="space-y-6">
+      {dataWindow.truncated.includes('cadets') && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          <span>Daftar taruna hanya menampilkan {dataWindow.loaded.cadets ?? 0} taruna terbaru.</span>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => loadMoreData('cadets')} className="rounded border border-amber-400 px-3 py-1.5 font-semibold">Muat lebih banyak</button>
+            <button type="button" onClick={() => loadAllData()} className="rounded bg-amber-700 px-3 py-1.5 font-semibold text-white">Muat semua</button>
+          </div>
+        </div>
+      )}
       {/* Overview Strip */}
       <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white border border-slate-200 rounded-xl p-5">
@@ -407,6 +427,7 @@ export function MasterDataView() {
                 <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
                   <th className="py-3 px-2.5">Taruna</th>
                   <th className="py-3 px-2.5 whitespace-nowrap">Kelas</th>
+                  <th className="py-3 px-2.5 whitespace-nowrap">Angkatan</th>
                   <th className="py-3 px-2.5">Kompetensi Keahlian</th>
                   <th className="py-3 px-2.5">Wali Murid & WA</th>
                   <th className="py-3 px-2.5 whitespace-nowrap">Status</th>
@@ -422,6 +443,9 @@ export function MasterDataView() {
                     </td>
                     <td className="py-3 px-2.5 text-xs font-mono font-medium text-slate-800 whitespace-nowrap">
                       {cadet.className}
+                    </td>
+                    <td className="py-3 px-2.5 text-xs text-slate-700 whitespace-nowrap">
+                      {cadet.entryYear ? `${cadetCohortLabel(cadet.entryYear)} · ${cadet.entryYear}` : 'Tahun masuk belum diisi'}
                     </td>
                     <td className="py-3 px-2.5 text-xs text-slate-700 whitespace-nowrap">
                       {cadet.major}
@@ -674,6 +698,15 @@ export function MasterDataView() {
                       </option>
                     ))}
                   </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="mc-entry-year" className="block text-xs font-semibold text-slate-700 mb-1">Tahun Masuk</label>
+                  <input id="mc-entry-year" type="number" min="2000" max="2100" required value={cEntryYear} onChange={(e) => setCEntryYear(e.target.value)} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono" />
+                  {Number.isInteger(Number(cEntryYear)) && Number(cEntryYear) >= 2000 && Number(cEntryYear) <= 2100 && (
+                    <p className="mt-1 text-xs text-slate-500">{cadetCohortLabel(Number(cEntryYear))}</p>
+                  )}
                 </div>
               </div>
               <div>

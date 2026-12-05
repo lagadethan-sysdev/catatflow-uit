@@ -3,6 +3,7 @@ import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/aut
 import {
   collection,
   doc,
+  deleteField,
   getDoc,
   getDocs,
   limit,
@@ -47,6 +48,7 @@ import {
   ProofStatus,
   SCHOOL_ID,
   SchoolClass,
+  cadetCohortLabel,
   StaffInvite,
   STANDARD_CADET_FEE_PRESETS,
   TransactionType,
@@ -67,6 +69,7 @@ import {
   buildDataWindowState,
   initialWindowLimits,
   LISTENER_WINDOW,
+  MAX_WINDOW_SIZE,
   PAGE_STEP,
 } from '../services/listenerWindow';
 import {
@@ -103,6 +106,7 @@ import {
   planMultiPayment,
   statusAfterTitipan,
   titipanForInvoice,
+  validateTitipanRefund,
   reverseInstallmentPayment,
   buildAnnualFeeInvoiceDrafts,
   calculateAdvanceSettlement,
@@ -113,6 +117,7 @@ import {
   evaluateCadetClearance,
   formatIDR,
   getAcademicYearLabel,
+  getCadetCategoryAmount,
   getCategoryBillingCycle,
   getCurrentMonthISO,
   getInvoiceRemaining,
@@ -307,7 +312,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     if (!cfg) return;
     setWindowLimits((prev) => ({
       ...prev,
-      [colName]: (prev[colName] ?? cfg.limit) + PAGE_STEP,
+      [colName]: Math.min((prev[colName] ?? cfg.limit) + PAGE_STEP, MAX_WINDOW_SIZE),
     }));
   }, []);
 
@@ -315,7 +320,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     setWindowLimits((prev) => {
       const next: Record<string, number> = { ...prev };
       for (const name of Object.keys(LISTENER_WINDOW)) {
-        next[name] = 50000;
+        next[name] = MAX_WINDOW_SIZE;
       }
       return next;
     });
@@ -455,9 +460,17 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       setUsers(bundle.users);
       setStaffInvites(bundle.staffInvites);
       setClasses(bundle.classes);
-      setCategories(bundle.categories);
+      setCategories(bundle.categories.map((category) => {
+        const cohortAmounts = category.cohortAmounts && typeof category.cohortAmounts === 'object'
+          ? Object.fromEntries(Object.entries(category.cohortAmounts).filter(([year, amount]) => /^\d{4}$/.test(year) && Number(year) >= 2000 && Number(year) <= 2100 && Number.isSafeInteger(amount) && amount >= 0 && amount <= 10000000000))
+          : undefined;
+        return { ...category, cohortAmounts };
+      }));
       setFundSources(bundle.fundSources);
-      setCadets(bundle.cadets);
+      setCadets(bundle.cadets.map((cadet) => ({
+        ...cadet,
+        entryYear: Number.isInteger(cadet.entryYear) && Number(cadet.entryYear) >= 2000 && Number(cadet.entryYear) <= 2100 ? Number(cadet.entryYear) : undefined,
+      })));
       setInvoices(bundle.invoices);
       setCashflows(bundle.cashflows);
       setBankStatements(bundle.bankStatements);
@@ -714,6 +727,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             : undefined,
         dueDay: Number(d.dueDay ?? 0),
         defaultAmount: Number(d.defaultAmount ?? 0),
+        cohortAmounts: d.cohortAmounts && typeof d.cohortAmounts === 'object' ? d.cohortAmounts as Record<string, number> : undefined,
         active: Boolean(d.active),
         description: String(d.description ?? ''),
         schoolId: String(d.schoolId ?? SCHOOL_ID),
@@ -747,14 +761,28 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     let guardianPhones = new Map<string, string>();
     let contactRequestSeq = 0;
 
-    const cadetsQuery = query(collection(db, 'cadets'), where('schoolId', '==', SCHOOL_ID));
+    const cadetWindow = windowLimits.cadets ?? LISTENER_WINDOW.cadets.limit;
+    const cadetsQuery = query(
+      collection(db, 'cadets'),
+      where('schoolId', '==', SCHOOL_ID),
+      orderBy(LISTENER_WINDOW.cadets.orderBy),
+      limit(cadetWindow + 1)
+    );
     unsubs.push(
       onSnapshot(
         cadetsQuery,
         (snap) => {
           // K-2: dokumen `cadets` tidak lagi memuat nomor wali. Nomor diambil dari
           // koleksi `cadetContacts` dan hanya untuk peran yang berhak membacanya.
-          const decoded = snap.docs.map((docSnap) => {
+          const cadetsTruncated = snap.docs.length > cadetWindow;
+          const visibleCadets = cadetsTruncated ? snap.docs.slice(0, cadetWindow) : snap.docs;
+          setTruncatedCols((prev) =>
+            prev.cadets === cadetsTruncated ? prev : { ...prev, cadets: cadetsTruncated }
+          );
+          setLoadedCounts((prev) =>
+            prev.cadets === visibleCadets.length ? prev : { ...prev, cadets: visibleCadets.length }
+          );
+          const decoded = visibleCadets.map((docSnap) => {
             const d = docSnap.data();
             return {
               id: docSnap.id,
@@ -764,6 +792,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
               className: String(d.className ?? ''),
               major: d.major as CadetMajor,
               guardianName: String(d.guardianName ?? ''),
+              entryYear: Number.isInteger(d.entryYear) && Number(d.entryYear) >= 2000 && Number(d.entryYear) <= 2100 ? Number(d.entryYear) : undefined,
               status: d.status as CadetStatus,
               schoolId: String(d.schoolId ?? SCHOOL_ID),
               createdBy: String(d.createdBy ?? ''),
@@ -777,7 +806,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
               const phone = guardianPhones.has(c.id)
                 ? guardianPhones.get(c.id) ?? ''
                 : phoneById.get(c.id) ?? '';
-              return phone === (c.guardianPhonePlain ?? '') ? c : { ...c, guardianPhonePlain: phone };
+              return { ...c, guardianPhonePlain: phone };
             });
           });
         },
@@ -790,17 +819,34 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     // effect terpisah agar tidak bisa mengunduh seluruh nomor dengan satu query.
     const readerRole = (currentUser?.role as string | undefined) ?? '';
     if (readerRole === 'admin') {
+      const contactWindow = windowLimits.cadetContacts ?? LISTENER_WINDOW.cadetContacts.limit;
       const contactsQuery = query(
         collection(db, CADET_CONTACT_COLLECTION),
-        where('schoolId', '==', SCHOOL_ID)
+        where('schoolId', '==', SCHOOL_ID),
+        orderBy(LISTENER_WINDOW.cadetContacts.orderBy, 'desc'),
+        limit(contactWindow + 1)
       );
       unsubs.push(
         onSnapshot(
           contactsQuery,
           (snap) => {
             const requestId = ++contactRequestSeq;
+            const contactsTruncated = snap.docs.length > contactWindow;
+            const visibleContacts = contactsTruncated
+              ? snap.docs.slice(0, contactWindow)
+              : snap.docs;
+            setTruncatedCols((prev) =>
+              prev.cadetContacts === contactsTruncated
+                ? prev
+                : { ...prev, cadetContacts: contactsTruncated }
+            );
+            setLoadedCounts((prev) =>
+              prev.cadetContacts === visibleContacts.length
+                ? prev
+                : { ...prev, cadetContacts: visibleContacts.length }
+            );
             const phoneByCadet = new Map<string, string>();
-            for (const docSnap of snap.docs) {
+            for (const docSnap of visibleContacts) {
               phoneByCadet.set(docSnap.id, readCadetContactPhone(docSnap.data()));
             }
             // Hasil snapshot lama tidak boleh menimpa snapshot yang lebih baru.
@@ -1731,6 +1777,53 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     [createContraCashflow]
   );
 
+  const updateStandardCadetCohortAmount = useCallback(
+    async (categoryId: string, entryYear: number, amount: number): Promise<boolean> => {
+      if (!currentUser || !canPerformAction(currentUser.role, 'manage_categories')) {
+        notifyError('Akses ditolak: hanya Admin Sistem yang dapat mengubah tarif angkatan.');
+        return false;
+      }
+      if (!isCadetFeeCategory(categoryId) || !Number.isInteger(entryYear) || entryYear < 2000 || entryYear > 2100 || !Number.isSafeInteger(amount) || amount < 0 || amount > 10000000000) {
+        notifyError('Tarif atau tahun masuk tidak valid.');
+        return false;
+      }
+      const category = categories.find((item) => item.id === categoryId);
+      if (!category) return false;
+      const cohortAmounts = { ...(category.cohortAmounts ?? {}), [String(entryYear)]: amount };
+      if (Object.keys(cohortAmounts).some((year) => !/^\d{4}$/.test(year) || Number(year) < 2000 || Number(year) > 2100)) {
+        notifyError('Daftar tarif angkatan tidak valid.');
+        return false;
+      }
+      const cohortValues = Object.values(cohortAmounts);
+      if (cohortValues.some((value) => !Number.isSafeInteger(value) || value < 0 || value > 10000000000)) {
+        notifyError('Daftar tarif angkatan tidak valid.');
+        return false;
+      }
+      const updatedAt = new Date().toISOString();
+      if (mode === 'cloud') {
+        try {
+          const batch = writeBatch(db);
+          batch.update(doc(db, 'categories', categoryId), { cohortAmounts, updatedAt: serverTimestamp() });
+          const log = await buildAuditLogEntry(currentUser, 'kelola_kategori', 'category', categoryId, `Mengubah tarif ${category.name} untuk ${cadetCohortLabel(entryYear)} (${entryYear}) menjadi ${formatIDR(amount)}. Invoice lama tidak diubah.`, amount);
+          stageAuditLog(batch, log);
+          await batch.commit();
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `categories/${categoryId}`);
+          return false;
+        }
+      } else {
+        const nextCategories = categories.map((item) => item.id === categoryId ? { ...item, cohortAmounts, updatedAt } : item);
+        const nextLogs = await appendDemoAudit(auditLogs, 'kelola_kategori', 'category', categoryId, `Mengubah tarif ${category.name} untuk ${cadetCohortLabel(entryYear)} (${entryYear}) menjadi ${formatIDR(amount)}. Invoice lama tidak diubah.`, amount);
+        setCategories(nextCategories);
+        setAuditLogs(nextLogs);
+        persistDemo({ categories: nextCategories, auditLogs: nextLogs });
+      }
+      notify(`Tarif ${category.name} untuk ${cadetCohortLabel(entryYear)} diperbarui.`);
+      return true;
+    },
+    [currentUser, categories, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+  );
+
   const addCategory = useCallback(
     async (input: AddCategoryInput): Promise<boolean> => {
       if (!currentUser || !canPerformAction(currentUser.role, 'manage_categories')) {
@@ -2007,6 +2100,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         billingCycle: preset.billingCycle,
         dueDay: preset.dueDay,
         defaultAmount: preset.defaultAmount,
+        cohortAmounts: prev?.cohortAmounts,
         active: true,
         description: preset.description,
         schoolId: SCHOOL_ID,
@@ -2029,6 +2123,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
               billingCycle: payload.billingCycle,
               dueDay: payload.dueDay,
               defaultAmount: payload.defaultAmount,
+              ...(payload.cohortAmounts ? { cohortAmounts: payload.cohortAmounts } : { cohortAmounts: deleteField() }),
               active: true,
               description: payload.description,
               updatedAt: serverTimestamp(),
@@ -2729,11 +2824,12 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       const className = (selectedClass?.name ?? input.className).trim().slice(0, 30);
       const major = selectedClass?.major ?? input.major;
       const guardianName = input.guardianName.trim().slice(0, 100);
+      const entryYear = Number(input.entryYear);
       const guardianPhone = input.guardianPhone.trim();
       const normalizedPhone = normalizeGuardianPhone(guardianPhone);
 
-      if (nis.length < 4 || fullName.length < 2 || className.length < 2 || guardianName.length < 2 || !isValidGuardianPhone(normalizedPhone)) {
-        notifyError('Lengkapi NIS (min 4 karakter), Nama Taruna, Kelas, Wali Murid, dan No. WhatsApp yang valid (8–20 digit).');
+      if (nis.length < 4 || fullName.length < 2 || className.length < 2 || guardianName.length < 2 || !Number.isInteger(entryYear) || entryYear < 2000 || entryYear > 2100 || !isValidGuardianPhone(normalizedPhone)) {
+        notifyError('Lengkapi NIS, Nama Taruna, Kelas, Wali Murid, Tahun Masuk (2000–2100), dan No. WhatsApp yang valid (8–20 digit).');
         return false;
       }
 
@@ -2749,6 +2845,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         major,
         guardianName,
         guardianPhonePlain: normalizedPhone,
+        entryYear,
         status: input.status,
         schoolId: SCHOOL_ID,
         createdBy: currentUser.uid,
@@ -2829,10 +2926,11 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       const className = (selectedClass?.name ?? input.className).trim().slice(0, 30);
       const major = selectedClass?.major ?? input.major;
       const guardianName = input.guardianName.trim().slice(0, 100);
+      const entryYear = Number(input.entryYear);
       const newPhone = input.guardianPhone?.trim() || '';
 
-      if (nis.length < 4 || fullName.length < 2 || className.length < 2 || guardianName.length < 2) {
-        notifyError('Lengkapi NIS, Nama Taruna, Kelas, dan Nama Wali Murid dengan benar.');
+      if (nis.length < 4 || fullName.length < 2 || className.length < 2 || guardianName.length < 2 || !Number.isInteger(entryYear) || entryYear < 2000 || entryYear > 2100) {
+        notifyError('Lengkapi NIS, Nama Taruna, Kelas, Nama Wali Murid, dan Tahun Masuk (2000–2100) dengan benar.');
         return false;
       }
 
@@ -2859,6 +2957,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             className,
             major,
             guardianName,
+            entryYear,
             status: input.status,
             updatedAt: serverTimestamp(),
           });
@@ -2898,6 +2997,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
                 major,
                 guardianName,
                 guardianPhonePlain,
+                entryYear,
                 status: input.status,
                 updatedAt: new Date().toISOString(),
               }
@@ -3124,8 +3224,25 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         notifyError('Nominal tagihan harus lebih besar dari Rp 0.');
         return false;
       }
+      if (!Number.isSafeInteger(input.totalAmount) || input.totalAmount > 10000000000) {
+        notifyError('Nominal tagihan tidak valid.');
+        return false;
+      }
+      if (cadet.entryYear === undefined || !Number.isInteger(cadet.entryYear) || cadet.entryYear < 2000 || cadet.entryYear > 2100) {
+        notifyError(`Tahun masuk ${cadet.fullName} belum valid. Admin harus melengkapi tahun masuk di Master Data sebelum membuat tagihan.`);
+        return false;
+      }
+      const cohortAmount = getCadetCategoryAmount(cat, cadet.entryYear);
+      if (cohortAmount === 0 && cat.cohortAmounts?.[String(cadet.entryYear)] !== undefined) {
+        notifyError(`Tarif ${cat.name} untuk angkatan ${cadet.entryYear} adalah Rp0. Perbarui tarif sebelum membuat tagihan.`);
+        return false;
+      }
 
-      const totalAmount = Math.round(input.totalAmount);
+      const totalAmount = Math.round(cohortAmount > 0 ? cohortAmount : input.totalAmount);
+      if (!Number.isSafeInteger(totalAmount) || totalAmount <= 0 || totalAmount > 10000000000) {
+        notifyError('Nominal tarif menghasilkan tagihan yang tidak valid.');
+        return false;
+      }
       const discountAmount = Math.max(0, Math.min(totalAmount, Math.round(Number(input.discountAmount) || 0)));
       const discountReason = (input.discountReason ?? '').trim().slice(0, 160);
       const netAmount = Math.max(0, totalAmount - discountAmount);
@@ -3429,7 +3546,13 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       }
 
       const ayLabel = getAcademicYearLabel(periodMonth);
-      const drafts = buildAnnualFeeInvoiceDrafts(cadets, categories, invoices, periodMonth);
+      const legacyCadets = cadets.filter((cadet) => cadet.status === 'aktif' && (cadet.entryYear === undefined || !Number.isInteger(cadet.entryYear) || cadet.entryYear < 2000 || cadet.entryYear > 2100));
+      if (legacyCadets.length > 0) {
+        notifyError(`${legacyCadets.length} taruna aktif belum memiliki tahun masuk yang valid. Lengkapi di Master Data sebelum menerbitkan iuran tahunan massal.`);
+        return 0;
+      }
+      const validCadets = cadets.map((cadet) => ({ ...cadet, entryYear: cadet.entryYear ?? 0 }));
+      const drafts = buildAnnualFeeInvoiceDrafts(validCadets, categories, invoices, periodMonth);
       if (drafts.length === 0) {
         notify(`Seluruh taruna aktif sudah memiliki tagihan iuran tahunan (Sarpras, Komite, OSIS) untuk TA ${ayLabel}.`);
         return 0;
@@ -3542,6 +3665,11 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     }): Promise<{ ok: boolean; referenceNo?: string; updatedInvoice?: Invoice; error?: string }> => {
       if (!currentUser || !canPerformAction(currentUser.role, 'record_installment')) {
         const err = 'Akses ditolak: peran Anda tidak memiliki izin mencatat pembayaran iuran.';
+        notifyError(err);
+        return { ok: false, error: err };
+      }
+      if (currentUser.role === 'staf' && params.paymentMethod !== 'tunai') {
+        const err = 'Staf Wakil Bendahara hanya boleh menerima tunai di loket. Transfer/QRIS dicatat Bendahara.';
         notifyError(err);
         return { ok: false, error: err };
       }
@@ -3849,6 +3977,11 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     }): Promise<{ ok: boolean; referenceNo?: string; titipanAmount?: number; allocatedCount?: number; error?: string }> => {
       if (!currentUser || !canPerformAction(currentUser.role, 'record_installment')) {
         const err = 'Akses ditolak: peran Anda tidak memiliki izin mencatat pembayaran iuran.';
+        notifyError(err);
+        return { ok: false, error: err };
+      }
+      if (currentUser.role === 'staf' && params.paymentMethod !== 'tunai') {
+        const err = 'Staf Wakil Bendahara hanya boleh menerima tunai di loket (multi lump sum tunai). Transfer/QRIS dicatat Bendahara.';
         notifyError(err);
         return { ok: false, error: err };
       }
@@ -4162,6 +4295,204 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       return { ok: true, referenceNo, titipanAmount: plan.titipanAmount, allocatedCount: plan.allocations.length };
     },
     [currentUser, cadets, categories, invoices, cadetCredits, cashflows, fundSources, mode, auditLogs, paymentAllocations, appendDemoAudit, persistDemo, notify, notifyError]
+  );
+
+  /**
+   * Refund Saldo Titipan (uang titipan kembali ke wali).
+   * Mengurangi cadetCredits via satu cashflow PENGELUARAN — saldo kas dan
+   * bank tetap reconciliable. Semua tulis atomik dalam satu transaksi.
+   */
+  const recordTitipanRefund = useCallback(
+    async (params: {
+      cadetId: string;
+      categoryId: string;
+      amount: number;
+      paymentMethod: PaymentMethod;
+      fundSourceId?: string;
+      notes?: string;
+      idempotencyKey?: string;
+    }): Promise<{ ok: boolean; referenceNo?: string; newBalance?: number; error?: string }> => {
+      if (!currentUser || !canPerformAction(currentUser.role, 'record_cashflow')) {
+        const err = 'Akses ditolak: peran Anda tidak memiliki izin pengeluaran kas.';
+        notifyError(err);
+        return { ok: false, error: err };
+      }
+      const cadet = cadets.find((c) => c.id === params.cadetId);
+      const cat = categories.find((c) => c.id === params.categoryId);
+      if (!cadet || !cat) return { ok: false, error: 'Taruna atau kategori tidak ditemukan.' };
+      if (!isCadetFeeCategory(params.categoryId)) return { ok: false, error: 'Saldo titipan hanya untuk pos iuran taruna.' };
+      const creditId = `${cadet.id}__${params.categoryId}`;
+      const credit = cadetCredits.find((c) => c.id === creditId);
+      const balance = credit?.balance ?? 0;
+      const amount = Math.round(Number(params.amount) || 0);
+      const check = validateTitipanRefund(balance, amount);
+      if (!check.valid) {
+        notifyError(check.error ?? 'Nominal refund tidak valid.');
+        return { ok: false, error: check.error };
+      }
+      const notes = (params.notes ?? '').trim();
+      if (notes.length < 3) {
+        const err = 'Keterangan refund wajib diisi (minimal 3 karakter).';
+        notifyError(err);
+        return { ok: false, error: err };
+      }
+      const today = getTodayISO();
+      const periodMonth = today.slice(0, 7);
+      const nowIso = new Date().toISOString();
+      const idempotencyKey = (
+        params.idempotencyKey?.trim() ||
+        `refund-${cadet.id}-${params.categoryId}-${amount}-${today}-${notes.slice(0, 40)}`
+      )
+        .replace(/[^a-zA-Z0-9_-]/g, '')
+        .slice(0, 100);
+      const txId = `tx-${idempotencyKey || makeDocId('refund')}`;
+      const logId = `log-${txId}`.slice(0, 128);
+      const referenceNo = nextReferenceNo(
+        'KWT',
+        periodMonth,
+        cashflows.map((c) => c.referenceNo)
+      );
+      const resolvedFundId =
+        params.fundSourceId ||
+        (params.paymentMethod === 'tunai'
+          ? fundSources.find((f) => f.active && f.kind === 'kas_tunai')?.id ||
+            suggestFundSourceForCategory(params.categoryId, fundSources)
+          : suggestFundSourceForCategory(params.categoryId, fundSources));
+      const selectedFund = fundSources.find((f) => f.id === resolvedFundId);
+      const fundLabel = selectedFund ? ` dari ${selectedFund.name}` : '';
+      const newBalance = balance - amount;
+
+      const integrityHash = await computeCashflowHash({
+        id: txId,
+        type: 'pengeluaran',
+        amount,
+        date: today,
+        referenceNo,
+        categoryId: params.categoryId,
+        fundSourceId: selectedFund?.id ?? '',
+      });
+      const newCashflow: Cashflow = {
+        id: txId,
+        type: 'pengeluaran',
+        categoryId: params.categoryId,
+        categoryName: 'Pengembalian Saldo Titipan',
+        amount,
+        date: today,
+        periodMonth,
+        description: (`Refund Saldo Titipan ${cat.name} — ${cadet.fullName} (${cadet.className}) — ${notes}`).slice(0, 240),
+        referenceNo,
+        paymentMethod: params.paymentMethod,
+        fundSourceId: selectedFund?.id ?? '',
+        fundSourceName: selectedFund?.name ?? '',
+        proofStatus: 'tanpa_bukti',
+        proofReason: 'Pengembalian titipan kepada wali murid (kuitansi refund terbit sistem)',
+        bankReconciled: false,
+        bankStatementRef: '',
+        bankReconciledAt: '',
+        bankReconciledBy: '',
+        invoiceId: '',
+        cadetId: cadet.id,
+        recordedBy: currentUser.uid,
+        recordedByName: currentUser.displayName,
+        integrityHash,
+        hashVersion: HASH_VERSION,
+        schoolId: SCHOOL_ID,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      if (mode === 'cloud') {
+        try {
+          const { id: _id, ...txPayload } = newCashflow;
+          const result = await withAuditChainLock(async () => {
+            if (!getAuditChainHead()) {
+              setAuditChainHead(await fetchAuditChainHead());
+            }
+            const head = getAuditChainHead();
+            const entry = await createAuditEntry({
+              logId,
+              actor: currentUser,
+              action: 'refund_titipan',
+              entityType: 'cashflow',
+              entityId: txId,
+              summary: `Refund titipan ${cat.name} ${cadet.fullName} sebesar ${formatIDR(amount)}${fundLabel} (${referenceNo}) — sisa ${formatIDR(newBalance)}. ${notes}`.slice(0, 500),
+              amount,
+              prevLogId: head?.id ?? '',
+              prevHash: head?.hash ?? '',
+              schoolId: SCHOOL_ID,
+              createdAt: serverTimestamp(),
+            });
+            const txRef = doc(db, 'cashflows', txId);
+            const creditRef = doc(db, 'cadetCredits', creditId);
+            return runTransaction(db, async (transaction) => {
+              const existing = await transaction.get(txRef);
+              if (existing.exists()) {
+                const data = existing.data();
+                if (data.cadetId !== cadet.id || data.amount !== amount || data.type !== 'pengeluaran') {
+                  throw new Error('Kunci idempotensi bentrok dengan transaksi lain. Muat ulang data lalu coba lagi.');
+                }
+                return { replay: true, referenceNo: String(data.referenceNo ?? referenceNo), newBalance };
+              }
+              const creditSnap = await transaction.get(creditRef);
+              if (!creditSnap.exists()) {
+                throw new Error('Saldo titipan tidak ditemukan. Muat ulang data lalu coba lagi.');
+              }
+              const freshBalance = Number(creditSnap.data().balance ?? 0);
+              const freshCheck = validateTitipanRefund(freshBalance, amount);
+              if (!freshCheck.valid) {
+                throw new Error(freshCheck.error ?? 'Saldo titipan berubah. Muat ulang data lalu coba lagi.');
+              }
+              transaction.update(creditRef, {
+                balance: freshBalance - amount,
+                updatedAt: serverTimestamp(),
+              });
+              transaction.set(txRef, {
+                ...txPayload,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+              stageAuditLog(transaction, entry);
+              return { replay: false, referenceNo, newBalance: freshBalance - amount };
+            }).then((committed) => {
+              if (!committed.replay) {
+                setAuditChainHead({ id: logId, hash: entry.integrityHash });
+              }
+              return committed;
+            });
+          });
+          void result;
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : String(err);
+          console.error('Firestore Error: ', detail);
+          const message = `Gagal menyimpan refund titipan: ${detail}`;
+          notifyError(message);
+          return { ok: false, error: message };
+        }
+      } else {
+        const nextCredits = cadetCredits.map((c) =>
+          c.id === creditId ? { ...c, balance: newBalance, updatedAt: nowIso } : c
+        );
+        const nextCashflows = [newCashflow, ...cashflows];
+        const nextLogs = await appendDemoAudit(
+          auditLogs,
+          'refund_titipan',
+          'cashflow',
+          txId,
+          `Refund titipan ${cat.name} ${cadet.fullName} sebesar ${formatIDR(amount)}${fundLabel} (${referenceNo}) — sisa ${formatIDR(newBalance)}. ${notes}`,
+          amount
+        );
+        setCadetCredits(nextCredits);
+        setCashflows(nextCashflows);
+        setAuditLogs(nextLogs);
+        persistDemo({ cashflows: nextCashflows, auditLogs: nextLogs });
+      }
+
+      notify(
+        `Refund titipan ${formatIDR(amount)} untuk ${cadet.fullName} (${cat.name}) berhasil dicatat${fundLabel}. Sisa titipan: ${formatIDR(newBalance)}.`
+      );
+      return { ok: true, referenceNo, newBalance };
+    },
+    [currentUser, cadets, categories, cadetCredits, cashflows, fundSources, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
   const logWhatsAppSent = useCallback(
@@ -5868,6 +6199,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         toggleCategoryActive,
         deleteCategory,
         syncStandardCadetFeeCategories,
+        updateStandardCadetCohortAmount,
         addFundSource,
         updateFundSourceDetails,
         updateFundSourceOpeningBalance,
@@ -5888,6 +6220,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         generateAnnualCadetInvoices,
         recordInstallment,
         recordMultiPayment,
+        recordTitipanRefund,
         logWhatsAppSent,
         upsertBudget,
         saveMonthlyClosing,

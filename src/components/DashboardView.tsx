@@ -52,6 +52,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
     bankStatements,
     budgets,
     cashAdvances,
+    cadetCredits,
     clearances,
     seedCloudData,
     loadingData,
@@ -92,6 +93,14 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
     () => getRoutineDueReminders(categories, cashflows, invoices, todayIso, 10, cashAdvances),
     [categories, cashflows, invoices, todayIso, cashAdvances]
   );
+
+  const titipanSummary = useMemo(() => {
+    const byCadet = new Map<string, number>();
+    for (const c of cadetCredits) {
+      if (c.balance > 0) byCadet.set(c.cadetId, (byCadet.get(c.cadetId) ?? 0) + c.balance);
+    }
+    return { byCadet, cadetCount: byCadet.size, total: [...byCadet.values()].reduce((s, v) => s + v, 0) };
+  }, [cadetCredits]);
 
   const clearanceSummary = useMemo(() => {
     let eligible = 0;
@@ -409,6 +418,26 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
           </div>
         </div>
 
+        {/* Saldo Titipan Widget (liabilitas: uang wali belum terpakai) */}
+        {titipanSummary.cadetCount > 0 && (
+          <section className="bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs text-amber-950">
+              <p className="font-bold text-sm text-amber-950">
+                Saldo Titipan — {titipanSummary.cadetCount} taruna · {formatIDR(titipanSummary.total)}
+              </p>
+              <p className="leading-relaxed">Uang titipan wali yang belum terpakai; ini liabilitas sekolah (bukan pemasukan). Dipakai otomatis saat invoice baru terbit.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('cadets')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-amber-950 bg-white hover:bg-amber-100 border border-amber-300 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              Lihat Saldo Titipan
+              <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </section>
+        )}
+
         {/* Automatic Due-Date Reminders Panel */}
         <div className="xl:col-span-5 bg-white border border-slate-200 rounded-xl p-6 flex flex-col">
           <div className="flex items-center justify-between gap-3 mb-4">
@@ -456,6 +485,13 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                     </div>
                     <p className="text-sm font-semibold text-slate-900 mt-0.5 truncate">{item.title}</p>
                     <p className="text-xs text-slate-500 mt-0.5">{item.subtitle}</p>
+                    {item.cadetId && (titipanSummary.byCadet.get(item.cadetId) ?? 0) > 0 && (
+                      <p className="mt-1">
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[11px] font-semibold">
+                          Titipan tersedia {formatIDR(titipanSummary.byCadet.get(item.cadetId) ?? 0)} — pakai sebelum tagih
+                        </span>
+                      </p>
+                    )}
                   </div>
                   <div className="text-right shrink-0">
                     <p className="text-sm num-amount font-semibold text-slate-900">

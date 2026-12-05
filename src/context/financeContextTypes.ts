@@ -92,6 +92,7 @@ export interface AddCadetInput {
   major: CadetMajor;
   guardianName: string;
   guardianPhone: string;
+  entryYear: number;
   status: CadetStatus;
 }
 
@@ -103,6 +104,7 @@ export interface UpdateCadetInput {
   major: CadetMajor;
   guardianName: string;
   guardianPhone?: string;
+  entryYear: number;
   status: CadetStatus;
 }
 
@@ -247,6 +249,7 @@ export interface FinanceContextValue {
   toggleCategoryActive: (categoryId: string) => Promise<boolean>;
   deleteCategory: (categoryId: string) => Promise<boolean>;
   syncStandardCadetFeeCategories: () => Promise<boolean>;
+  updateStandardCadetCohortAmount: (categoryId: string, entryYear: number, amount: number) => Promise<boolean>;
   addFundSource: (input: AddFundSourceInput) => Promise<boolean>;
   updateFundSourceDetails: (
     fundId: string,
@@ -282,6 +285,15 @@ export interface FinanceContextValue {
     idempotencyKey?: string;
   }) => Promise<{ ok: boolean; referenceNo?: string; updatedInvoice?: Invoice; error?: string }>;
   logWhatsAppSent: (invoiceId: string, recipientName: string) => Promise<boolean>;
+  recordTitipanRefund: (params: {
+    cadetId: string;
+    categoryId: string;
+    amount: number;
+    paymentMethod: PaymentMethod;
+    fundSourceId?: string;
+    notes?: string;
+    idempotencyKey?: string;
+  }) => Promise<{ ok: boolean; referenceNo?: string; newBalance?: number; error?: string }>;
   recordMultiPayment: (params: {
     cadetId: string;
     categoryIds: string[];

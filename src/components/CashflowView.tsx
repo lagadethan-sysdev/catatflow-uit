@@ -42,11 +42,7 @@ import {
   validateTransactionProof,
 } from '../utils/financeRules';
 import { compressProofImage } from '../utils/imageProof';
-import {
-  exportCashflowRecapPDF,
-  exportGeneralLedgerPDF,
-  exportWeeklyBankReconciliationPDF,
-} from '../utils/pdfReports';
+const loadPdfReports = () => import('../utils/pdfReports');
 import { AcademicYearReportTab } from './AcademicYearReportTab';
 import { ProofImage } from './ProofImage';
 import type { NavSection } from './Sidebar';
@@ -680,8 +676,8 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
             {viewTab === 'transaksi' && (
               <button
                 type="button"
-                onClick={() =>
-                  exportCashflowRecapPDF(
+                onClick={async () =>
+                  (await loadPdfReports()).exportCashflowRecapPDF(
                     selectedMonth,
                     recap,
                     cashflows,
@@ -698,8 +694,8 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
             {viewTab === 'bku' && (
               <button
                 type="button"
-                onClick={() =>
-                  exportGeneralLedgerPDF(
+                onClick={async () =>
+                  (await loadPdfReports()).exportGeneralLedgerPDF(
                     'Buku Kas Umum (BKU)',
                     'Seluruh Sumber Dana Sekolah',
                     bkuLedger,
@@ -715,8 +711,8 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
             {viewTab === 'bank' && bankSubTab === 'buku' && (
               <button
                 type="button"
-                onClick={() =>
-                  exportGeneralLedgerPDF(
+                onClick={async () =>
+                  (await loadPdfReports()).exportGeneralLedgerPDF(
                     'Buku Pembantu Bank',
                     selectedBankLabel,
                     bankLedger,
@@ -732,8 +728,8 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
             {viewTab === 'bank' && bankSubTab === 'rekonsiliasi' && (
               <button
                 type="button"
-                onClick={() =>
-                  exportWeeklyBankReconciliationPDF(
+                onClick={async () =>
+                  (await loadPdfReports()).exportWeeklyBankReconciliationPDF(
                     selectedMonth,
                     selectedBankLabel,
                     weeklyRecon,

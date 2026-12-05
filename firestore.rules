@@ -101,7 +101,8 @@ service cloud.firestore {
     // Strict Segregation of Duties:
     // Admin: manages staff accounts (users/staffInvites), categories, fundSources, master classes, master cadets.
     // Bendahara: manages daily financial operations (cashflows, proof attachments, weekly bank reconciliation, bankStatements, corrections, monthlyClosings, cashAdvances, calendarDeadlines, invoices, installments, budgets, WA).
-    // Staf: assists with installment payments & WA reminders/receipts.
+    // Staf (Wakil Bendahara): menerima TUNAI dari orang tua (cicilan & multi lump sum)
+    // saat bendahara berhalangan; WA reminders/receipts. Transfer/QRIS/refund/koreksi dilarang.
     // Auditor: read-only oversight across all financial & master records.
     function hasActiveRole(profile, role) {
       return profile.active == true && profile.role == role;
@@ -214,12 +215,13 @@ service cloud.firestore {
 
     function isValidCategory(data) {
       return data.keys().hasAll(['name', 'type', 'isRoutine', 'dueDay', 'defaultAmount', 'active', 'description', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['name', 'type', 'isRoutine', 'dueDay', 'defaultAmount', 'billingCycle', 'active', 'description', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'type', 'isRoutine', 'dueDay', 'defaultAmount', 'billingCycle', 'cohortAmounts', 'active', 'description', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
         data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
         data.type in ['pemasukan', 'pengeluaran'] &&
         data.isRoutine is bool &&
         data.dueDay is int && data.dueDay >= 0 && data.dueDay <= 28 &&
         data.defaultAmount is int && data.defaultAmount >= 0 && data.defaultAmount <= 10000000000 &&
+        (!('cohortAmounts' in data) || data.cohortAmounts is map) &&
         (!('billingCycle' in data) || data.billingCycle in ['bulanan', 'tahunan', 'saat_pkl', 'insidental']) &&
         data.active is bool &&
         data.description is string && data.description.size() <= 200 &&
@@ -248,13 +250,14 @@ service cloud.firestore {
       // TEMUAN K-2: `guardianPhoneEnc` sudah dihapus dari dokumen `cadets`.
       // Nomor wali hidup di koleksi `cadetContacts` (lihat isValidCadetContact).
       return data.keys().hasAll(['nis', 'fullName', 'className', 'major', 'guardianName', 'status', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['nis', 'fullName', 'classId', 'className', 'major', 'guardianName', 'status', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['nis', 'fullName', 'classId', 'className', 'major', 'guardianName', 'entryYear', 'status', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
         data.nis is string && data.nis.size() >= 4 && data.nis.size() <= 30 && data.nis.matches('^[a-zA-Z0-9.\\-]+$') &&
         data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
         (!('classId' in data) || (data.classId is string && data.classId.size() <= 128)) &&
         data.className is string && data.className.size() >= 2 && data.className.size() <= 30 &&
         data.major is string && data.major.size() >= 2 && data.major.size() <= 60 &&
         data.guardianName is string && data.guardianName.size() >= 2 && data.guardianName.size() <= 100 &&
+        (!('entryYear' in data) || (data.entryYear is int && data.entryYear >= 2000 && data.entryYear <= 2100)) &&
         data.status in ['aktif', 'pkl_kapal', 'pindah', 'lulus'] &&
         isSameSchool(data) &&
         isValidId(data.createdBy) &&
@@ -673,7 +676,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         isAdmin() &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'isRoutine', 'dueDay', 'defaultAmount', 'billingCycle', 'active', 'description', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'isRoutine', 'dueDay', 'defaultAmount', 'billingCycle', 'cohortAmounts', 'active', 'description', 'updatedAt']);
 
       allow delete: if isValidId(categoryId) && isAdmin();
     }
@@ -728,7 +731,7 @@ service cloud.firestore {
             incoming().createdBy == existing().createdBy &&
             incoming().createdAt == existing().createdAt &&
             incoming().updatedAt == request.time &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['nis', 'fullName', 'classId', 'className', 'major', 'guardianName', 'status', 'updatedAt'])) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['nis', 'fullName', 'classId', 'className', 'major', 'guardianName', 'entryYear', 'status', 'updatedAt'])) ||
           // Jalur ganti nama kompetensi: hanya menyentuh `major` + `updatedAt`.
           (incoming().diff(existing()).affectedKeys().hasOnly(['major', 'updatedAt']) &&
             incoming().major is string && incoming().major.size() >= 2 && incoming().major.size() <= 60 &&
@@ -805,6 +808,14 @@ service cloud.firestore {
             existing().status != 'lunas' &&
             incoming().paidAmount > existing().paidAmount &&
             incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'status', 'notes', 'updatedAt'])) ||
+          // Wakil Bendahara (staf): boleh menambah paidAmount untuk penerimaan
+          // TUNAI (tunai = uang fisik di loket). Transfer tidak diizinkan di sini
+          // karena bukti transfer wajib dilekatkan bendahara.
+          (isStaf() &&
+            isPeriodOpen('close-' + existing().periodMonth) &&
+            existing().status != 'lunas' &&
+            incoming().paidAmount > existing().paidAmount &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'status', 'notes', 'updatedAt'])) ||
           // Model B (multi-bulan sampai 3 tahun): bendahara boleh menambah paidAmount
           // meskipun periode invoice sudah ditutup — pembayaran tunggakan lama
           // tidak boleh gagal hanya karena tutup buku. Proteksi utamanya adalah
@@ -835,10 +846,10 @@ service cloud.firestore {
         // `isVerified()` sudah termasuk di isBendahara(); mengulangnya ikut
         // menyumbang biaya ekspresi.
         isValidId(txId) &&
-        // Penerimaan hanya boleh ditulis Bendahara. Firestore Rules tidak bisa
-        // mengikat cashflow ke kenaikan paidAmount invoice secara atomik, jadi
-        // mengizinkan staf menulis penerimaan membuka celah penerimaan fiktif.
-        isBendahara() &&
+        // Penerimaan ditulis Bendahara; staf HANYA tunai iuran taruna
+        // (ko-program wakil bendahara, T-2 nuansa): transfer/QRIS tetap
+        // eksklusif bendahara. (isBendahara() || isStaf-tunai)
+        (isBendahara() || (isStaf() && incoming().type == 'pemasukan' && incoming().paymentMethod == 'tunai' && incoming().cadetId.size() > 0)) &&
         // Cek murah dan penolakan periode ditutup didahulukan agar tidak
         // tertutup oleh batas 1.000 ekspresi `isValidCashflow`.
         dateMatchesPeriod(incoming()) &&
@@ -848,6 +859,8 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         exists(/databases/$(database)/documents/categories/$(incoming().categoryId)) &&
+        // Invoice yang dirujuk harus benar-benar ada — menolak kuitansi rekaan.
+        (incoming().invoiceId == '' || exists(/databases/$(database)/documents/invoices/$(incoming().invoiceId))) &&
         // `isValidCashflow` sangat panjang; menaruhnya di akhir menjaga evaluasi
         // penolakan tetap di bawah batas 1000 ekspresi emulator.
         isValidCashflow(incoming());
@@ -1095,7 +1108,7 @@ service cloud.firestore {
     match /paymentAllocations/{allocationId} {
       allow get: if isValidId(allocationId) && isAuthorizedStaff();
       allow list: if isAuthorizedStaff() && isSameSchool(resource.data);
-      allow create: if isBendahara() &&
+      allow create: if (isBendahara() || isStaf()) &&
         isValidId(allocationId) &&
         isValidPaymentAllocation(incoming()) &&
         incoming().createdBy == request.auth.uid &&
@@ -1122,13 +1135,13 @@ service cloud.firestore {
     match /cadetCredits/{creditId} {
       allow get: if isValidId(creditId) && isAuthorizedStaff();
       allow list: if isAuthorizedStaff() && isSameSchool(resource.data);
-      allow create: if isBendahara() &&
+      allow create: if (isBendahara() || isStaf()) &&
         isValidId(creditId) &&
         isValidCadetCredit(incoming()) &&
         incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isBendahara() &&
+      allow update: if (isBendahara() || (isStaf() && incoming().balance >= existing().balance)) &&
         isValidId(creditId) &&
         isValidCadetCredit(incoming()) &&
         incoming().createdBy == existing().createdBy &&
