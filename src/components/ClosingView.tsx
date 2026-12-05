@@ -258,20 +258,6 @@ export function ClosingView() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={async () =>
-            (await loadPdfReports()).exportCashInspectionMinutesPDF(
-              buildPrintableClosing(),
-              fundBalances,
-              treasurerName || currentUser?.displayName || 'Bendahara Sekolah'
-            )
-          }
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#142F54] rounded-lg transition-colors whitespace-nowrap shrink-0"
-        >
-          <FileDown className="w-4 h-4" aria-hidden="true" />
-          Cetak Berita Acara PDF
-        </button>
       </section>
 
       {!canClose && (
