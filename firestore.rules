@@ -99,8 +99,8 @@ service cloud.firestore {
     }
 
     // Strict Segregation of Duties:
-    // Admin: manages staff accounts (users/staffInvites), categories, fundSources, master classes, master cadets.
-    // Bendahara: manages daily financial operations (cashflows, proof attachments, weekly bank reconciliation, bankStatements, corrections, monthlyClosings, cashAdvances, calendarDeadlines, invoices, installments, budgets, WA).
+    // Admin: manages staff accounts (users/staffInvites), master classes, master cadets, and Saldo Awal kantong kas.
+    // Bendahara: manages daily financial operations (cashflows, proof attachments, weekly bank reconciliation, bankStatements, corrections, monthlyClosings, cashAdvances, calendarDeadlines, invoices, installments, budgets, WA) plus Kategori Pemasukan/Pengeluaran and Sumber Dana / Kantong Kas Sekolah (except Saldo Awal).
     // Staf (Wakil Bendahara): menerima TUNAI dari orang tua (cicilan & multi lump sum)
     // saat bendahara berhalangan; WA reminders/receipts. Transfer/QRIS/refund/koreksi dilarang.
     // Auditor: read-only oversight across all financial & master records.
@@ -667,7 +667,7 @@ service cloud.firestore {
         incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        isAdmin();
+        isBendahara();
 
       allow update: if isVerified() &&
         isValidId(categoryId) &&
@@ -675,13 +675,13 @@ service cloud.firestore {
         incoming().createdBy == existing().createdBy &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        isAdmin() &&
+        isBendahara() &&
         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'isRoutine', 'dueDay', 'defaultAmount', 'billingCycle', 'cohortAmounts', 'active', 'description', 'updatedAt']);
 
-      allow delete: if isValidId(categoryId) && isAdmin();
+      allow delete: if isValidId(categoryId) && isBendahara();
     }
 
-    // 4b. Fund Sources / Kantong Kas Sekolah (Admin manages master; Bendahara may adjust openingBalance)
+    // 4b. Fund Sources / Kantong Kas Sekolah (Bendahara manages master; Admin only adjusts Saldo Awal)
     match /fundSources/{fundId} {
       allow get: if isValidId(fundId) && isAuthorizedStaff();
       allow list: if isAuthorizedStaff() && isSameSchool(resource.data);
@@ -692,7 +692,7 @@ service cloud.firestore {
         incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        isAdmin();
+        isBendahara();
 
       allow update: if isVerified() &&
         isValidId(fundId) &&
@@ -700,13 +700,13 @@ service cloud.firestore {
         incoming().createdBy == existing().createdBy &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
-          // Action: Admin manages fund source master fields
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'kind', 'accountInfo', 'openingBalance', 'active', 'description', 'updatedAt'])) ||
-          // Action: Bendahara sets or adjusts Saldo Awal (openingBalance)
-          (isBendahara() && incoming().diff(existing()).affectedKeys().hasOnly(['openingBalance', 'updatedAt']))
+          // Action: Bendahara manages fund source master fields (except Saldo Awal)
+          (isBendahara() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'kind', 'accountInfo', 'active', 'description', 'updatedAt'])) ||
+          // Action: Admin adjusts Saldo Awal (openingBalance) only
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['openingBalance', 'updatedAt']))
         );
 
-      allow delete: if isValidId(fundId) && isAdmin();
+      allow delete: if isValidId(fundId) && isBendahara();
     }
 
     // 5. Master Data Taruna (Admin-managed, Encrypted Guardian Phone PII)

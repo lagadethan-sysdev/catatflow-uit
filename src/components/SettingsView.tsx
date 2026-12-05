@@ -700,7 +700,7 @@ export function SettingsView() {
 
         {!canManageCategories && (
           <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 mt-4">
-            Anda hanya dapat melihat. Hanya Admin Sistem yang bisa menambah atau mengubah kategori.
+            Anda hanya dapat melihat. Hanya Bendahara yang bisa menambah atau mengubah kategori & kantong kas; Saldo Awal diubah Admin Sistem.
           </p>
         )}
 
@@ -745,7 +745,7 @@ export function SettingsView() {
                         <input
                           aria-label={`Tarif ${cat.name} untuk tahun masuk ${cohortYear}`}
                           inputMode="numeric"
-                          value={(() => { const raw = cohortAmountDrafts[cat.id] ?? String(cat.cohortAmounts?.[cohortYear] ?? cat.defaultAmount); return raw === '' ? '' : Number(raw).toLocaleString('id-ID'); })()}
+                          value={(() => { const raw = cohortAmountDrafts[cat.id] ?? String(cat.cohortAmounts?.[cohortYear] ?? cat.defaultAmount); return raw === '' ? '' : raw.replace(/B(?=(d{3})+(?!d))/g, '.'); })()}
                           onChange={(e) => setCohortAmountDrafts((prev) => ({ ...prev, [cat.id]: e.target.value.replace(/[^0-9]/g, '') }))}
                           className="w-28 rounded border border-slate-300 px-2 py-1 text-right text-xs"
                         />

@@ -980,17 +980,17 @@ test('S10: bendahara DITOLAK menimpa bukti yang diunggah orang lain', async () =
   );
 });
 
-test('Tarif cohort: hanya admin dapat menyimpan tarif per angkatan', async () => {
+test('Tarif cohort: hanya bendahara dapat menyimpan tarif per angkatan', async () => {
   await seedUser(adminUid, adminEmail, 'admin', 'Admin Uji');
   await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
   await seedAt('categories/cat-uji', categoryDocFixed());
   const adminDb = verified(adminUid, adminEmail).firestore();
   const bendaharaDb = verified(bendaharaUid, bendaharaEmail).firestore();
-  await assertSucceeds(updateDoc(doc(adminDb, 'categories', 'cat-uji'), {
-    cohortAmounts: { '2024': 275000 }, updatedAt: serverTimestamp(),
-  }));
-  await assertFails(updateDoc(doc(bendaharaDb, 'categories', 'cat-uji'), {
+  await assertSucceeds(updateDoc(doc(bendaharaDb, 'categories', 'cat-uji'), {
     cohortAmounts: { '2024': 300000 }, updatedAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(doc(adminDb, 'categories', 'cat-uji'), {
+    cohortAmounts: { '2024': 275000 }, updatedAt: serverTimestamp(),
   }));
 });
 
@@ -1348,12 +1348,25 @@ test('T-4: admin DITERIMA menonaktifkan admin lain (bukan dirinya, bukan bootstr
   }
 });
 
-test('Sumber dana: bendahara DITERIMA mengubah saldo awal saja', async () => {
+test('Sumber dana: bendahara DITERIMA mengubah nama master (bendahara kelola kantong kas)', async () => {
   await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
   await seedAt('fundSources/fund-uji', fundSourceDocFixed());
 
   const db = verified(bendaharaUid, bendaharaEmail).firestore();
   await assertSucceeds(
+    updateDoc(doc(db, 'fundSources', 'fund-uji'), {
+      name: 'Kas Uji Diubah',
+      updatedAt: serverTimestamp(),
+    })
+  );
+});
+
+test('Sumber dana: bendahara DITOLAK mengubah saldo awal (eksklusif Admin Sistem)', async () => {
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+  await seedAt('fundSources/fund-uji', fundSourceDocFixed());
+
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
+  await assertFails(
     updateDoc(doc(db, 'fundSources', 'fund-uji'), {
       openingBalance: 2500000,
       updatedAt: serverTimestamp(),
@@ -1361,14 +1374,14 @@ test('Sumber dana: bendahara DITERIMA mengubah saldo awal saja', async () => {
   );
 });
 
-test('Sumber dana: bendahara DITOLAK mengubah nama master', async () => {
-  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+test('Sumber dana: admin DITERIMA mengubah saldo awal saja', async () => {
+  await seedUser(adminUid, adminEmail, 'admin', 'Admin Uji');
   await seedAt('fundSources/fund-uji', fundSourceDocFixed());
 
-  const db = verified(bendaharaUid, bendaharaEmail).firestore();
-  await assertFails(
+  const db = verified(adminUid, adminEmail).firestore();
+  await assertSucceeds(
     updateDoc(doc(db, 'fundSources', 'fund-uji'), {
-      name: 'Kas Uji Diubah',
+      openingBalance: 2500000,
       updatedAt: serverTimestamp(),
     })
   );

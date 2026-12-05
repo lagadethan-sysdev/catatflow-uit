@@ -2411,7 +2411,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const toggleFundSourceActive = useCallback(
     async (fundId: string): Promise<boolean> => {
       if (!currentUser || !canPerformAction(currentUser.role, 'manage_categories')) {
-        notifyError('Hanya Admin Sistem yang dapat mengubah status sumber dana.');
+        notifyError('Hanya Bendahara yang dapat mengubah status sumber dana.');
         return false;
       }
       const target = fundSources.find((f) => f.id === fundId);
@@ -2452,7 +2452,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const deleteFundSource = useCallback(
     async (fundId: string): Promise<boolean> => {
       if (!currentUser || !canPerformAction(currentUser.role, 'manage_categories')) {
-        notifyError('Hanya Admin Sistem yang dapat menghapus sumber dana.');
+        notifyError('Hanya Bendahara yang dapat menghapus sumber dana.');
         return false;
       }
       const target = fundSources.find((f) => f.id === fundId);

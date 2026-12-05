@@ -303,7 +303,7 @@ test('RBAC permission matrix enforces strict segregation between Admin (accounts
   // Admin: accounts, master data (kelas & taruna), categories — NOT daily financial input
   assert.equal(canPerformAction('admin', 'manage_roles'), true);
   assert.equal(canPerformAction('admin', 'manage_master_data'), true);
-  assert.equal(canPerformAction('admin', 'manage_categories'), true);
+  assert.equal(canPerformAction('admin', 'manage_categories'), false); // Kategori kini milik Bendahara
   assert.equal(canPerformAction('admin', 'record_cashflow'), false);
   assert.equal(canPerformAction('admin', 'manage_invoices'), false);
   assert.equal(canPerformAction('admin', 'record_installment'), false);
@@ -318,7 +318,7 @@ test('RBAC permission matrix enforces strict segregation between Admin (accounts
   assert.equal(canPerformAction('bendahara', 'delete_records'), true);
   assert.equal(canPerformAction('bendahara', 'manage_roles'), false);
   assert.equal(canPerformAction('bendahara', 'manage_master_data'), false);
-  assert.equal(canPerformAction('bendahara', 'manage_categories'), false);
+  assert.equal(canPerformAction('bendahara', 'manage_categories'), true); // Bendahara kelola Kategori & Kantong Kas
 
   // Staf & Auditor
   assert.equal(canPerformAction('staf', 'record_installment'), true); // Wakil Bendahara: tunai + multi tunai
@@ -1108,9 +1108,9 @@ test('computeAcademicYearReport rolls prior-year mutations into Saldo Awal 1 Jul
   assert.equal(ayTrend[0].pemasukan, 8_000_000);
   assert.equal(ayTrend[11].periodMonth, '2027-06');
 
-  // RBAC check for manage_opening_balance
+  // RBAC check for manage_opening_balance (kini eksklusif Admin Sistem)
   assert.equal(canPerformAction('admin', 'manage_opening_balance'), true);
-  assert.equal(canPerformAction('bendahara', 'manage_opening_balance'), true);
+  assert.equal(canPerformAction('bendahara', 'manage_opening_balance'), false); // Saldo Awal pindah ke Admin
   assert.equal(canPerformAction('staf', 'manage_opening_balance'), false);
   assert.equal(canPerformAction('auditor', 'manage_opening_balance'), false);
 });

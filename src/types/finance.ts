@@ -691,8 +691,9 @@ export const ROLE_LABELS: Record<UserRole, string> = {
 
 /**
  * Strict Segregation of Duties:
- * - Admin Sistem: creates staff accounts by role, manages master data (kelas & taruna) and categories.
- * - Bendahara Sekolah: executes all daily financial input (arus kas, tagihan/cicilan taruna, pagu anggaran, WA, koreksi kas, saldo awal).
+ * - Admin Sistem: creates staff accounts by role, manages master data (kelas & taruna) and Saldo Awal kantong kas.
+ * - Bendahara Sekolah: executes all daily financial input (arus kas, tagihan/cicilan taruna, pagu anggaran, WA, koreksi kas)
+ *   plus manages Kategori Pemasukan/Pengeluaran and Sumber Dana / Kantong Kas Sekolah.
  * - Staf Administrasi (Wakil Bendahara): menerima pembayaran TUNAI dari orang tua
  *   (cicilan per-tagihan maupun multi-tagihan lump sum) saat bendahara berhalangan,
  *   kirim WA pengingat/kuitansi, dan cetak PDF. Transfer/QRIS, refund titipan,
@@ -709,7 +710,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, Record<PermissionKey, boolean>> 
     send_wa_reminder: false,
     export_pdf: true,
     manage_master_data: true,
-    manage_categories: true,
+    manage_categories: false,
     manage_opening_balance: true,
     manage_roles: true,
     delete_records: false,
@@ -723,8 +724,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, Record<PermissionKey, boolean>> 
     send_wa_reminder: true,
     export_pdf: true,
     manage_master_data: false,
-    manage_categories: false,
-    manage_opening_balance: true,
+    manage_categories: true,
+    manage_opening_balance: false,
     manage_roles: false,
     delete_records: true,
   },
