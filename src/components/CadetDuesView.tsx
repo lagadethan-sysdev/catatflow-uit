@@ -680,14 +680,14 @@ export function CadetDuesView() {
       </section>
 
       {/* Main Content Container */}
-      <section className="bg-white border border-slate-200 rounded-xl p-6">
+      <section className="min-w-0 bg-white border border-slate-200 rounded-xl p-6">
         {/* Tabs & Action Buttons */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-200">
-          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg w-fit">
+          <div className="flex w-full max-w-full flex-col items-stretch gap-1 overflow-hidden p-1 bg-slate-100 rounded-lg sm:w-fit sm:flex-row sm:items-center sm:overflow-x-auto">
             <button
               type="button"
               onClick={() => setSubTab('tagihan')}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              className={`w-full px-3.5 py-2 text-left text-xs font-semibold rounded-md transition-colors whitespace-nowrap sm:w-auto sm:shrink-0 sm:py-1.5 sm:text-center ${
                 subTab === 'tagihan' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -696,7 +696,7 @@ export function CadetDuesView() {
             <button
               type="button"
               onClick={() => setSubTab('taruna')}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              className={`w-full px-3.5 py-2 text-left text-xs font-semibold rounded-md transition-colors whitespace-nowrap sm:w-auto sm:shrink-0 sm:py-1.5 sm:text-center ${
                 subTab === 'taruna' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -705,13 +705,13 @@ export function CadetDuesView() {
             <button
               type="button"
               onClick={() => setSubTab('titipan')}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${subTab === 'titipan' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
+              className={`w-full px-3.5 py-2 text-left text-xs font-semibold rounded-md transition-colors whitespace-nowrap sm:w-auto sm:shrink-0 sm:py-1.5 sm:text-center ${subTab === 'titipan' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
             >
               Saldo Titipan ({titipanSummary.cadetCount} · {formatIDR(titipanSummary.total)})
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
             {(canManageInvoices || canPay) && subTab === 'tagihan' && (
               <>
                 <button
@@ -787,7 +787,7 @@ export function CadetDuesView() {
           </label>
           {subTab === 'tagihan' ? (
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg w-fit">
+              <div className="inline-flex max-w-full flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
                 {(
                   [
                     { id: 'semua', label: 'Semua' },

@@ -331,7 +331,7 @@ export function MasterDataView() {
       {/* Main Master Data Panel */}
       <section className="bg-white border border-slate-200 rounded-xl p-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-200">
-          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg w-fit">
+          <div className="inline-flex max-w-full flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
             <button
               type="button"
               onClick={() => setSubTab('taruna')}

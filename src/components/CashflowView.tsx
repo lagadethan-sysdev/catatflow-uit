@@ -799,7 +799,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
 
             {/* Filter Bar */}
             <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 py-4">
-              <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg w-fit shrink-0">
+              <div className="inline-flex max-w-full flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
                 {(['semua', 'pemasukan', 'pengeluaran'] as const).map((t) => (
                   <button
                     key={t}
@@ -1136,7 +1136,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
         {viewTab === 'bank' && (
           <div className="mt-5 space-y-5">
             <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-              <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg w-fit shrink-0">
+              <div className="inline-flex max-w-full flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
                 <button
                   type="button"
                   onClick={() => setBankSubTab('rekonsiliasi')}
