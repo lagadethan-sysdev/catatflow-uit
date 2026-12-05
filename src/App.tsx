@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { FileDown, Menu, X } from 'lucide-react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { Menu, X } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FinanceProvider, useFinance } from './context/FinanceContext';
 import { LoginScreen } from './components/LoginScreen';
@@ -35,12 +35,7 @@ const MasterDataView = lazy(() => import('./components/MasterDataView').then((mo
 const SettingsView = lazy(() => import('./components/SettingsView').then((module) => ({ default: module.SettingsView })));
 import { SCHOOL_NAME } from './types/finance';
 import { describeTruncation } from './services/listenerWindow';
-import {
-  computeFundBalances,
-  computeMonthlyRecap,
-  getAcademicYearRange,
-} from './utils/financeRules';
-const loadPdfReports = () => import('./utils/pdfReports');
+import { getAcademicYearRange } from './utils/financeRules';
 
 const SECTION_META: Record<NavSection, { title: string; breadcrumb: string }> = {
   dashboard: { title: 'Dashboard Keuangan', breadcrumb: 'Ikhtisar Real-Time' },
@@ -61,10 +56,6 @@ function WorkspaceShell() {
     currentUser,
     selectedMonth,
     setSelectedMonth,
-    cashflows,
-    fundSources,
-    budgets,
-    invoices,
     statusMessage,
     clearStatusMessage,
     errorMessage,
@@ -78,16 +69,6 @@ function WorkspaceShell() {
 
   const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
-  const recap = useMemo(
-    () => computeMonthlyRecap(cashflows, budgets, invoices, selectedMonth, fundSources),
-    [cashflows, budgets, invoices, selectedMonth, fundSources]
-  );
-
-  const fundBalances = useMemo(
-    () => computeFundBalances(fundSources, cashflows, selectedMonth),
-    [fundSources, cashflows, selectedMonth]
-  );
 
   if (!authReady) {
     return (
@@ -161,28 +142,6 @@ function WorkspaceShell() {
               className="px-3 py-1.5 text-xs font-mono font-medium text-slate-800 bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
             />
 
-            <button
-              type="button"
-              disabled={dataWindow.totalsIncomplete}
-              title={
-                dataWindow.totalsIncomplete
-                  ? 'Laporan dinonaktifkan karena data belum lengkap. Muat seluruh data terlebih dahulu.'
-                  : 'Unduh rekap PDF bulan terpilih'
-              }
-              onClick={async () =>
-                (await loadPdfReports()).exportCashflowRecapPDF(
-                  selectedMonth,
-                  recap,
-                  cashflows,
-                  currentUser.displayName,
-                  fundBalances
-                )
-              }
-              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#142F54] rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
-              Unduh PDF Bulanan
-            </button>
           </div>
         </header>
 

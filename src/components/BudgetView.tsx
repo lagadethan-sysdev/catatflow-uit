@@ -5,7 +5,6 @@ import { useFinance } from '../context/FinanceContext';
 import {
   canPerformAction,
   computeMonthlyRecap,
-  formatAcademicYearPeriod,
   formatIDR,
   formatMonthLabel,
 } from '../utils/financeRules';
