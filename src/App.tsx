@@ -38,7 +38,7 @@ import { describeTruncation } from './services/listenerWindow';
 import {
   computeFundBalances,
   computeMonthlyRecap,
-  formatAcademicYearPeriod,
+  getAcademicYearRange,
 } from './utils/financeRules';
 const loadPdfReports = () => import('./utils/pdfReports');
 
@@ -145,7 +145,7 @@ function WorkspaceShell() {
               className="hidden md:inline-flex items-center px-2.5 py-1.5 text-xs font-semibold text-[#0F3D73] bg-slate-100 border border-slate-200 rounded-lg whitespace-nowrap"
               title="Periode pelaporan keuangan mengikuti Tahun Ajaran (Juli – Juni)"
             >
-              {formatAcademicYearPeriod(selectedMonth)}
+              TA {getAcademicYearRange(selectedMonth).label}
             </span>
 
             <label htmlFor="global-period-month" className="sr-only">
