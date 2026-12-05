@@ -33,6 +33,14 @@
       ]
     },
     {
+      "collectionGroup": "cadetContacts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "schoolId", "order": "ASCENDING" },
+        { "fieldPath": "updatedAt", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "bankStatements",
       "queryScope": "COLLECTION",
       "fields": [
