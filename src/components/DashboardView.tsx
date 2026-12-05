@@ -25,7 +25,7 @@ import {
   computeAcademicYearReport,
   computeFundBalances,
   computeMonthlyRecap,
-  formatAcademicYearPeriod,
+
   formatDateID,
   formatIDR,
   formatMonthLabel,
@@ -69,11 +69,6 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
   const academicYearReport = useMemo(
     () => computeAcademicYearReport(cashflows, fundSources, selectedMonth, selectedMonth),
     [cashflows, fundSources, selectedMonth]
-  );
-
-  const ayFundMap = useMemo(
-    () => new Map(academicYearReport.fundRows.map((row) => [row.fundId, row])),
-    [academicYearReport.fundRows]
   );
 
   const fundBalances = useMemo(
@@ -213,18 +208,9 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
               <h2 className="text-base font-bold text-slate-900">
                 Saldo per Sumber Dana / Kantong Kas
               </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                Posisi saldo masing-masing pos dana, rekening bank, dan kas tunai ·{' '}
-                {formatAcademicYearPeriod(selectedMonth)} (s.d. {formatMonthLabel(selectedMonth)})
-              </p>
+              <p className="text-xs text-slate-500 mt-0.5">Posisi saldo per kantong kas</p>
             </div>
             <div className="flex items-center gap-4 text-xs">
-              <span className="text-slate-600">
-                Saldo Awal 1 Jul {academicYearReport.range.startYear}:{' '}
-                <strong className="num-amount text-slate-900">
-                  {formatIDR(academicYearReport.openingBalance)}
-                </strong>
-              </span>
               <button
                 type="button"
                 onClick={() => onNavigate(currentUser?.role === 'admin' ? 'settings' : 'cashflow')}
@@ -237,7 +223,6 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             {fundBalances.map((fund) => {
-              const ayFund = ayFundMap.get(fund.fundId);
               return (
                 <div
                   key={fund.fundId}
@@ -253,9 +238,11 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                       )}
                     </div>
                     <p className="text-sm font-bold text-slate-900 leading-snug mt-1">{fund.fundName}</p>
-                    <p className="text-xs text-slate-500 mt-0.5 truncate" title={fund.accountInfo || undefined}>
-                      {fund.accountInfo || 'Pos dana sekolah mandiri'}
-                    </p>
+                    {fund.accountInfo && (
+                      <p className="text-xs text-slate-500 mt-0.5 truncate" title={fund.accountInfo}>
+                        {fund.accountInfo}
+                      </p>
+                    )}
                     <p
                       className={`text-xl font-bold num-amount mt-3 ${
                         fund.currentBalance < 0 ? 'text-red-700' : 'text-slate-900'
@@ -263,9 +250,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                     >
                       {formatIDR(fund.currentBalance)}
                     </p>
-                    <p className="text-[11px] text-slate-500 mt-1 num-amount">
-                      Awal 1 Jul: {formatIDR(ayFund?.openingBalanceAY ?? fund.openingBalance)}
-                    </p>
+
                   </div>
 
                   <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs num-amount">
@@ -332,11 +317,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                   ? `Arus Kas Tahun Ajaran ${academicYearReport.range.label} (Jul – Jun)`
                   : 'Tren Arus Kas 6 Bulan Terakhir'}
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {chartScope === 'tahun_ajaran'
-                  ? `Periode 1 Juli ${academicYearReport.range.startYear} – 30 Juni ${academicYearReport.range.endYear} · Saldo Awal 1 Jul: ${formatIDR(academicYearReport.openingBalance)}`
-                  : 'Perbandingan pemasukan dan pengeluaran sekolah · Rekap otomatis bulanan'}
-              </p>
+
             </div>
             <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-lg shrink-0 w-fit">
               <button
@@ -449,10 +430,6 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
               {reminders.length} tagihan
             </span>
           </div>
-
-          <p className="text-xs text-slate-500 mb-4">
-            Memantau tagihan rutin sekolah (BPJS, honor, utilitas), panjar kegiatan yang belum LPJ, dan iuran taruna yang mendekati atau melewati jatuh tempo.
-          </p>
 
           {reminders.length === 0 ? (
             <div className="flex-1 flex flex-col items-center justify-center text-center py-8 text-slate-500">
@@ -596,9 +573,6 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
           <div className="flex items-center justify-between gap-3 mb-4">
             <div>
               <h2 className="text-base font-bold text-slate-900">Transaksi Arus Kas Terbaru</h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Tercatat real-time dan terverifikasi integritas SHA-256
-              </p>
             </div>
             <button
               type="button"
