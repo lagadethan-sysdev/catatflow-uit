@@ -216,17 +216,17 @@ export function AcademicYearReportTab() {
         </div>
 
         <div className="hidden sm:block overflow-x-auto border border-slate-200 rounded-xl">
-          <table className="w-full text-left border-collapse">
+          <table className="w-full min-w-[620px] text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
-                <th className="py-2.5 px-3">Sumber Dana / Kantong Kas</th>
-                <th className="py-2.5 px-3 text-right">Saldo Awal Basis</th>
-                <th className="py-2.5 px-3 text-right">Mutasi Pra-TA</th>
-                <th className="py-2.5 px-3 text-right">Saldo Awal 1 Jul</th>
-                <th className="py-2.5 px-3 text-right">Pemasukan TA</th>
-                <th className="py-2.5 px-3 text-right">Pengeluaran TA</th>
-                <th className="py-2.5 px-3 text-right">Saldo Akhir TA</th>
-                {canManageOpening && <th className="py-2.5 px-3 text-right">Aksi</th>}
+                <th className="py-2.5 px-3 whitespace-nowrap">Sumber Dana</th>
+                <th className="py-2.5 px-3 text-right whitespace-nowrap">Saldo Basis</th>
+                <th className="py-2.5 px-3 text-right whitespace-nowrap">Mutasi Pra-TA</th>
+                <th className="py-2.5 px-3 text-right whitespace-nowrap">Awal 1 Jul</th>
+                <th className="py-2.5 px-3 text-right whitespace-nowrap">Masuk TA</th>
+                <th className="py-2.5 px-3 text-right whitespace-nowrap">Keluar TA</th>
+                <th className="py-2.5 px-3 text-right whitespace-nowrap">Akhir TA</th>
+                {canManageOpening && <th className="py-2.5 px-3 text-right whitespace-nowrap">Aksi</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
@@ -360,15 +360,15 @@ export function AcademicYearReportTab() {
         </div>
 
         <div className="hidden sm:block overflow-x-auto border border-slate-200 rounded-xl">
-          <table className="w-full text-left border-collapse">
+          <table className="w-full min-w-[540px] text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
-                <th className="py-2.5 px-3">Periode Bulan (Jul – Jun)</th>
-                <th className="py-2.5 px-3 text-center">Jml Trx</th>
-                <th className="py-2.5 px-3 text-right">Pemasukan</th>
-                <th className="py-2.5 px-3 text-right">Pengeluaran</th>
-                <th className="py-2.5 px-3 text-right">Surplus / (Defisit)</th>
-                <th className="py-2.5 px-3 text-right">Saldo Berjalan</th>
+                <th className="py-2.5 px-3 whitespace-nowrap">Bulan</th>
+                <th className="py-2.5 px-3 text-center whitespace-nowrap">Trx</th>
+                <th className="py-2.5 px-3 text-right whitespace-nowrap">Masuk</th>
+                <th className="py-2.5 px-3 text-right whitespace-nowrap">Keluar</th>
+                <th className="py-2.5 px-3 text-right whitespace-nowrap">Surplus / (Defisit)</th>
+                <th className="py-2.5 px-3 text-right whitespace-nowrap">Saldo</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
