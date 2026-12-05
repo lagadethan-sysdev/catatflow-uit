@@ -197,10 +197,10 @@ export function AuditView() {
               Transparansi Audit Internal & Integritas Data
             </h2>
             <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-              Setiap transaksi dan perubahan dicatat permanen (immutable — tidak dapat dihapus atau diubah melalui aturan keamanan Cloud Firestore). Sidik SHA-256 dihitung ulang saat halaman ini dibuka: status <b>Konsisten</b> berarti isi dokumen masih sama dengan sidik yang tersimpan — bukan bukti keaslian atau tanda tangan digital. Kontak wali murid dipisahkan ke koleksi tersendiri yang tidak dapat dibaca peran Auditor.
+              Setiap transaksi tercatat permanen dan tidak dapat diubah atau dihapus. Sidik SHA-256 diperiksa saat halaman dibuka: <b>Konsisten</b> berarti isi dokumen masih sesuai sidik tersimpan — bukan tanda tangan digital. Kontak wali murid tersimpan terpisah dan tidak dapat dibaca Auditor.
             </p>
             <p className="text-[11px] text-slate-500 mt-1.5">
-              Batas jujur: rantai hash dan tautan pendahulu diperiksa ulang, tetapi keduanya belum ditandatangani dengan rahasia server. Orang yang memiliki akses tulis masih dapat membuat entri baru yang tampak sah; yang tidak bisa lagi adalah mengubah atau menghapus entri lama tanpa rantai terdeteksi. Jaminan keaslian penuh tetap butuh penandatanganan di server. Gunakan <b>Unduh Bukti Rantai</b> secara berkala, lalu simpan hasilnya di luar SiKeu Maritim.
+              Rantai diperiksa ulang di sini, tetapi belum ditandatangani server. Pengguna berakses tulis masih dapat menambah entri baru; mengubah atau menghapus entri lama akan terdeteksi. Simpan hasil <b>Unduh Bukti Rantai</b> secara berkala di luar aplikasi.
             </p>
             <p className="text-xs text-slate-700 mt-2 font-semibold" aria-live="polite">
               {verifying
