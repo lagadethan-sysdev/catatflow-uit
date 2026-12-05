@@ -95,9 +95,7 @@ export function BudgetView() {
             <h2 className="text-base font-bold text-slate-900">
               Pelaporan Realisasi Anggaran — {formatMonthLabel(selectedMonth)}
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {formatAcademicYearPeriod(selectedMonth)} · Realisasi dihitung otomatis dari buku arus kas periode berjalan
-            </p>
+
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button

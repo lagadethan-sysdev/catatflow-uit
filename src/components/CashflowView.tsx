@@ -1418,10 +1418,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                     <h4 className="text-sm font-bold text-slate-900">
                       1. Verifikasi Bukti Transfer &amp; Mutasi Buku Bank ({bankBookTxs.length})
                     </h4>
-                    <p className="text-xs text-slate-500">
-                      Verifikasi mingguan mewajibkan setiap transfer/QRIS memiliki bukti transfer terlampir sebelum
-                      ditandai cocok dengan mutasi bank.
-                    </p>
+
                   </div>
                   <div className="hidden sm:block overflow-x-auto border border-slate-200 rounded-lg">
                     <table className="w-full text-left border-collapse text-xs">
@@ -1884,9 +1881,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
               <div className="space-y-4">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Buku Pembantu Bank — {selectedBankLabel}</h3>
-                  <p className="text-xs text-slate-500">
-                    Digunakan setiap akhir bulan untuk pencocokan saldo terhadap Rekening Koran Bank pada menu Tutup Buku.
-                  </p>
+
                 </div>
 
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -2230,7 +2225,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                   maxLength={50}
                   value={formRef}
                   onChange={(e) => setFormRef(e.target.value)}
-                  placeholder="Otomatis jika dikosongkan (mis. KK-202611-003)"
+                  placeholder="Kosongkan untuk nomor urut (mis. KK-202611-003)"
                   className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg font-mono focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
                 />
               </div>
@@ -2920,9 +2915,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                     placeholder={`2026-12-01, TRF SPP TARUNA, +250000, BNTT-101\n2026-12-01, BIAYA ADMIN BULANAN, -15000, ADM-12`}
                     className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-slate-50"
                   />
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    Mendukung pemisah koma (,), titik koma (;), atau tab dari ekspor Excel/CSV e-Banking.
-                  </p>
+
                 </div>
               )}
 

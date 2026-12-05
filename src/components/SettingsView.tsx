@@ -509,9 +509,7 @@ export function SettingsView() {
               <h2 className="text-base font-bold text-slate-900">
                 Sumber Dana / Kantong Kas Sekolah
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Pisahkan saldo tiap pos dana untuk {formatAcademicYearPeriod(selectedMonth)}. Transaksi sebelum 1 Juli {ayReport.range.startYear} otomatis masuk Saldo Awal Tahun Ajaran.
-              </p>
+
             </div>
           </div>
           {canManageCategories && (
@@ -1079,9 +1077,7 @@ export function SettingsView() {
                     placeholder="0"
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg num-amount"
                   />
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    Transaksi sebelum 1 Juli otomatis masuk Saldo Awal Tahun Ajaran.
-                  </p>
+
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -1187,7 +1183,7 @@ export function SettingsView() {
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg num-amount focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
                 />
                 <p className="text-[11px] text-slate-500 mt-1.5 leading-relaxed">
-                  Perubahan dicatat di riwayat audit. Estimasi Saldo Awal per 1 Juli{' '}
+                  Estimasi Saldo Awal per 1 Juli{' '}
                   {ayReport.range.startYear}:{' '}
                   <strong className="num-amount text-slate-800">
                     {formatIDR(

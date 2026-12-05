@@ -577,9 +577,7 @@ export function CadetDuesView() {
               <h2 className="text-sm font-bold text-slate-900">
                 Struktur Tarif Pemasukan Taruna — TA {activeAcademicYearLabel}
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Acuan tarif iuran rutin bulanan, iuran tahunan (Jul–Jun), serta premi asuransi pemberangkatan PKL kapal/darat.
-              </p>
+
             </div>
             <span className="text-xs font-mono text-slate-500 shrink-0">
               {incomeCategories.length} pos pemasukan aktif
@@ -781,7 +779,7 @@ export function CadetDuesView() {
 
         {/* Search & Status Filter */}
         <div className="flex flex-col gap-2.5 py-4">
-          {subTab === 'tagihan' ? (
+          {subTab === 'tagihan' && (
             <div className="flex flex-col gap-2.5">
               <div className="flex w-full max-w-full items-center gap-1 p-1 bg-slate-100 rounded-lg sm:w-fit">
                 {(
@@ -822,10 +820,6 @@ export function CadetDuesView() {
                 </button>
               )}
             </div>
-          ) : (
-            <p className="text-xs text-slate-500">
-              Klik nama taruna atau tombol Kartu Bayar untuk melihat rekap kartu pembayaran lengkap dan mencetak PDF.
-            </p>
           )}
 
           <div className="relative">
@@ -1510,7 +1504,7 @@ export function CadetDuesView() {
                 {requiresStampDuty(payReceiptReady.amount) && (
                   <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
                     <strong>Wajib Bea Meterai {formatIDR(STAMP_DUTY_AMOUNT_IDR)} (UU No. 10/2020):</strong> Nominal
-                    penerimaan melebihi {formatIDR(STAMP_DUTY_THRESHOLD_IDR)}. Kuitansi cetak PDF otomatis menyertakan
+                    penerimaan melebihi {formatIDR(STAMP_DUTY_THRESHOLD_IDR)}. Kuitansi cetak PDF menyertakan
                     kolom Bea Meterai &amp; kotak tempel Meterai Rp 10.000.
                   </div>
                 )}
@@ -1600,7 +1594,7 @@ export function CadetDuesView() {
                   {requiresStampDuty(Number(payAmount)) && (
                     <div className="mt-2 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
                       <strong>Ketentuan Bea Meterai (UU No. 10/2020):</strong> Nominal pembayaran &gt;{' '}
-                      {formatIDR(STAMP_DUTY_THRESHOLD_IDR)} — kuitansi cetak untuk orang tua otomatis dilengkapi kotak{' '}
+                      {formatIDR(STAMP_DUTY_THRESHOLD_IDR)} — kuitansi cetak untuk orang tua dilengkapi kotak{' '}
                       <strong>Meterai {formatIDR(STAMP_DUTY_AMOUNT_IDR)}</strong>.
                     </div>
                   )}
@@ -2000,7 +1994,7 @@ export function CadetDuesView() {
               </div>
               {requiresStampDuty(Math.max(0, Number(iAmount || 0) - Number(iDiscountAmount || 0))) && (
                 <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                  Nominal tagihan bersih &gt; {formatIDR(STAMP_DUTY_THRESHOLD_IDR)}: apabila dibayar sekaligus &gt; Rp 5 jt, kuitansi cetak otomatis memuat kotak <strong>Meterai Rp 10.000 (UU 10/2020)</strong>.
+                  Nominal tagihan bersih &gt; {formatIDR(STAMP_DUTY_THRESHOLD_IDR)}: apabila dibayar sekaligus &gt; Rp 5 jt, kuitansi cetak memuat kotak <strong>Meterai Rp 10.000 (UU 10/2020)</strong>.
                 </p>
               )}
               {Number(iDiscountAmount || 0) > 0 && (
@@ -2480,7 +2474,7 @@ export function CadetDuesView() {
                     onChange={(e) => setRefundFundSourceId(e.target.value)}
                     className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
                   >
-                    <option value="">(Otomatis)</option>
+                    <option value="">(Default: ikuti asal)</option>
                     {fundSources.filter((f) => f.active).map((f) => (
                       <option key={f.id} value={f.id}>{f.name}</option>
                     ))}
@@ -2678,7 +2672,7 @@ export function CadetDuesView() {
                     onChange={(e) => setMultiFundSourceId(e.target.value)}
                     className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
                   >
-                    <option value="">(Otomatis)</option>
+                    <option value="">(Default: ikuti asal)</option>
                     {fundSources.filter((f) => f.active).map((f) => (
                       <option key={f.id} value={f.id}>{f.name}</option>
                     ))}

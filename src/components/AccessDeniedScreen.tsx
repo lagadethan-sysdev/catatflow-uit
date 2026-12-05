@@ -62,7 +62,7 @@ export function AccessDeniedScreen() {
             <>
               <p>
                 Login Google Anda sah, tetapi email ini belum memiliki profil staf di sistem keuangan{' '}
-                {SCHOOL_NAME}. Demi keamanan data taruna, akun tidak dibuat otomatis.
+                {SCHOOL_NAME}. Demi keamanan data taruna, akun tidak dibuatkan.
               </p>
               <p>
                 Mintalah <strong>Admin Sistem</strong> membuat undangan dengan alamat email di atas.

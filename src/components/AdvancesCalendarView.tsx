@@ -347,7 +347,7 @@ export function AdvancesCalendarView() {
               <p className="text-2xl font-bold num-amount text-emerald-700 mt-2">
                 {advanceSummary.settledCount} Kegiatan
               </p>
-              <p className="text-xs text-slate-500 mt-1.5">Nota belanja sudah dicatat &amp; diverifikasi</p>
+
             </div>
 
             <div className="bg-white border border-slate-200 rounded-xl p-5">
@@ -355,7 +355,7 @@ export function AdvancesCalendarView() {
               <p className="text-2xl font-bold num-amount text-slate-900 mt-2">
                 {formatIDR(advanceSummary.totalReturned)}
               </p>
-              <p className="text-xs text-slate-500 mt-1.5">Otomatis masuk kembali ke arus kas sumber dana</p>
+
             </div>
           </section>
 
@@ -364,9 +364,7 @@ export function AdvancesCalendarView() {
               <h2 className="text-base font-bold text-slate-900">
                 Daftar Uang Muka Kegiatan (Panjar) — Uang Keluar Dulu, Nota Menyusul
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Setiap panjar berstatus <strong className="text-amber-800">Belum Dipertanggungjawabkan</strong> otomatis muncul di Pengingat Dashboard dan Kalender Tenggat hingga nota LPJ dicatat.
-              </p>
+
             </div>
 
             <div className="hidden sm:block overflow-x-auto mt-4">
@@ -575,9 +573,7 @@ export function AdvancesCalendarView() {
                 <h2 className="text-base font-bold text-slate-900">
                   Kalender Tenggat Keuangan — {formatMonthLabel(selectedMonth)}
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Menggabungkan jadwal setor rutin, tenggat SPP, batas LPJ panjar, tutup buku bulanan, dan agenda tambahan Bendahara.
-                </p>
+
               </div>
               <select
                 aria-label="Filter kategori kalender tenggat"
@@ -678,7 +674,7 @@ export function AdvancesCalendarView() {
                         </div>
                       ) : (
                         <span className="text-[11px] text-slate-400 font-medium">
-                          {item.completed ? 'Otomatis Selesai' : 'Terpantau Otomatis'}
+                          {item.completed ? 'Selesai' : 'Terpantau'}
                         </span>
                       )}
                     </div>
@@ -973,12 +969,12 @@ export function AdvancesCalendarView() {
                 >
                   {lpjPreview.returnAmount > 0 && (
                     <p>
-                      Sisa panjar <strong className="num-amount">{formatIDR(lpjPreview.returnAmount)}</strong> akan otomatis dicatat sebagai <strong>Pemasukan (Pengembalian Sisa Panjar)</strong> ke {settleTarget.fundSourceName}.
+                      Sisa panjar <strong className="num-amount">{formatIDR(lpjPreview.returnAmount)}</strong> kan dicatat sebagai <strong>Pemasukan (Pengembalian Sisa Panjar)</strong> ke {settleTarget.fundSourceName}.
                     </p>
                   )}
                   {lpjPreview.reimburseAmount > 0 && (
                     <p>
-                      Kekurangan biaya <strong className="num-amount">{formatIDR(lpjPreview.reimburseAmount)}</strong> akan otomatis dicatat sebagai <strong>Pengeluaran (Penggantian Kekurangan Panjar)</strong> dari {settleTarget.fundSourceName}.
+                      Kekurangan biaya <strong className="num-amount">{formatIDR(lpjPreview.reimburseAmount)}</strong> kan dicatat sebagai <strong>Pengeluaran (Penggantian Kekurangan Panjar)</strong> dari {settleTarget.fundSourceName}.
                     </p>
                   )}
                   {lpjPreview.returnAmount === 0 && lpjPreview.reimburseAmount === 0 && (

@@ -406,7 +406,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
               <p className="font-bold text-sm text-amber-950">
                 Saldo Titipan — {titipanSummary.cadetCount} taruna · {formatIDR(titipanSummary.total)}
               </p>
-              <p className="leading-relaxed">Uang titipan wali yang belum terpakai; ini liabilitas sekolah (bukan pemasukan). Dipakai otomatis saat invoice baru terbit.</p>
+              <p className="leading-relaxed">Uang titipan wali yang belum terpakai; ini liabilitas sekolah (bukan pemasukan). Dipakai saat invoice baru terbit.</p>
             </div>
             <button
               type="button"

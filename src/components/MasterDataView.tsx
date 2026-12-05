@@ -322,9 +322,7 @@ export function MasterDataView() {
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <p className="text-xs font-medium text-slate-500">Wewenang Pengelolaan</p>
           <p className="text-sm font-bold text-slate-900 mt-2">Admin Sistem</p>
-          <p className="text-xs text-slate-500 mt-1">
-            Master data kelas & taruna digunakan Bendahara untuk tagihan & iuran.
-          </p>
+
         </div>
       </section>
 

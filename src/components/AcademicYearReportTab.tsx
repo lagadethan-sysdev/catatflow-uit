@@ -99,7 +99,7 @@ export function AcademicYearReportTab() {
             </h3>
             <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
               Periode pelaporan mengikuti kalender Tahun Ajaran sekolah (<strong>1 Juli – 30 Juni</strong>).
-              Saldo akhir 30 Juni tahun ajaran sebelumnya otomatis terbawa menjadi{' '}
+              Saldo akhir 30 Juni tahun ajaran sebelumnya terbawa menjadi{' '}
               <strong>Saldo Awal 1 Juli {report.range.startYear}</strong>.
             </p>
           </div>
@@ -356,9 +356,7 @@ export function AcademicYearReportTab() {
           <h4 className="text-sm font-bold text-slate-900">
             Rekapitulasi Arus Kas Bulanan Tahun Ajaran {report.range.label} (Juli – Juni)
           </h4>
-          <p className="text-xs text-slate-500">
-            Klik nama bulan untuk membuka rincian BKU &amp; transaksi bulan tersebut
-          </p>
+
         </div>
 
         <div className="hidden sm:block overflow-x-auto border border-slate-200 rounded-xl">
@@ -521,9 +519,7 @@ export function AcademicYearReportTab() {
                 <h3 id="modal-edit-opening-title" className="text-base font-bold text-slate-900">
                   Atur Saldo Awal — {editTarget.fundName}
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Penyesuaian saldo awal tercatat otomatis dalam log audit SHA-256
-                </p>
+
               </div>
               <button
                 type="button"

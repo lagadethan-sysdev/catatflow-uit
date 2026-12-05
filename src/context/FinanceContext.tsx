@@ -4716,7 +4716,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         setAuditLogs(nextLogs);
         persistDemo({ staffInvites: nextInvites, auditLogs: nextLogs });
       }
-      notify(`Akun baru untuk ${displayName} (${email}) berhasil dibuat. Saat masuk dengan Google, peran ${input.role.toUpperCase()} akan otomatis aktif.`);
+      notify(`Akun baru untuk ${displayName} (${email}) berhasil dibuat. Saat masuk dengan Google, peran ${input.role.toUpperCase()} akan langsung aktif.`);
       return true;
     },
     [currentUser, users, staffInvites, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]

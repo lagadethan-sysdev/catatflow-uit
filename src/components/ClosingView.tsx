@@ -297,7 +297,7 @@ export function ClosingView() {
               </div>
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Hitung Kas Fisik (Opname Brankas)</h3>
-                <p className="text-xs text-slate-500">Bandingkan uang tunai fisik dengan Saldo Buku Kas Tunai</p>
+
               </div>
             </div>
             <Wallet className="w-4 h-4 text-slate-400 shrink-0 mt-1" aria-hidden="true" />
@@ -421,7 +421,7 @@ export function ClosingView() {
               </div>
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Cocokkan dengan Rekening Koran Bank</h3>
-                <p className="text-xs text-slate-500">Rekonsiliasi Buku Pembantu Bank terhadap cetak rekening koran</p>
+
               </div>
             </div>
             <Building className="w-4 h-4 text-slate-400 shrink-0 mt-1" aria-hidden="true" />
@@ -557,7 +557,7 @@ export function ClosingView() {
               </div>
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Pengesahan Kepala Sekolah &amp; Tutup Buku</h3>
-                <p className="text-xs text-slate-500">Kunci periode buku bulanan &amp; cetak Berita Acara untuk tanda tangan</p>
+
               </div>
             </div>
             <ShieldCheck className="w-4 h-4 text-[#0F3D73] shrink-0 mt-1" aria-hidden="true" />
@@ -660,7 +660,7 @@ export function ClosingView() {
             Rincian Saldo per Sumber Dana — {formatMonthLabel(selectedMonth)}
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            Lampiran otomatis dalam Berita Acara Pemeriksaan Kas &amp; Rekonsiliasi Bank
+            Lampiran dalam Berita Acara Pemeriksaan Kas &amp; Rekonsiliasi Bank
           </p>
         </div>
 
@@ -723,9 +723,7 @@ export function ClosingView() {
       <section className="bg-white border border-slate-200 rounded-xl p-6">
         <div className="mb-4">
           <h3 className="text-sm font-bold text-slate-900">Riwayat Tutup Buku &amp; Berita Acara Bulanan</h3>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Daftar seluruh periode yang telah diperiksa kas dan direkonsiliasi dengan rekening koran
-          </p>
+
         </div>
 
         <div className="hidden sm:block overflow-x-auto">
