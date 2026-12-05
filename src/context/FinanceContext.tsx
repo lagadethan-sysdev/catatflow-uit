@@ -1344,8 +1344,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         );
         return false;
       }
-      if (!Number.isFinite(input.amount) || input.amount <= 0) {
-        notifyError('Nominal transaksi harus lebih dari Rp 0.');
+      if (!Number.isFinite(input.amount) || input.amount <= 0 || !Number.isSafeInteger(Math.round(input.amount)) || Math.round(input.amount) > 10_000_000_000) {
+        notifyError('Nominal transaksi harus berupa bilangan bulat antara Rp 1 dan Rp 10.000.000.000.');
         return false;
       }
       const desc = input.description.trim().slice(0, 240);
@@ -2186,7 +2186,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         notifyError(`Sumber dana "${name}" sudah terdaftar.`);
         return false;
       }
-      const openingBalance = Math.max(0, Math.round(Number(input.openingBalance) || 0));
+      const openingBalance = Math.min(10_000_000_000, Math.max(0, Math.round(Number(input.openingBalance) || 0)));
       const id = makeDocId('fund');
       const nowIso = new Date().toISOString();
       const newFund: FundSource = {
@@ -4570,7 +4570,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         (b) => b.periodMonth === input.periodMonth && b.categoryId === input.categoryId
       );
       const id = existing ? existing.id : `bdg-${input.periodMonth}-${input.categoryId}`.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 120);
-      const amount = Math.round(input.allocatedAmount);
+      const amount = Math.min(10_000_000_000, Math.max(0, Math.round(input.allocatedAmount)));
       const notes = input.notes.trim().slice(0, 240);
       const nowIso = new Date().toISOString();
 
