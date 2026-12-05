@@ -619,8 +619,8 @@ export function CadetDuesView() {
           }`}
         >
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-semibold text-amber-800">Umur Tunggakan 1 Bulan (1–30 hr)</p>
-            <span className="text-xs font-mono text-slate-500">{agingSummary.bucket1Count} tagihan</span>
+            <p className="text-xs font-semibold text-amber-800 min-w-0">Tunggakan 1 Bulan</p>
+            <span className="text-xs font-mono text-slate-500 whitespace-nowrap shrink-0">{agingSummary.bucket1Count} tagihan</span>
           </div>
           <p className="text-xl font-bold num-amount text-slate-900 mt-2">
             {formatIDR(agingSummary.bucket1Amount)}
@@ -643,8 +643,8 @@ export function CadetDuesView() {
           }`}
         >
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-semibold text-orange-800">Umur Tunggakan 2–3 Bulan (31–90 hr)</p>
-            <span className="text-xs font-mono text-slate-500">{agingSummary.bucket2to3Count} tagihan</span>
+            <p className="text-xs font-semibold text-orange-800 min-w-0">Tunggakan 2–3 Bulan</p>
+            <span className="text-xs font-mono text-slate-500 whitespace-nowrap shrink-0">{agingSummary.bucket2to3Count} tagihan</span>
           </div>
           <p className="text-xl font-bold num-amount text-orange-800 mt-2">
             {formatIDR(agingSummary.bucket2to3Amount)}
@@ -667,8 +667,8 @@ export function CadetDuesView() {
           }`}
         >
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-semibold text-red-700">Umur Tunggakan &gt; 3 Bulan (&gt; 90 hr)</p>
-            <span className="text-xs font-mono text-slate-500">{agingSummary.bucketOver3Count} tagihan</span>
+            <p className="text-xs font-semibold text-red-700 min-w-0">Tunggakan &gt; 3 Bulan</p>
+            <span className="text-xs font-mono text-slate-500 whitespace-nowrap shrink-0">{agingSummary.bucketOver3Count} tagihan</span>
           </div>
           <p className="text-xl font-bold num-amount text-red-700 mt-2">
             {formatIDR(agingSummary.bucketOver3Amount)}
@@ -1236,13 +1236,13 @@ export function CadetDuesView() {
         )}
 
         {subTab === 'taruna' && (
-          <div className="hidden sm:block overflow-x-auto">
+          <div className="hidden lg:block overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
-                  <th className="py-3 px-2.5">Taruna</th>
+                  <th className="py-3 px-2.5 min-w-[180px]">Taruna</th>
                   <th className="py-3 px-2.5 whitespace-nowrap">Kelas</th>
-                  <th className="py-3 px-2.5">Wali Murid & WA</th>
+                  <th className="py-3 px-2.5 min-w-[170px]">Wali Murid & WA</th>
                   <th className="py-3 px-2.5 text-right whitespace-nowrap">Total Tunggakan</th>
                   <th className="py-3 px-2.5">Syarat Ujian / PKL / Pindah</th>
                   <th className="py-3 px-2.5 whitespace-nowrap">Status Taruna</th>
@@ -1280,7 +1280,7 @@ export function CadetDuesView() {
                         <p className="text-xs font-mono text-slate-500 mt-0.5">
                           {cadet.guardianPhonePlain
                             ? `${maskPhoneNumber(cadet.guardianPhonePlain)} · terkunci`
-                            : 'Tidak berhak melihat nomor'}
+                            : 'Tanpa nomor kontak'}
                         </p>
                       </td>
                       <td className="py-3 px-2.5 text-right num-amount font-semibold whitespace-nowrap">
@@ -1382,7 +1382,7 @@ export function CadetDuesView() {
           </div>
         )}
         {subTab === 'taruna' && (
-          <div className="sm:hidden space-y-2">
+          <div className="lg:hidden space-y-2">
             {filteredCadets.map((cadet) => {
               const cl = clearances.get(cadet.id);
               const eligible = cl?.canTakeExam ?? true;
