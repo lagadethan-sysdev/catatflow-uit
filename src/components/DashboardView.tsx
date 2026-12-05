@@ -424,7 +424,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
           <div className="flex items-center justify-between gap-3 mb-4">
             <div className="flex items-center gap-2">
               <BellRing className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
-              <h2 className="text-base font-bold text-slate-900">Pengingat Jatuh Tempo Otomatis</h2>
+              <h2 className="text-base font-bold text-slate-900">Pengingat Jatuh Tempo</h2>
             </div>
             <span className="text-xs num-amount text-slate-500">
               {reminders.length} tagihan
