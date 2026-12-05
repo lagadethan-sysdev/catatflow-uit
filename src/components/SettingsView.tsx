@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CurrencyInput } from './CurrencyInput';
+import { CurrencyInput, formatCurrencyDigits, currencyDigits } from './CurrencyInput';
 import { Check, Copy, Edit3, Landmark, Plus, RefreshCw, Shield, Trash2, UserPlus, X } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import {
@@ -745,7 +745,7 @@ export function SettingsView() {
                         <input
                           aria-label={`Tarif ${cat.name} untuk tahun masuk ${cohortYear}`}
                           inputMode="numeric"
-                          value={(() => { const raw = cohortAmountDrafts[cat.id] ?? String(cat.cohortAmounts?.[cohortYear] ?? cat.defaultAmount); return raw === '' ? '' : raw.replace(/B(?=(d{3})+(?!d))/g, '.'); })()}
+                          value={formatCurrencyDigits(currencyDigits(cohortAmountDrafts[cat.id] ?? String(cat.cohortAmounts?.[cohortYear] ?? cat.defaultAmount)))}
                           onChange={(e) => setCohortAmountDrafts((prev) => ({ ...prev, [cat.id]: e.target.value.replace(/[^0-9]/g, '') }))}
                           className="w-28 rounded border border-slate-300 px-2 py-1 text-right text-xs"
                         />
