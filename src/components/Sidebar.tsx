@@ -156,7 +156,7 @@ export function Sidebar({ activeSection, onSelectSection, mobileOpen, onCloseMob
           <div className="pt-1">
             <p className="text-sm font-semibold text-white truncate">{currentUser.displayName}</p>
             <p className="text-xs text-slate-300 truncate">
-              {ROLE_LABELS[currentUser.role]} · {mode === 'cloud' ? 'Cloud Real-Time' : 'Pratinjau Lokal'}
+              {ROLE_LABELS[currentUser.role]}
             </p>
           </div>
         )}
