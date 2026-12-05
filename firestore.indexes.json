@@ -25,6 +25,14 @@
       ]
     },
     {
+      "collectionGroup": "cadets",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "schoolId", "order": "ASCENDING" },
+        { "fieldPath": "fullName", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "bankStatements",
       "queryScope": "COLLECTION",
       "fields": [
