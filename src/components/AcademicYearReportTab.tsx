@@ -215,7 +215,7 @@ export function AcademicYearReportTab() {
           </p>
         </div>
 
-        <div className="overflow-x-auto border border-slate-200 rounded-xl">
+        <div className="hidden sm:block overflow-x-auto border border-slate-200 rounded-xl">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
@@ -305,6 +305,49 @@ export function AcademicYearReportTab() {
             </tfoot>
           </table>
         </div>
+        <div className="sm:hidden space-y-2">
+          {report.fundRows.map((row) => (
+            <div key={row.fundId} className="rounded-lg border border-slate-200 bg-white p-3 space-y-1.5 min-w-0">
+              <div className="flex items-start justify-between gap-2 min-w-0">
+                <div className="min-w-0">
+                  <p className="font-semibold text-xs text-slate-900 leading-snug">{row.fundName}</p>
+                  <p className="text-[11px] text-slate-500">
+                    {FUND_KIND_LABELS[row.kind]}{row.accountInfo ? ' · ' + row.accountInfo : ''}
+                  </p>
+                </div>
+                <p className="num-amount text-sm font-bold text-slate-900 whitespace-nowrap">{formatIDR(row.closingBalanceAY)}</p>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                <p className="text-slate-500 num-amount">Basis: <span className="text-slate-800 font-medium">{formatIDR(row.baseOpeningBalance)}</span></p>
+                <p className="text-slate-500 num-amount">Pra-TA: <span className="text-slate-800 font-medium">{row.priorNetBeforeAY >= 0 ? '+' : ''}{formatIDR(row.priorNetBeforeAY)}</span></p>
+                <p className="text-slate-500 num-amount">Awal 1 Jul: <span className="text-slate-800 font-medium">{formatIDR(row.openingBalanceAY)}</span></p>
+                <p className="text-emerald-700 num-amount">Masuk: <span className="font-medium">{formatIDR(row.incomeAY)}</span></p>
+                <p className="text-red-700 num-amount">Keluar: <span className="font-medium">{formatIDR(row.expenseAY)}</span></p>
+              </div>
+              {canManageOpening && row.fundId !== '__unassigned__' && (
+                <button
+                  type="button"
+                  onClick={() => openEditOpening(row)}
+                  className="w-full inline-flex items-center justify-center gap-1 px-3 py-2.5 text-xs font-semibold text-[#0F3D73] bg-slate-50 border border-slate-300 rounded-md min-h-[40px]"
+                >
+                  <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+                  Ubah Saldo Awal
+                </button>
+              )}
+            </div>
+          ))}
+          <div className="rounded-lg border border-slate-300 bg-slate-50 p-3 min-w-0">
+            <p className="text-[11px] font-bold text-slate-900">TOTAL SELURUH SUMBER DANA</p>
+            <div className="grid grid-cols-2 gap-1.5 text-[11px] mt-1">
+              <p className="num-amount text-slate-600">Basis: {formatIDR(report.fundRows.reduce((s, r) => s + r.baseOpeningBalance, 0))}</p>
+              <p className="num-amount text-slate-600">Pra-TA: {formatIDR(report.fundRows.reduce((s, r) => s + r.priorNetBeforeAY, 0))}</p>
+              <p className="num-amount text-slate-900 font-medium">Awal 1 Jul: {formatIDR(report.openingBalance)}</p>
+              <p className="num-amount text-emerald-700">Masuk: {formatIDR(report.totalIncome)}</p>
+              <p className="num-amount text-red-700">Keluar: {formatIDR(report.totalExpense)}</p>
+              <p className="num-amount text-[#0F3D73] font-bold">Akhir: {formatIDR(report.closingBalance)}</p>
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Table 2: 12-Month Jul–Jun Academic Year Ledger */}
@@ -318,7 +361,7 @@ export function AcademicYearReportTab() {
           </p>
         </div>
 
-        <div className="overflow-x-auto border border-slate-200 rounded-xl">
+        <div className="hidden sm:block overflow-x-auto border border-slate-200 rounded-xl">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
@@ -414,6 +457,53 @@ export function AcademicYearReportTab() {
               </tr>
             </tfoot>
           </table>
+        </div>
+        <div className="sm:hidden space-y-2">
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 min-w-0">
+            <p className="text-[11px] text-slate-600">Saldo Awal Tahun Ajaran {report.range.label} (per 1 Juli {report.range.startYear})</p>
+            <p className="text-base num-amount font-bold text-slate-900 mt-0.5">{formatIDR(report.openingBalance)}</p>
+          </div>
+          {report.monthRows.map((m) => {
+            const isSelected = m.periodMonth === selectedMonth;
+            return (
+              <div key={m.periodMonth} className={'rounded-lg border p-3 min-w-0 ' + (isSelected ? 'border-[#0F3D73]/40 bg-[#0F3D73]/5' : 'border-slate-200 bg-white')}>
+                <div className="flex items-start justify-between gap-2 min-w-0">
+                  <div className="min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMonth(m.periodMonth)}
+                      className="font-semibold text-xs text-slate-900 hover:text-[#0F3D73] text-left"
+                    >
+                      {m.monthLabel}
+                    </button>
+                    {isSelected && <span className="text-[11px] font-semibold text-[#0F3D73]"> (Bulan Aktif)</span>}
+                    <p className="text-[11px] text-slate-400 num-amount">{m.transactionCount} trx</p>
+                  </div>
+                  <p className="num-amount text-sm font-bold text-slate-900 whitespace-nowrap">{formatIDR(m.runningBalance)}</p>
+                </div>
+                <p className="text-[11px] mt-1.5">
+                  <span className="text-emerald-700 num-amount">+{formatIDR(m.income)}</span>
+                  <span className="text-slate-400"> · </span>
+                  <span className="text-red-700 num-amount">-{formatIDR(m.expense)}</span>
+                  <span className="text-slate-400"> · </span>
+                  <span className={'num-amount font-semibold ' + (m.net > 0 ? 'text-emerald-700' : m.net < 0 ? 'text-red-700' : 'text-slate-400')}>
+                    {m.net > 0 ? '+' : ''}{formatIDR(m.net)}
+                  </span>
+                </p>
+              </div>
+            );
+          })}
+          <div className="rounded-lg border border-slate-300 bg-slate-50 p-3 min-w-0">
+            <p className="text-[11px] font-bold text-slate-900">TOTAL MUTASI &amp; SALDO AKHIR TA {report.range.label}</p>
+            <div className="grid grid-cols-2 gap-1.5 text-[11px] mt-1">
+              <p className="num-amount text-emerald-700">Masuk: {formatIDR(report.totalIncome)}</p>
+              <p className="num-amount text-red-700">Keluar: {formatIDR(report.totalExpense)}</p>
+              <p className="num-amount text-slate-800 font-medium">
+                Mutasi: {report.netMutation >= 0 ? '+' : ''}{formatIDR(report.netMutation)}
+              </p>
+              <p className="num-amount text-[#0F3D73] font-bold">Akhir: {formatIDR(report.closingBalance)}</p>
+            </div>
+          </div>
         </div>
       </div>
 
