@@ -651,15 +651,15 @@ export function ClosingView() {
         </div>
 
         <div className="hidden sm:block overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className="w-full min-w-[560px] text-left border-collapse">
             <thead>
               <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
-                <th className="py-2.5 px-3">Sumber Dana / Kantong Kas</th>
-                <th className="py-2.5 px-3">Jenis</th>
-                <th className="py-2.5 px-3">Rekening / Lokasi</th>
-                <th className="py-2.5 px-3 text-right">Masuk (Bln Ini)</th>
-                <th className="py-2.5 px-3 text-right">Keluar (Bln Ini)</th>
-                <th className="py-2.5 px-3 text-right">Saldo Akhir Buku</th>
+                <th className="py-2.5 px-3 min-w-[180px] whitespace-nowrap">Sumber Dana</th>
+                <th className="py-2.5 px-3 whitespace-nowrap">Jenis</th>
+                <th className="py-2.5 px-3 whitespace-nowrap">Rekening</th>
+                <th className="py-2.5 px-3 text-right whitespace-nowrap">Masuk (bln ini)</th>
+                <th className="py-2.5 px-3 text-right whitespace-nowrap">Keluar (bln ini)</th>
+                <th className="py-2.5 px-3 text-right whitespace-nowrap">Saldo Akhir</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
@@ -668,13 +668,13 @@ export function ClosingView() {
                   <td className="py-2.5 px-3 font-semibold text-slate-900">{f.fundName}</td>
                   <td className="py-2.5 px-3 text-slate-600">{FUND_KIND_LABELS[f.kind]}</td>
                   <td className="py-2.5 px-3 text-slate-500">{f.accountInfo || '-'}</td>
-                  <td className="py-2.5 px-3 text-right num-amount text-emerald-700">
+                  <td className="py-2.5 px-3 text-right num-amount text-emerald-700 whitespace-nowrap">
                     {formatIDR(f.monthIncome)}
                   </td>
-                  <td className="py-2.5 px-3 text-right num-amount text-red-700">
+                  <td className="py-2.5 px-3 text-right num-amount text-red-700 whitespace-nowrap">
                     {formatIDR(f.monthExpense)}
                   </td>
-                  <td className="py-2.5 px-3 text-right num-amount font-bold text-slate-900">
+                  <td className="py-2.5 px-3 text-right num-amount font-bold text-slate-900 whitespace-nowrap">
                     {formatIDR(f.currentBalance)}
                   </td>
                 </tr>
@@ -713,17 +713,17 @@ export function ClosingView() {
         </div>
 
         <div className="hidden sm:block overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className="w-full min-w-[680px] text-left border-collapse">
             <thead>
               <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
-                <th className="py-3 px-3">Periode</th>
-                <th className="py-3 px-3">Tgl Pemeriksaan</th>
-                <th className="py-3 px-3 text-right">Kas Fisik / Buku</th>
-                <th className="py-3 px-3 text-right">Rek. Koran / Buku Bank</th>
-                <th className="py-3 px-3 text-right">Selisih Total</th>
-                <th className="py-3 px-3">Penandatangan</th>
-                <th className="py-3 px-3">Status</th>
-                <th className="py-3 px-3 text-right">Berita Acara</th>
+                <th className="py-3 px-3 whitespace-nowrap">Periode</th>
+                <th className="py-3 px-3 whitespace-nowrap">Tgl. Periksa</th>
+                <th className="py-3 px-3 text-right whitespace-nowrap">Kas Fisik</th>
+                <th className="py-3 px-3 text-right whitespace-nowrap">Rek. Koran</th>
+                <th className="py-3 px-3 text-right whitespace-nowrap">Selisih Total</th>
+                <th className="py-3 px-3 whitespace-nowrap">Penandatangan</th>
+                <th className="py-3 px-3 whitespace-nowrap">Status</th>
+                <th className="py-3 px-3 text-right whitespace-nowrap">Cetak BA</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
