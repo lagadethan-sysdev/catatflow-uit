@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { VersionGuard } from './components/VersionGuard';
 import { FinanceProvider, useFinance } from './context/FinanceContext';
 import { LoginScreen } from './components/LoginScreen';
 import { AccessDeniedScreen } from './components/AccessDeniedScreen';
@@ -264,6 +265,7 @@ export default function App() {
     <ErrorBoundary>
       <FinanceProvider>
         <WorkspaceShell />
+        <VersionGuard />
       </FinanceProvider>
     </ErrorBoundary>
   );
