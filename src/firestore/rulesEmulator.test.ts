@@ -2005,6 +2005,70 @@ test('Wakil Bendahara (staf): refund titipan (pengeluaran) DITOLAK', async () =>
   );
 });
 
+test('Model B: bayar multi satu batch (invoice+alokasi+titipan+kas+audit bayar_multi) DITERIMA', async () => {
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+  await seedAt('categories/cat-uji', categoryDocFixed());
+  await seedAt(`invoices/${invoiceId}`, invoiceDocFixed({}, bendaharaUid));
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'invoices', invoiceId), {
+    paidAmount: 250000,
+    status: 'cicilan',
+    notes: 'Pembayaran multi Rp325.000 (TUNAI) tgl 2026-12-04',
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(db, 'paymentAllocations', 'tx-multi-regresi__inj-uji'), allocationDocFixed({ cashflowId: 'tx-multi-regresi' }));
+  batch.set(doc(db, `cadetCredits/${cadetId}__cat-uji`), creditDocFixed());
+  batch.set(doc(db, 'cashflows', 'tx-multi-regresi'), {
+    ...cashflowDoc(bendaharaUid),
+    type: 'pemasukan',
+    amount: 325000,
+    invoiceId,
+    cadetId,
+    paymentMethod: 'tunai',
+  });
+  batch.set(doc(db, 'auditLogs', 'log-multi-regresi'), {
+    ...auditLogDoc(bendaharaUid, 'bendahara'),
+    action: 'bayar_multi',
+    entityType: 'cashflow',
+    entityId: 'tx-multi-regresi',
+    summary: 'Pembayaran multi Rp325.000 — alokasi 1 tagihan + titipan Rp75.000',
+    amount: 325000,
+  });
+  await assertSucceeds(batch.commit());
+});
+
+test('Refund titipan: satu batch (saldo+kas+audit refund_titipan) DITERIMA', async () => {
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+  await seedAt('categories/cat-uji', categoryDocFixed());
+  await seedAt(`cadetCredits/${cadetId}__cat-uji`, creditDocFixed({ balance: 850000 }));
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
+  const batch = writeBatch(db);
+  batch.update(doc(db, `cadetCredits/${cadetId}__cat-uji`), {
+    balance: 600000,
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(db, 'cashflows', 'tx-refund-regresi'), {
+    ...cashflowDoc(bendaharaUid),
+    type: 'pengeluaran',
+    amount: 250000,
+    categoryId: 'cat-uji',
+    categoryName: 'Pengembalian Saldo Titipan',
+    invoiceId: '',
+    cadetId,
+    paymentMethod: 'tunai',
+  });
+  batch.set(doc(db, 'auditLogs', 'log-refund-regresi'), {
+    ...auditLogDoc(bendaharaUid, 'bendahara'),
+    action: 'refund_titipan',
+    entityType: 'cashflow',
+    entityId: 'tx-refund-regresi',
+    summary: 'Refund titipan Rp250.000 — sisa Rp600.000',
+    amount: 250000,
+  });
+  await assertSucceeds(batch.commit());
+});
+
 test('Wakil Bendahara (staf): titipan boleh NAIK, DITOLAK turun (refund eksklusif bendahara)', async () => {
   await seedUser(stafUid, stafEmail, 'staf', 'Staf Wakil');
   await seedAt(`cadetCredits/${cadetId}__cat-uji`, creditDocFixed({ balance: 600000 }));

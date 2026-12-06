@@ -485,6 +485,8 @@ service cloud.firestore {
           'unggah_bukti',
           'rekonsiliasi_bank',
           'bayar_cicilan',
+          'bayar_multi',
+          'refund_titipan',
           'buat_tagihan',
           'keringanan_tagihan',
           'kirim_wa',
