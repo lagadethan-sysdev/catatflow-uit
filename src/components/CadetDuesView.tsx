@@ -872,7 +872,7 @@ export function CadetDuesView() {
                         <p className="text-xs text-slate-500 font-mono mt-0.5">{inv.cadetNis}</p>
                       </td>
                       <td className="py-3 px-2 text-xs font-mono font-medium text-slate-700 whitespace-nowrap">
-                        {inv.className}
+                        {cadet?.className ?? inv.className}
                       </td>
                       <td className="py-3 px-2 min-w-[125px]">
                         <p className="font-medium text-slate-900 leading-snug">{inv.categoryName}</p>
@@ -1046,7 +1046,7 @@ export function CadetDuesView() {
                         {inv.cadetName}
                       </button>
                       <p className="text-[11px] text-slate-500">{inv.categoryName} · {formatInvoicePeriodLabel(inv, categoryMap.get(inv.categoryId))}</p>
-                      <p className="text-[11px] text-slate-400 font-mono">{inv.cadetNis} · {inv.className}</p>
+                      <p className="text-[11px] text-slate-400 font-mono">{inv.cadetNis} · {cadet?.className ?? inv.className}</p>
                     </div>
                     <div className="text-right shrink-0">
                       <p className="num-amount text-sm font-bold text-slate-900">{formatIDR(remaining)}</p>

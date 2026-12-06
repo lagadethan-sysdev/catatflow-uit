@@ -4169,7 +4169,11 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
               createdAt: serverTimestamp(),
             });
             const txRef = doc(db, 'cashflows', txId);
+            const creditRef = doc(db, 'cadetCredits', `${cadet.id}__${primaryCategoryId}`);
             return runTransaction(db, async (transaction) => {
+              // Fase baca SEMPURNA dulu: Firestore mewajibkan semua read
+              // selesai sebelum write pertama. Snapshot segar invoice &
+              // saldo titipan dikumpulkan, divalidasi, lalu tulis (fase tulis).
               const existing = await transaction.get(txRef);
               if (existing.exists()) {
                 const data = existing.data();
@@ -4178,6 +4182,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
                 }
                 return { replay: true, referenceNo: String(data.referenceNo ?? referenceNo) };
               }
+              const freshById = new Map();
               for (const alloc of plan.allocations) {
                 const snap = await transaction.get(doc(db, 'invoices', alloc.invoiceId));
                 if (!snap.exists()) throw new Error(`Tagihan ${alloc.invoiceId} tidak ditemukan.`);
@@ -4194,11 +4199,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
                 }
                 const freshCalc = applyInstallmentPayment(fresh, alloc.amount);
                 if (!freshCalc.valid) throw new Error(freshCalc.error ?? 'Alokasi tidak valid.');
+                freshById.set(alloc.invoiceId, freshCalc);
               }
+              const creditSnap = plan.titipanAmount > 0 ? await transaction.get(creditRef) : null;
+              const baseBalance = creditSnap && creditSnap.exists() ? Number(creditSnap.data().balance ?? 0) : 0;
+              // Fase tulis: tanpa read lagi sampai commit.
               for (const alloc of plan.allocations) {
-                const snap = await transaction.get(doc(db, 'invoices', alloc.invoiceId));
-                const fresh = { ...snap.data(), id: alloc.invoiceId } as Invoice;
-                const freshCalc = applyInstallmentPayment(fresh, alloc.amount);
+                const freshCalc = freshById.get(alloc.invoiceId);
+                if (!freshCalc) throw new Error(`Tagihan ${alloc.invoiceId} tidak ditemukan.`);
                 transaction.update(doc(db, 'invoices', alloc.invoiceId), {
                   paidAmount: freshCalc.newPaidAmount,
                   status: freshCalc.newStatus,
@@ -4214,10 +4222,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
                   updatedAt: serverTimestamp(),
                 });
               }
-              if (plan.titipanAmount > 0) {
-                const creditRef = doc(db, 'cadetCredits', `${cadet.id}__${primaryCategoryId}`);
-                const creditSnap = await transaction.get(creditRef);
-                const baseBalance = creditSnap.exists() ? Number(creditSnap.data().balance ?? 0) : 0;
+              if (plan.titipanAmount > 0 && creditSnap) {
                 if (creditSnap.exists()) {
                   transaction.update(creditRef, {
                     balance: baseBalance + plan.titipanAmount,
