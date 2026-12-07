@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { paginate } from '../utils/pagination';
 import { Download, Search, ShieldCheck } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import {
@@ -83,6 +84,19 @@ export function AuditView() {
   const [verifyProgress, setVerifyProgress] = useState({ done: 0, total: 0 });
   const [exportingAnchor, setExportingAnchor] = useState(false);
 
+  // Paginasi client-side untuk tab Jejak Audit Internal: render hanya 25 entri
+  // per halaman agar tabel tidak memuat seluruh jendela listener (hingga 400)
+  // sekaligus. Jendela data (loadMoreData) tetap mengatur seberapa banyak dokumen
+  // yang dimuat; paginasi mengatur seberapa banyak yang ditampilkan per halaman.
+  const AUDIT_PAGE_SIZE = 25;
+  const [auditPage, setAuditPage] = useState(1);
+
+  // Reset ke halaman 1 bila filter atau pencarian berubah. Halaman yang lebih
+  // besar dari total saat data menipis ditangani oleh clamp di bawah.
+  useEffect(() => {
+    setAuditPage(1);
+  }, [actionFilter, searchQuery, viewMode]);
+
   const filteredLogs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return auditLogs.filter((log) => {
@@ -99,6 +113,12 @@ export function AuditView() {
       return true;
     });
   }, [auditLogs, actionFilter, searchQuery]);
+
+  const auditPageSlice = paginate(filteredLogs, auditPage, AUDIT_PAGE_SIZE);
+  const totalAuditPages = auditPageSlice.totalPages;
+  const clampedAuditPage = auditPageSlice.page;
+  const auditPageStart = auditPageSlice.pageStart;
+  const auditPageLogs = auditPageSlice.pageItems;
 
   const paymentHistory = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -308,7 +328,7 @@ export function AuditView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
-                {filteredLogs.map((log) => (
+                {auditPageLogs.map((log) => (
                   <tr key={log.id} className="hover:bg-slate-50/70">
                     <td className="py-3 px-3 text-xs num-amount text-slate-600 whitespace-nowrap">
                       {formatDateID(log.createdAt)} · {formatTimeID(log.createdAt)}
@@ -340,7 +360,7 @@ export function AuditView() {
             </table>
           </div>
           <div className="sm:hidden space-y-2 mt-4">
-            {filteredLogs.map((log) => (
+            {auditPageLogs.map((log) => (
               <div key={log.id} className="rounded-lg border border-slate-200 bg-white p-3 min-w-0">
                 <div className="flex items-start justify-between gap-2 min-w-0">
                   <div className="min-w-0">
@@ -362,6 +382,38 @@ export function AuditView() {
               <p className="py-6 text-center text-xs text-slate-500">Belum ada catatan audit yang cocok.</p>
             )}
           </div>
+
+          {totalAuditPages > 1 && (
+            <nav
+              aria-label="Paginasi jejak audit"
+              className="mt-4 pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3"
+            >
+              <p className="text-xs text-slate-500 num-amount">
+                Menampilkan {auditPageStart + 1}–{auditPageSlice.pageEnd} dari {filteredLogs.length} entri
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAuditPage(clampedAuditPage - 1)}
+                  disabled={clampedAuditPage <= 1}
+                  className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Sebelumnya
+                </button>
+                <span className="text-xs font-semibold text-slate-700 whitespace-nowrap">
+                  Halaman {clampedAuditPage} dari {totalAuditPages}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAuditPage(clampedAuditPage + 1)}
+                  disabled={clampedAuditPage >= totalAuditPages}
+                  className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Selanjutnya
+                </button>
+              </div>
+            </nav>
+          )}
           </>
         ) : (
           <>
