@@ -663,7 +663,41 @@ export async function exportCashInspectionMinutesPDF(
   );
   doc.text(closingText, 14, closingY);
 
-  renderSignatureBlock(doc, closingY + 12, closing.treasurerName || signerName);
+  // Opsi 2: sidik isi + jangkar rantai dicetak pada dokumen bertanda tangan,
+  // sehingga arsip kertas membawa bukti yang bisa diverifikasi ulang di aplikasi.
+  const anchorY = closingY + 8;
+  if (closing.contentDigest || closing.auditChainHeadId) {
+    autoTable(doc, {
+      startY: anchorY,
+      theme: 'grid',
+      headStyles: { fillColor: [15, 61, 115], textColor: 255, fontSize: 7.5 },
+      bodyStyles: { fontSize: 7 },
+      head: [['Jangkar Integritas Digital', 'Nilai']],
+      body: [
+        ['Sidik isi berita acara (SHA-256)', closing.contentDigest || '—'],
+        ['Jangkar rantai audit (ID entri)', closing.auditChainHeadId || 'Akar rantai (belum ada entri audit sebelumnya)'],
+        ['Hash entri jangkar', closing.auditChainHeadHash || '—'],
+      ],
+      columnStyles: {
+        0: { cellWidth: 58, fontStyle: 'bold' },
+        1: { cellWidth: 'auto', font: 'courier', fontSize: 6.5 },
+      },
+    });
+  }
+  const afterAnchorY =
+    ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? anchorY) + 4;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(71, 85, 105);
+  const integrityNote = doc.splitTextToSize(
+    closing.contentDigest
+      ? 'Bandingkan sidik di atas dengan nilai pada halaman Tutup Buku di aplikasi. Perbedaan berarti isi berita acara telah diubah setelah periode ditutup. Sidik adalah checksum SHA-256, bukan tanda tangan digital server.'
+      : 'Berita acara ini dibuat sebelum jangkar integritas digital diterapkan, sehingga belum memiliki sidik isi.',
+    180
+  );
+  doc.text(integrityNote, 14, afterAnchorY + 4);
+
+  renderSignatureBlock(doc, afterAnchorY + 16, closing.treasurerName || signerName);
   doc.save(`Berita_Acara_Pemeriksaan_Kas_${closing.periodMonth}_SMK_Maritim_Kupang.pdf`);
 }
 

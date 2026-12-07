@@ -324,6 +324,177 @@ export async function computeAuditLogHash(log: Parameters<typeof buildAuditLogHa
   return computeIntegrityHash(buildAuditLogHashInput(log));
 }
 
+/**
+ * OPSI 2 — jangkar rantai audit pada dokumen tutup buku.
+ *
+ * Sebelumnya `monthlyClosings` hanya berisi angka saldo dan status `closed`.
+ * Angka itu bisa diubah lewat konsol Firestore tanpa ada yang sadar, karena
+ * tidak ada sidik yang dihitung ulang. Dua hal ditambahkan:
+ *
+ * 1. `contentDigest` — SHA-256 atas isi berita acara (periode, tanggal periksa,
+ *    saldo buku/fisik kas & bank, selisih, catatan, nama penandatangan). Nilai
+ *    ini juga disalin ke dalam `summary` entri audit `tutup_buku`, sehingga ikut
+ *    ter-hash di dalam rantai. Konsol tidak bisa mengubah saldo tanpa memutus
+ *    kecocokan digest, dan tidak bisa mengganti digest tanpa memutus rantai.
+ *
+ * 2. `auditChainHeadId` + `auditChainHeadHash` — identitas entri audit terakhir
+ *    SEBELUM entri `tutup_buku` periode ini. Menjadi bukti tertulis pada dokumen
+ *    (dan pada PDF berita acara) bahwa tutup buku terjadi pada posisi rantai
+ *    tertentu. Rules memverifikasi entri jangkar benar-benar ada dan hash-nya
+ *    cocok; entri `tutup_buku` sendiri menaut lewat `prevHash`.
+ *
+ * Batas jujur: digest dihitung klien, bukan ditandatangani server. Penulis yang
+ * sah (bendahara) tetap bisa membuat tutup buku baru; yang dicegah adalah
+ * perubahan diam-diam pada dokumen yang SUDAH ditutup.
+ */
+export function buildClosingDigestInput(closing: {
+  id: string;
+  periodMonth: string;
+  closingDate: string;
+  bookCashBalance: number;
+  physicalCashCount: number;
+  cashVariance: number;
+  bookBankBalance: number;
+  bankStatementBalance: number;
+  bankVariance: number;
+  varianceNotes: string;
+  principalName: string;
+  treasurerName: string;
+  auditChainHeadId?: string;
+  auditChainHeadHash?: string;
+}): Record<string, string | number> {
+  return {
+    id: closing.id,
+    periodMonth: closing.periodMonth,
+    closingDate: closing.closingDate,
+    bookCashBalance: closing.bookCashBalance,
+    physicalCashCount: closing.physicalCashCount,
+    cashVariance: closing.cashVariance,
+    bookBankBalance: closing.bookBankBalance,
+    bankStatementBalance: closing.bankStatementBalance,
+    bankVariance: closing.bankVariance,
+    varianceNotes: closing.varianceNotes,
+    principalName: closing.principalName,
+    treasurerName: closing.treasurerName,
+    // Jangkar ikut di-hash sehingga digest juga mengikat posisi rantai.
+    auditChainHeadId: closing.auditChainHeadId ?? '',
+    auditChainHeadHash: closing.auditChainHeadHash ?? '',
+  };
+}
+
+export async function computeClosingDigest(
+  closing: Parameters<typeof buildClosingDigestInput>[0]
+): Promise<string> {
+  return computeIntegrityHash(buildClosingDigestInput(closing));
+}
+
+export type ClosingAnchorStatus =
+  | 'utuh'
+  | 'isi_berubah'
+  | 'jangkar_hilang'
+  | 'jangkar_tidak_cocok'
+  | 'tanpa_jangkar';
+
+export interface ClosingIntegrityVerdict {
+  status: ClosingAnchorStatus;
+  storedDigest: string;
+  computedDigest: string;
+  detail: string;
+}
+
+/**
+ * Memverifikasi dokumen tutup buku yang sudah `closed`.
+ *
+ * `logs` adalah entri audit yang sedang dimuat aplikasi (jendela listener).
+ * Entri jangkar bisa berada di luar jendela pada instalasi besar; kasus itu
+ * dilaporkan sebagai `jangkar_hilang` dengan keterangan jujur, bukan sebagai
+ * bukti manipulasi.
+ */
+export async function verifyClosingIntegrity(
+  closing: {
+    id: string;
+    status: string;
+    periodMonth: string;
+    closingDate: string;
+    bookCashBalance: number;
+    physicalCashCount: number;
+    cashVariance: number;
+    bookBankBalance: number;
+    bankStatementBalance: number;
+    bankVariance: number;
+    varianceNotes: string;
+    principalName: string;
+    treasurerName: string;
+    auditChainHeadId?: string;
+    auditChainHeadHash?: string;
+    contentDigest?: string;
+  },
+  logs: Array<{ id: string; integrityHash?: string }>
+): Promise<ClosingIntegrityVerdict> {
+  const storedDigest = closing.contentDigest ?? '';
+  if (closing.status !== 'closed') {
+    return {
+      status: 'tanpa_jangkar',
+      storedDigest,
+      computedDigest: '',
+      detail: 'Draft belum ditutup resmi; digest baru dihitung saat tutup buku.',
+    };
+  }
+  if (!isVerifiableHash(storedDigest)) {
+    return {
+      status: 'tanpa_jangkar',
+      storedDigest,
+      computedDigest: '',
+      detail: 'Tutup buku lama tanpa digest isi; tidak dapat diverifikasi ulang.',
+    };
+  }
+
+  const computedDigest = await computeClosingDigest(closing);
+  if (computedDigest !== storedDigest) {
+    return {
+      status: 'isi_berubah',
+      storedDigest,
+      computedDigest,
+      detail: 'Isi berita acara (saldo/selisih/catatan/penandatangan) berbeda dari sidik tersimpan.',
+    };
+  }
+
+  const headId = closing.auditChainHeadId ?? '';
+  const headHash = closing.auditChainHeadHash ?? '';
+  if (!headId) {
+    // Rantai memang belum punya entri apa pun saat tutup buku pertama.
+    return {
+      status: 'utuh',
+      storedDigest,
+      computedDigest,
+      detail: 'Isi cocok dengan sidik; tutup buku ini adalah akar rantai audit.',
+    };
+  }
+  const anchor = logs.find((log) => log.id === headId);
+  if (!anchor) {
+    return {
+      status: 'jangkar_hilang',
+      storedDigest,
+      computedDigest,
+      detail: `Entri jangkar ${headId} tidak ada di jendela audit yang dimuat; muat lebih banyak entri untuk memastikan.`,
+    };
+  }
+  if (anchor.integrityHash !== headHash) {
+    return {
+      status: 'jangkar_tidak_cocok',
+      storedDigest,
+      computedDigest,
+      detail: `Hash entri jangkar ${headId} berbeda dari yang tercatat pada dokumen tutup buku.`,
+    };
+  }
+  return {
+    status: 'utuh',
+    storedDigest,
+    computedDigest,
+    detail: `Isi cocok dengan sidik dan jangkar rantai ${headId} ditemukan dengan hash yang sama.`,
+  };
+}
+
 export interface IntegritySummary {
   total: number;
   cocok: number;

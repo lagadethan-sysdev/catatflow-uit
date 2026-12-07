@@ -449,6 +449,17 @@ export interface MonthlyClosing {
   status: MonthlyClosingStatus;
   principalName: string;
   treasurerName: string;
+  // Jangkar rantai audit (Opsi 2): identitas entri audit terakhir SEBELUM
+  // entri `tutup_buku` periode ini ditulis. Firestore rules `get()` tidak bisa
+  // melihat dokumen dalam batch yang sama, jadi jangkar harus menunjuk entri
+  // yang sudah tersimpan; kesinambungannya dibuktikan oleh `prevHash` entri
+  // `tutup_buku`. Kosong berarti belum ada entri audit sama sekali (rantai baru).
+  auditChainHeadId?: string;
+  auditChainHeadHash?: string;
+  // Sidik SHA-256 isi berita acara (saldo buku/fisik, selisih, catatan,
+  // penandatangan). Hanya diisi saat status berubah menjadi `closed`, agar
+  // saldo yang diubah lewat konsol terdeteksi oleh `verifyClosingIntegrity`.
+  contentDigest?: string;
   schoolId: string;
   createdBy: string;
   createdAt: string;

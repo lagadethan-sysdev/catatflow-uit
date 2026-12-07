@@ -19,7 +19,12 @@ import {
   UserProfile,
 } from '../types/finance';
 import { normalizeGuardianPhone } from '../services/cadetContacts';
-import { computeAuditLogHash, computeCashflowHash, HASH_VERSION } from '../services/integrity';
+import {
+  computeAuditLogHash,
+  computeCashflowHash,
+  computeClosingDigest,
+  HASH_VERSION,
+} from '../services/integrity';
 import {
   computeFundBalances,
   emailToInviteId,
@@ -1510,25 +1515,35 @@ export async function buildInitialSeedData(actorUid = 'demo-admin'): Promise<See
   const [p1y, p1m] = prev1.split('-').map(Number);
   const prev1LastDay = String(new Date(p1y, p1m, 0).getDate()).padStart(2, '0');
 
+  // Opsi 2: closing contoh membawa jangkar + sidik isi yang benar-benar
+  // dihitung, sehingga chip "Terverifikasi" di Riwayat Tutup Buku tidak palsu.
+  // Jangkar menunjuk entri audit terakhir yang di-seed (kepala rantai).
+  const seedHead = auditLogs[auditLogs.length - 1];
+  const seedClosingBase: MonthlyClosing = {
+    id: `close-${prev1}`,
+    periodMonth: prev1,
+    closingDate: `${prev1}-${prev1LastDay}`,
+    bookCashBalance: prevCashBook,
+    physicalCashCount: prevCashBook,
+    cashVariance: 0,
+    bookBankBalance: prevBankBook,
+    bankStatementBalance: prevBankBook,
+    bankVariance: 0,
+    varianceNotes: 'Saldo kas fisik di brankas dan rekening koran Bank NTT cocok 100% dengan Buku Kas Umum & Buku Pembantu Bank.',
+    status: 'closed',
+    principalName: 'Capt. Hendra L. Ndoen, M.Mar',
+    treasurerName: 'Yuliana K. Talo, S.Ak.',
+    auditChainHeadId: seedHead?.id ?? '',
+    auditChainHeadHash: seedHead?.integrityHash ?? '',
+    schoolId: SCHOOL_ID,
+    createdBy: 'staff-bendahara-1',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
   const monthlyClosings: MonthlyClosing[] = [
     {
-      id: `close-${prev1}`,
-      periodMonth: prev1,
-      closingDate: `${prev1}-${prev1LastDay}`,
-      bookCashBalance: prevCashBook,
-      physicalCashCount: prevCashBook,
-      cashVariance: 0,
-      bookBankBalance: prevBankBook,
-      bankStatementBalance: prevBankBook,
-      bankVariance: 0,
-      varianceNotes: 'Saldo kas fisik di brankas dan rekening koran Bank NTT cocok 100% dengan Buku Kas Umum & Buku Pembantu Bank.',
-      status: 'closed',
-      principalName: 'Capt. Hendra L. Ndoen, M.Mar',
-      treasurerName: 'Yuliana K. Talo, S.Ak.',
-      schoolId: SCHOOL_ID,
-      createdBy: 'staff-bendahara-1',
-      createdAt: nowIso,
-      updatedAt: nowIso,
+      ...seedClosingBase,
+      contentDigest: await computeClosingDigest(seedClosingBase),
     },
   ];
 

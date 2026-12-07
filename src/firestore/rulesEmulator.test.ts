@@ -1388,13 +1388,19 @@ test('Sumber dana: admin DITERIMA mengubah saldo awal saja', async () => {
 });
 
 test('Tutup buku: bendahara DITERIMA menjadi-kan draft menjadi closed', async () => {
+  // Opsi 2: app menulis jangkar + sidik isi saat periode berpindah ke closed,
+  // jadi test ini juga menulis ketiganya — sama seperti perilaku nyata.
   await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+  await seedAuditLogChainPredecessor('log-jangkar-ok', 'c'.repeat(64));
   await seedAt('monthlyClosings/closing-uji', closingDocFixed('draft'));
 
   const db = verified(bendaharaUid, bendaharaEmail).firestore();
   await assertSucceeds(
     updateDoc(doc(db, 'monthlyClosings', 'closing-uji'), {
       status: 'closed',
+      auditChainHeadId: 'log-jangkar-ok',
+      auditChainHeadHash: 'c'.repeat(64),
+      contentDigest: 'd'.repeat(64),
       updatedAt: serverTimestamp(),
     })
   );
@@ -1484,6 +1490,116 @@ test('Tutup buku: staf tetap DITOLAK menambah paidAmount invoice periode yang su
       paidAmount: 100000,
       status: 'cicilan',
       notes: 'Pembayaran multi Rp100.000 (TUNAI) tgl 2026-12-04',
+      updatedAt: serverTimestamp(),
+    })
+  );
+});
+
+test('Opsi 2: tutup buku CREATE closed dengan jangkar valid DITERIMA', async () => {
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+  await seedAuditLogChainPredecessor('log-jangkar-ok', 'c'.repeat(64));
+
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
+  await assertSucceeds(
+    setDoc(doc(db, 'monthlyClosings', 'close-jangkar-ok'), {
+      ...closingDocFixed('closed'),
+      auditChainHeadId: 'log-jangkar-ok',
+      auditChainHeadHash: 'c'.repeat(64),
+      contentDigest: 'd'.repeat(64),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+});
+
+test('Opsi 2: tutup buku CREATE closed tanpa jangkar DITOLAK (wajib membawa sidik)', async () => {
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
+  await assertFails(
+    setDoc(doc(db, 'monthlyClosings', 'close-no-anchor'), {
+      ...closingDocFixed('closed'),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+});
+
+test('Opsi 2: tutup buku CREATE closed dengan jangkar ke entri yang tidak ada DITOLAK', async () => {
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
+  await assertFails(
+    setDoc(doc(db, 'monthlyClosings', 'close-jangkar-hantu'), {
+      ...closingDocFixed('closed'),
+      auditChainHeadId: 'log-hantu',
+      auditChainHeadHash: 'e'.repeat(64),
+      contentDigest: 'd'.repeat(64),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+});
+
+test('Opsi 2: tutup buku CREATE closed dengan hash jangkar salah DITOLAK', async () => {
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+  await seedAuditLogChainPredecessor('log-jangkar-salah', 'c'.repeat(64));
+
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
+  await assertFails(
+    setDoc(doc(db, 'monthlyClosings', 'close-jangkar-salah'), {
+      ...closingDocFixed('closed'),
+      auditChainHeadId: 'log-jangkar-salah',
+      auditChainHeadHash: 'f'.repeat(64),
+      contentDigest: 'd'.repeat(64),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+});
+
+test('Opsi 2: tutup buku CREATE closed dengan jangkar parsial DITOLAK', async () => {
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
+  await assertFails(
+    setDoc(doc(db, 'monthlyClosings', 'close-jangkar-parsial'), {
+      ...closingDocFixed('closed'),
+      contentDigest: 'd'.repeat(64),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+});
+
+test('Opsi 2: tutup buku CREATE closed akar (tanpa entri sebelumnya) DITERIMA', async () => {
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
+  await assertSucceeds(
+    setDoc(doc(db, 'monthlyClosings', 'close-akar'), {
+      ...closingDocFixed('closed'),
+      auditChainHeadId: '',
+      auditChainHeadHash: '',
+      contentDigest: 'd'.repeat(64),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+});
+
+test('Opsi 2: tutup buku draft→closed dengan hash jangkar salah DITOLAK', async () => {
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+  await seedAuditLogChainPredecessor('log-jangkar-update', 'c'.repeat(64));
+  await seedAt('monthlyClosings/closing-update', closingDocFixed('draft'));
+
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
+  await assertFails(
+    updateDoc(doc(db, 'monthlyClosings', 'closing-update'), {
+      status: 'closed',
+      auditChainHeadId: 'log-jangkar-update',
+      auditChainHeadHash: 'f'.repeat(64),
+      contentDigest: 'd'.repeat(64),
       updatedAt: serverTimestamp(),
     })
   );

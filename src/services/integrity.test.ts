@@ -7,6 +7,7 @@ import {
   buildAuditLogHashInput,
   buildCashflowHashInput,
   computeAuditLogHash,
+  computeClosingDigest,
   computeCashflowHash,
   HASH_VERSION,
   INTEGRITY_LABELS,
@@ -15,6 +16,7 @@ import {
   verifyAuditChain,
   verifyAuditLogIntegrity,
   verifyCashflowIntegrity,
+  verifyClosingIntegrity,
 } from './integrity';
 
 const tx = {
@@ -294,4 +296,140 @@ test('K-4: jangkar audit memilih kepala terbaru yang ber-hash dan melewati entri
   const empty = buildAuditAnchor([]);
   assert.equal(empty.headId, '');
   assert.equal(empty.headHash, '');
+});
+
+test('Opsi 2: digest tutup buku stabil dan gagal bila saldo diubah', async () => {
+  const base = {
+    id: 'close-2026-12',
+    periodMonth: '2026-12',
+    closingDate: '2026-12-31',
+    bookCashBalance: 1000000,
+    physicalCashCount: 1000000,
+    cashVariance: 0,
+    bookBankBalance: 2000000,
+    bankStatementBalance: 2000000,
+    bankVariance: 0,
+    varianceNotes: 'Saldo kas fisik di brankas cocok dengan buku.',
+    principalName: 'Kepala Uji',
+    treasurerName: 'Bendahara Uji',
+    auditChainHeadId: 'log-head-1',
+    auditChainHeadHash: 'a'.repeat(64),
+  };
+  const digest = await computeClosingDigest(base);
+  assert.match(digest, /^[0-9a-f]{64}$/);
+
+  const same = await computeClosingDigest({ ...base });
+  assert.equal(same, digest);
+
+  // Urutan field tidak boleh mengubah hash.
+  const reordered = await computeClosingDigest({
+    auditChainHeadHash: base.auditChainHeadHash,
+    auditChainHeadId: base.auditChainHeadId,
+    treasurerName: base.treasurerName,
+    principalName: base.principalName,
+    varianceNotes: base.varianceNotes,
+    bankVariance: base.bankVariance,
+    bankStatementBalance: base.bankStatementBalance,
+    bookBankBalance: base.bookBankBalance,
+    cashVariance: base.cashVariance,
+    physicalCashCount: base.physicalCashCount,
+    bookCashBalance: base.bookCashBalance,
+    closingDate: base.closingDate,
+    periodMonth: base.periodMonth,
+    id: base.id,
+  });
+  assert.equal(reordered, digest);
+
+  const tampered = await computeClosingDigest({ ...base, physicalCashCount: 1000001 });
+  assert.notEqual(tampered, digest);
+});
+
+test('Opsi 2: verifikasi tutup buku — utuh, isi berubah, jangkar hilang, jangkar tidak cocok', async () => {
+  const base = {
+    id: 'close-2026-12',
+    status: 'closed',
+    periodMonth: '2026-12',
+    closingDate: '2026-12-31',
+    bookCashBalance: 1000000,
+    physicalCashCount: 1000000,
+    cashVariance: 0,
+    bookBankBalance: 2000000,
+    bankStatementBalance: 2000000,
+    bankVariance: 0,
+    varianceNotes: 'Saldo kas fisik di brankas cocok dengan buku.',
+    principalName: 'Kepala Uji',
+    treasurerName: 'Bendahara Uji',
+    auditChainHeadId: 'log-head-1',
+    auditChainHeadHash: 'a'.repeat(64),
+  };
+  const contentDigest = await computeClosingDigest(base);
+  const logs = [
+    { id: 'log-head-1', integrityHash: 'a'.repeat(64) },
+    { id: 'log-head-2', integrityHash: 'b'.repeat(64) },
+  ];
+
+  const ok = await verifyClosingIntegrity({ ...base, contentDigest }, logs);
+  assert.equal(ok.status, 'utuh');
+  assert.equal(ok.computedDigest, contentDigest);
+
+  const changed = await verifyClosingIntegrity(
+    { ...base, physicalCashCount: 999, contentDigest },
+    logs
+  );
+  assert.equal(changed.status, 'isi_berubah');
+
+  const missing = await verifyClosingIntegrity({ ...base, contentDigest }, []);
+  assert.equal(missing.status, 'jangkar_hilang');
+
+  const wrong = await verifyClosingIntegrity({ ...base, contentDigest }, [
+    { id: 'log-head-1', integrityHash: 'f'.repeat(64) },
+  ]);
+  assert.equal(wrong.status, 'jangkar_tidak_cocok');
+});
+
+test('Opsi 2: tutup buku akar rantai (tanpa entri sebelumnya) tetap utuh', async () => {
+  const base = {
+    id: 'close-2026-11',
+    status: 'closed',
+    periodMonth: '2026-11',
+    closingDate: '2026-11-30',
+    bookCashBalance: 0,
+    physicalCashCount: 0,
+    cashVariance: 0,
+    bookBankBalance: 0,
+    bankStatementBalance: 0,
+    bankVariance: 0,
+    varianceNotes: '',
+    principalName: 'Kepala Uji',
+    treasurerName: 'Bendahara Uji',
+    auditChainHeadId: '',
+    auditChainHeadHash: '',
+  };
+  const contentDigest = await computeClosingDigest(base);
+  const verdict = await verifyClosingIntegrity({ ...base, contentDigest }, []);
+  assert.equal(verdict.status, 'utuh');
+  assert.match(verdict.detail, /akar rantai/);
+});
+
+test('Opsi 2: draft dan dokumen tanpa sidik dilaporkan tanpa jangkar', async () => {
+  const base = {
+    id: 'close-2026-10',
+    status: 'draft',
+    periodMonth: '2026-10',
+    closingDate: '2026-10-31',
+    bookCashBalance: 1,
+    physicalCashCount: 1,
+    cashVariance: 0,
+    bookBankBalance: 1,
+    bankStatementBalance: 1,
+    bankVariance: 0,
+    varianceNotes: '',
+    principalName: 'Kepala Uji',
+    treasurerName: 'Bendahara Uji',
+  };
+  const draft = await verifyClosingIntegrity(base, []);
+  assert.equal(draft.status, 'tanpa_jangkar');
+
+  const closedWithoutDigest = await verifyClosingIntegrity({ ...base, status: 'closed' }, []);
+  assert.equal(closedWithoutDigest.status, 'tanpa_jangkar');
 });

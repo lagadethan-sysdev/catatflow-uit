@@ -13,6 +13,10 @@ import {
   Wallet,
 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
+import {
+  ClosingIntegrityVerdict,
+  verifyClosingIntegrity,
+} from '../services/integrity';
 import { FUND_KIND_LABELS, MonthlyClosing } from '../types/finance';
 import {
   canPerformAction,
@@ -24,6 +28,60 @@ import {
   getTodayISO,
 } from '../utils/financeRules';
 const loadPdfReports = () => import('../utils/pdfReports');
+
+const CLOSING_ANCHOR_LABELS: Record<string, string> = {
+  utuh: 'Terverifikasi',
+  isi_berubah: 'Isi Berubah',
+  jangkar_hilang: 'Jangkar Tidak Ditemukan',
+  jangkar_tidak_cocok: 'Jangkar Tidak Cocok',
+  tanpa_jangkar: 'Tanpa Jangkar',
+};
+
+const CLOSING_ANCHOR_STYLES: Record<string, string> = {
+  utuh: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  isi_berubah: 'bg-red-50 text-red-800 border-red-200',
+  jangkar_hilang: 'bg-amber-50 text-amber-800 border-amber-200',
+  jangkar_tidak_cocok: 'bg-red-50 text-red-800 border-red-200',
+  tanpa_jangkar: 'bg-slate-100 text-slate-600 border-slate-300',
+};
+
+/**
+ * Chip status jangkar + sidik isi pada riwayat tutup buku. Label sengaja
+ * "Terverifikasi", bukan "Asli": digest adalah checksum, bukan tanda tangan
+ * server. Tooltip memuat penjelasan lengkap agar auditor paham batasnya.
+ */
+function ClosingAnchorChip({
+  closing,
+  verdict,
+}: {
+  closing: MonthlyClosing;
+  verdict: ClosingIntegrityVerdict | undefined;
+}) {
+  if (closing.status !== 'closed') {
+    return <span className="text-[10px] text-slate-400">—</span>;
+  }
+  if (!closing.contentDigest) {
+    return (
+      <span
+        className="inline-block px-1.5 py-0.5 rounded border text-[10px] font-semibold bg-slate-100 text-slate-600 border-slate-300"
+        title="Ditutup sebelum jangkar integritas diterapkan; tidak ada sidik isi untuk diverifikasi."
+      >
+        Tanpa Jangkar
+      </span>
+    );
+  }
+  if (!verdict) {
+    return <span className="text-[10px] text-slate-400">memeriksa…</span>;
+  }
+  return (
+    <span
+      className={`inline-block px-1.5 py-0.5 rounded border text-[10px] font-semibold whitespace-nowrap ${CLOSING_ANCHOR_STYLES[verdict.status]}`}
+      title={`${verdict.detail}\nSidik: ${verdict.storedDigest}`}
+    >
+      {CLOSING_ANCHOR_LABELS[verdict.status]}
+    </span>
+  );
+}
 
 const DENOMINATIONS = [
   { label: 'Rp 100.000', value: 100000 },
@@ -44,6 +102,7 @@ export function ClosingView() {
     monthlyClosings,
     saveMonthlyClosing,
     isMonthClosed,
+    auditLogs,
   } = useFinance();
 
   const canClose = currentUser ? canPerformAction(currentUser.role, 'record_cashflow') : false;
@@ -94,6 +153,27 @@ export function ClosingView() {
   const [treasurerName, setTreasurerName] = useState(currentUser?.displayName || 'Bendahara Sekolah');
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  // Opsi 2: verifikasi jangkar + sidik isi setiap dokumen tutup buku yang
+  // sudah closed. Dihitung ulang setiap kali riwayat atau log audit berubah.
+  const [closingVerdicts, setClosingVerdicts] = useState<Record<string, ClosingIntegrityVerdict>>({});
+  useEffect(() => {
+    let cancelled = false;
+    const targets = monthlyClosings.filter((c) => c.status === 'closed' && c.contentDigest);
+    if (targets.length === 0) {
+      setClosingVerdicts({});
+      return;
+    }
+    void (async () => {
+      const entries = await Promise.all(
+        targets.map(async (c) => [c.id, await verifyClosingIntegrity(c, auditLogs)] as const)
+      );
+      if (!cancelled) setClosingVerdicts(Object.fromEntries(entries));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [monthlyClosings, auditLogs]);
 
   // Optional denomination helper
   const [showDenomCalc, setShowDenomCalc] = useState(false);
@@ -723,6 +803,7 @@ export function ClosingView() {
                 <th className="py-3 px-3 text-right whitespace-nowrap">Selisih Total</th>
                 <th className="py-3 px-3 whitespace-nowrap">Penandatangan</th>
                 <th className="py-3 px-3 whitespace-nowrap">Status</th>
+                <th className="py-3 px-3 whitespace-nowrap">Jangkar</th>
                 <th className="py-3 px-3 text-right whitespace-nowrap">Cetak BA</th>
               </tr>
             </thead>
@@ -765,6 +846,9 @@ export function ClosingView() {
                         {item.status === 'closed' ? 'Tutup Buku (Terkunci)' : 'Draft'}
                       </span>
                     </td>
+                    <td className="py-3 px-3 whitespace-nowrap">
+                      <ClosingAnchorChip closing={item} verdict={closingVerdicts[item.id]} />
+                    </td>
                     <td className="py-3 px-3 text-right whitespace-nowrap">
                       <button
                         type="button"
@@ -787,7 +871,7 @@ export function ClosingView() {
               })}
               {sortedClosings.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-sm text-slate-500">
+                  <td colSpan={9} className="py-10 text-center text-sm text-slate-500">
                     Belum ada riwayat tutup buku bulanan.
                   </td>
                 </tr>
@@ -812,6 +896,9 @@ export function ClosingView() {
                     <p className={'text-[11px] font-semibold ' + (item.status === 'closed' ? 'text-emerald-700' : 'text-amber-700')}>
                       {item.status === 'closed' ? 'Tutup Buku (Terkunci)' : 'Draft'}
                     </p>
+                    <div className="mt-1 flex justify-end">
+                      <ClosingAnchorChip closing={item} verdict={closingVerdicts[item.id]} />
+                    </div>
                     <p className={'num-amount text-sm font-bold ' + (totVar === 0 ? 'text-emerald-700' : 'text-amber-700')}>
                       Selisih: {totVar > 0 ? '+' : ''}{formatIDR(totVar)}
                     </p>

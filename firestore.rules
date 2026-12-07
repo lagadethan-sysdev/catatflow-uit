@@ -410,7 +410,9 @@ service cloud.firestore {
 
     function isValidMonthlyClosing(data) {
       return data.keys().hasAll(['periodMonth', 'closingDate', 'bookCashBalance', 'physicalCashCount', 'cashVariance', 'bookBankBalance', 'bankStatementBalance', 'bankVariance', 'varianceNotes', 'status', 'principalName', 'treasurerName', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['periodMonth', 'closingDate', 'bookCashBalance', 'physicalCashCount', 'cashVariance', 'bookBankBalance', 'bankStatementBalance', 'bankVariance', 'varianceNotes', 'status', 'principalName', 'treasurerName', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        // Opsi 2: jangkar rantai + sidik isi bersifat opsional agar dokumen lama
+        // tetap sah, tetapi bila ada harus berformat benar.
+        data.keys().hasOnly(['periodMonth', 'closingDate', 'bookCashBalance', 'physicalCashCount', 'cashVariance', 'bookBankBalance', 'bankStatementBalance', 'bankVariance', 'varianceNotes', 'status', 'principalName', 'treasurerName', 'auditChainHeadId', 'auditChainHeadHash', 'contentDigest', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
         isValidMonth(data.periodMonth) &&
         isValidDate(data.closingDate) &&
         data.bookCashBalance is int && data.bookCashBalance >= -10000000000 && data.bookCashBalance <= 10000000000 &&
@@ -427,7 +429,40 @@ service cloud.firestore {
         isSameSchool(data) &&
         isValidId(data.createdBy) &&
         data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+        data.updatedAt is timestamp &&
+        isValidClosingAnchor(data);
+    }
+
+    // Opsi 2 — jangkar rantai audit pada tutup buku.
+    // Diletakkan TERAKHIR dalam rantai validasi karena memakai exists()/get()
+    // yang memakan anggaran ekspresi rules (batas 1000 per dokumen).
+    function isValidClosingAnchor(data) {
+      return
+        // Bila satu field jangkar ada, ketiganya wajib ada (tidak boleh setengah).
+        ((!('contentDigest' in data) && !('auditChainHeadId' in data) && !('auditChainHeadHash' in data)) ||
+          ('contentDigest' in data && 'auditChainHeadId' in data && 'auditChainHeadHash' in data)) &&
+        (!('contentDigest' in data) ||
+          (data.contentDigest is string && data.contentDigest.matches('^[0-9a-f]{64}$'))) &&
+        (!('auditChainHeadId' in data) ||
+          (data.auditChainHeadId is string && data.auditChainHeadId.size() <= 128 &&
+            (data.auditChainHeadId == '' || isValidId(data.auditChainHeadId)))) &&
+        (!('auditChainHeadHash' in data) ||
+          (data.auditChainHeadHash is string &&
+            (data.auditChainHeadHash == '' || data.auditChainHeadHash.matches('^[0-9a-f]{64}$')))) &&
+        // Jangkar kosong hanya sah bila memang belum ada entri audit (rantai baru).
+        (!('auditChainHeadId' in data) || data.auditChainHeadId != '' ||
+          !('auditChainHeadHash' in data) || data.auditChainHeadHash == '') &&
+        // Inti Opsi 2: saat dokumen berstatus closed, jangkar + sidik isi WAJIB
+        // ada (all-or-none sudah ditegakkan di atas), dan bila jangkar tidak kosong
+        // entri audit yang ditunjukkan HARUS benar-benar ada di server dengan hash
+        // yang sama. Karena `get()` tidak melihat dokumen dalam batch yang sama,
+        // jangkar selalu menunjuk entri yang sudah tersimpan sebelumnya.
+        (data.status != 'closed' ||
+          ('contentDigest' in data && 'auditChainHeadId' in data && 'auditChainHeadHash' in data)) &&
+        (data.status != 'closed' ||
+          data.auditChainHeadId == '' ||
+          (exists(/databases/$(database)/documents/auditLogs/$(data.auditChainHeadId)) &&
+            get(/databases/$(database)/documents/auditLogs/$(data.auditChainHeadId)).data.integrityHash == data.auditChainHeadHash));
     }
 
     function isValidCashAdvance(data) {
@@ -1000,7 +1035,7 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         existing().status != 'closed' &&
         isBendahara() &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['closingDate', 'bookCashBalance', 'physicalCashCount', 'cashVariance', 'bookBankBalance', 'bankStatementBalance', 'bankVariance', 'varianceNotes', 'status', 'principalName', 'treasurerName', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['closingDate', 'bookCashBalance', 'physicalCashCount', 'cashVariance', 'bookBankBalance', 'bankStatementBalance', 'bankVariance', 'varianceNotes', 'status', 'principalName', 'treasurerName', 'auditChainHeadId', 'auditChainHeadHash', 'contentDigest', 'updatedAt']);
 
       allow delete: if isValidId(closingId) && existing().status != 'closed' && isBendahara();
     }
