@@ -124,14 +124,14 @@ function WorkspaceShell() {
 
           <div className="flex items-center gap-2.5 shrink-0">
             <span
-              className="hidden md:inline-flex items-center px-2.5 py-1.5 text-xs font-semibold text-[#0F3D73] bg-slate-100 border border-slate-200 rounded-lg whitespace-nowrap"
+              className="hidden md:inline-flex items-center px-2.5 py-2 min-h-[44px] text-xs font-semibold text-[#0F3D73] bg-slate-100 border border-slate-200 rounded-lg whitespace-nowrap"
               title="Periode pelaporan keuangan mengikuti Tahun Ajaran (Juli – Juni)"
             >
               TA {getAcademicYearRange(selectedMonth).label}
             </span>
 
-            <label htmlFor="global-period-month" className="sr-only">
-              Pilih Periode Bulan
+            <label htmlFor="global-period-month" className="sr-only sm:not-sr-only sm:inline-flex sm:items-center text-xs font-medium text-slate-600 whitespace-nowrap">
+              Periode
             </label>
             <input
               id="global-period-month"
@@ -140,7 +140,7 @@ function WorkspaceShell() {
               onChange={(e) => {
                 if (e.target.value) setSelectedMonth(e.target.value);
               }}
-              className="px-3 py-1.5 text-xs font-mono font-medium text-slate-800 bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
+              className="px-3 py-2 min-h-[44px] text-xs sm:text-sm font-mono font-medium text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
             />
 
           </div>
