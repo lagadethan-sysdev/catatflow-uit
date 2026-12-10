@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Banknote,
@@ -34,6 +34,7 @@ import {
   getTodayISO,
   hasProofAttachment,
 } from '../utils/financeRules';
+import { getLabelInterval, pickTickLabels } from '../utils/chartTicks';
 import type { NavSection } from './Sidebar';
 
 /**
@@ -123,6 +124,38 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
   );
 
   const chartHasData = chartData.some((month) => month.pemasukan > 0 || month.pengeluaran > 0);
+
+  // Lebar grafik diukur supaya jumlah label sumbu menyesuaikan layar: 12 bulan
+  // tidak mungkin muat di ponsel tanpa saling menimpa.
+  const chartAreaRef = useRef<HTMLDivElement | null>(null);
+  const [chartWidth, setChartWidth] = useState(0);
+
+  useEffect(() => {
+    const node = chartAreaRef.current;
+    if (!node) return;
+    const observer = new ResizeObserver((entries) => {
+      setChartWidth(entries[0]?.contentRect.width ?? 0);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  // Di kolom sempit, tahun pada label dibuang (sudah disebut di judul) supaya
+  // tulisan "Jul 26" tidak saling menimpa; tooltip tetap menampilkan bulan penuh.
+  // Tahun pada label hanya dibuang bila label penuh memang tidak muat.
+  const chartLabelsCompact = chartWidth > 0 && getLabelInterval(chartData.length, chartWidth, 38) > 0;
+  const chartSeries = useMemo(
+    () =>
+      chartLabelsCompact
+        ? chartData.map((point) => ({ ...point, label: point.label.split(' ')[0] }))
+        : chartData,
+    [chartData, chartLabelsCompact]
+  );
+  const labelInterval = getLabelInterval(chartData.length, chartWidth, chartLabelsCompact ? 30 : 38);
+  const tickLabels = useMemo(
+    () => pickTickLabels(chartSeries.map((point) => point.label), labelInterval + 1),
+    [chartSeries, labelInterval]
+  );
   const currentTrend = sixMonthTrend[sixMonthTrend.length - 1];
   const previousTrend = sixMonthTrend[sixMonthTrend.length - 2];
   const previousBalance = recap.cumulativeBalance - recap.monthNet;
@@ -447,7 +480,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 min-w-0">
+          <div className="flex-1 min-h-0 min-w-0" ref={chartAreaRef}>
             {isWideScreen || mobileTab === 'ringkasan' ? !chartHasData ? (
               <div className="h-[230px] sm:h-[300px] flex items-center justify-center text-sm text-slate-500 text-center">
                 Belum ada data arus kas untuk periode ini.
@@ -455,9 +488,16 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
             ) : (
               <div className="h-[230px] sm:h-[300px]">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={chartData} margin={{ top: 8, right: 8, left: 4, bottom: 4 }}>
+                  <BarChart data={chartSeries} margin={{ top: 8, right: 8, left: 4, bottom: 4 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} interval={0} />
+                    <XAxis
+                      dataKey="label"
+                      tick={{ fontSize: 11, fill: '#475569' }}
+                      axisLine={false}
+                      tickLine={false}
+                      ticks={tickLabels}
+                      interval={0}
+                    />
                     <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={(val: number) => `${Math.round(val / 1000000)} jt`} />
                     <Tooltip
                       content={({ active, payload, label }) => {
