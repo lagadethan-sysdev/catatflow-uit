@@ -1,11 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowUpRight,
+  Banknote,
   BellRing,
   CheckCircle2,
   Database,
+  Landmark,
   ShieldAlert,
+  Wallet,
 } from 'lucide-react';
 import {
   Bar,
@@ -25,7 +27,6 @@ import {
   computeAcademicYearReport,
   computeFundBalances,
   computeMonthlyRecap,
-
   formatDateID,
   formatIDR,
   formatMonthLabel,
@@ -34,6 +35,19 @@ import {
   hasProofAttachment,
 } from '../utils/financeRules';
 import type { NavSection } from './Sidebar';
+
+/**
+ * Aksi pada baris pengingat dinamai menurut halaman tujuannya, memakai kata yang sama
+ * dengan menu samping, supaya satu tujuan tidak punya dua nama berbeda.
+ */
+const REMINDER_ACTION: Record<
+  'rutin_sekolah' | 'iuran_taruna' | 'panjar_kegiatan',
+  { section: NavSection; action: string; kind: string }
+> = {
+  rutin_sekolah: { section: 'cashflow', action: 'Buka Arus Kas', kind: 'Rutin Sekolah' },
+  panjar_kegiatan: { section: 'advances', action: 'Buka Panjar', kind: 'Panjar Belum LPJ' },
+  iuran_taruna: { section: 'cadets', action: 'Buka Iuran Taruna', kind: 'Iuran Taruna' },
+};
 
 interface DashboardViewProps {
   onNavigate: (section: NavSection) => void;
@@ -58,8 +72,27 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
     loadingData,
   } = useFinance();
 
+  useEffect(() => {
+    const mediaQuery = window.matchMedia('(min-width: 1024px)');
+    const syncScreenSize = () => setIsWideScreen(mediaQuery.matches);
+    syncScreenSize();
+    mediaQuery.addEventListener('change', syncScreenSize);
+    return () => mediaQuery.removeEventListener('change', syncScreenSize);
+  }, []);
+
   const todayIso = getTodayISO();
-  const [chartScope, setChartScope] = useState<'tahun_ajaran' | 'enam_bulan'>('tahun_ajaran');
+  const [chartScope, setChartScope] = useState<'tahun_ajaran' | 'enam_bulan'>('enam_bulan');
+  const [mobileTab, setMobileTab] = useState<'ringkasan' | 'pengingat' | 'transaksi'>('ringkasan');
+  const [isWideScreen, setIsWideScreen] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
+  const [recentFilter, setRecentFilter] = useState<'semua' | 'pemasukan' | 'pengeluaran'>('semua');
+  const [showAllBlocked, setShowAllBlocked] = useState(false);
+  const [alertDismissed, setAlertDismissed] = useState(() => {
+    try {
+      return window.localStorage.getItem('sikeu-dashboard-compliance-dismissed') === getTodayISO();
+    } catch {
+      return false;
+    }
+  });
 
   const recap = useMemo(
     () => computeMonthlyRecap(cashflows, budgets, invoices, selectedMonth, fundSources),
@@ -76,18 +109,43 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
     [fundSources, cashflows, selectedMonth]
   );
 
+  const sixMonthTrend = useMemo(
+    () => buildSixMonthTrend(cashflows, selectedMonth),
+    [cashflows, selectedMonth]
+  );
+
   const chartData = useMemo(
     () =>
       chartScope === 'tahun_ajaran'
         ? buildAcademicYearTrend(cashflows, selectedMonth)
-        : buildSixMonthTrend(cashflows, selectedMonth),
-    [chartScope, cashflows, selectedMonth]
+        : sixMonthTrend,
+    [chartScope, cashflows, selectedMonth, sixMonthTrend]
   );
+
+  const chartHasData = chartData.some((month) => month.pemasukan > 0 || month.pengeluaran > 0);
+  const currentTrend = sixMonthTrend[sixMonthTrend.length - 1];
+  const previousTrend = sixMonthTrend[sixMonthTrend.length - 2];
+  const previousBalance = recap.cumulativeBalance - recap.monthNet;
+  const balanceTrendPercent = previousBalance > 0
+    ? ((recap.cumulativeBalance - previousBalance) / previousBalance) * 100
+    : null;
+  const expenseTrendPercent = previousTrend && previousTrend.pengeluaran > 0 && currentTrend
+    ? ((currentTrend.pengeluaran - previousTrend.pengeluaran) / previousTrend.pengeluaran) * 100
+    : null;
+  const expenseSparklinePoints = sixMonthTrend.map((month, index) => {
+    const maxExpense = Math.max(1, ...sixMonthTrend.map((point) => point.pengeluaran));
+    const x = sixMonthTrend.length > 1 ? (index / (sixMonthTrend.length - 1)) * 120 : 60;
+    const y = 28 - (month.pengeluaran / maxExpense) * 24;
+    return `${x},${y}`;
+  }).join(' ');
 
   const reminders = useMemo(
     () => getRoutineDueReminders(categories, cashflows, invoices, todayIso, 10, cashAdvances),
     [categories, cashflows, invoices, todayIso, cashAdvances]
   );
+  const overdueReminders = reminders.filter((item) => item.severity === 'terlambat');
+  const upcomingReminders = reminders.filter((item) => item.severity !== 'terlambat');
+  const reminderTotal = reminders.reduce((sum, item) => sum + item.amount, 0);
 
   const titipanSummary = useMemo(() => {
     const byCadet = new Map<string, number>();
@@ -108,7 +166,18 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
     return { eligible, blocked, total: cadets.length };
   }, [cadets, clearances]);
 
-  const recentCashflows = useMemo(() => cashflows.slice(0, 6), [cashflows]);
+  const recentCashflows = useMemo(
+    () => cashflows.filter((tx) => recentFilter === 'semua' || tx.type === recentFilter).slice(0, 6),
+    [cashflows, recentFilter]
+  );
+
+  const blockedCadets = useMemo(
+    () => cadets
+      .map((cadet) => ({ cadet, clearance: clearances.get(cadet.id) }))
+      .filter((row) => row.clearance && !row.clearance.canTakeExam)
+      .sort((a, b) => (b.clearance?.totalArrears ?? 0) - (a.clearance?.totalArrears ?? 0)),
+    [cadets, clearances]
+  );
 
   const complianceAlert = useMemo(() => {
     const monthTxs = cashflows.filter((tx) => tx.periodMonth === selectedMonth);
@@ -121,6 +190,17 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
   }, [cashflows, bankStatements, selectedMonth]);
 
   const isEmptyCloud = mode === 'cloud' && categories.length === 0 && cashflows.length === 0;
+  const formatTrendPercent = (value: number | null) => value === null
+    ? 'Belum ada pembanding bulan lalu'
+    : `${value >= 0 ? 'Naik' : 'Turun'} ${Math.abs(value).toFixed(1)}% vs bulan lalu`;
+  const dismissComplianceAlert = () => {
+    try {
+      window.localStorage.setItem('sikeu-dashboard-compliance-dismissed', todayIso);
+    } catch {
+      // Abaikan jika penyimpanan browser tidak tersedia; banner tetap bisa ditutup sementara.
+    }
+    setAlertDismissed(true);
+  };
 
   return (
     <div className="space-y-8">
@@ -149,68 +229,132 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
         </section>
       )}
 
-      {/* KPI Strip — Single-elevation 4-column summary */}
-      <section aria-label="Ringkasan Keuangan Bulanan" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
+      {/* Pemantauan kepatuhan ditempatkan paling atas agar risiko langsung terlihat. */}
+      {(complianceAlert.missingProofCount > 0 || complianceAlert.unmatchedBankStmtCount > 0) && !alertDismissed && (
+        <section
+          aria-label="Status Kelengkapan Bukti SPJ dan Rekonsiliasi Bank"
+          className="bg-amber-50 border border-amber-200 border-l-4 border-l-amber-600 rounded-lg px-4 py-3 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-3 min-w-0">
+            <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="text-xs text-slate-800 space-y-0.5 min-w-0">
+              <p className="font-bold text-sm text-slate-900">
+                Pemantauan SPJ &amp; Rekonsiliasi · {formatMonthLabel(selectedMonth)}
+              </p>
+              <p className="leading-relaxed">
+                {complianceAlert.missingProofCount} transaksi tanpa bukti{complianceAlert.missingTransferProofCount > 0 ? ` (${complianceAlert.missingTransferProofCount} transfer menunggu bukti)` : ''} · {complianceAlert.unmatchedBankStmtCount} mutasi belum dicocokkan
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={dismissComplianceAlert}
+              className="inline-flex items-center min-h-[44px] px-2 text-xs font-medium text-slate-600 hover:text-slate-900"
+            >
+              Sembunyikan hari ini
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('cashflow')}
+              className="inline-flex items-center min-h-[44px] px-3.5 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#142F54] rounded-lg whitespace-nowrap"
+            >
+              Perbaiki Sekarang
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Tab bagian dashboard — di atas KPI agar terjangkau tanpa menggulir */}
+      <nav aria-label="Bagian dashboard" className="lg:hidden sticky top-16 z-20 -mx-4 px-4 py-2 bg-slate-50/95 backdrop-blur border-b border-slate-200">
+        <div className="grid grid-cols-3 gap-1 p-1 bg-slate-200/70 rounded-lg">
+          {([
+            ['ringkasan', 'Ringkasan'],
+            ['pengingat', 'Pengingat'],
+            ['transaksi', 'Transaksi'],
+          ] as const).map(([tab, label]) => (
+            <button
+              key={tab}
+              type="button"
+              aria-pressed={mobileTab === tab}
+              onClick={() => setMobileTab(tab)}
+              className={`relative min-h-[44px] rounded-md px-2 text-xs font-semibold ${mobileTab === tab ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}
+            >
+              {label}
+              {tab === 'pengingat' && reminders.some((item) => item.severity === 'terlambat') && <span aria-label="Ada pengingat terlambat" className="absolute right-2 top-2 w-2 h-2 rounded-full bg-red-600" />}
+            </button>
+          ))}
+        </div>
+      </nav>
+
+      {/* KPI Strip — urutan risiko, tunggakan, pemasukan, pengeluaran */}
+      <section aria-label="Ringkasan Keuangan Bulanan" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs font-medium text-slate-500">Saldo Total</p>
-            <span className="text-[11px] font-semibold text-[#0F3D73] font-mono">
-              TA {academicYearReport.range.label}
-            </span>
+            <span className="text-[11px] font-semibold text-[#0F3D73]">TA {academicYearReport.range.label}</span>
           </div>
-          <p className="text-2xl font-bold num-amount text-slate-900 mt-2">
+          <p className="text-lg xl:text-2xl font-bold num-amount text-slate-900 mt-2">
             {formatIDR(recap.cumulativeBalance)}
           </p>
-          <p className="text-xs text-slate-500 mt-2">
-            Saldo Awal 1 Jul {academicYearReport.range.startYear}:{' '}
-            <span className="num-amount font-medium text-slate-700">
-              {formatIDR(academicYearReport.openingBalance)}
-            </span>
+          <p className={`text-xs mt-2 ${balanceTrendPercent === null ? 'text-slate-500' : balanceTrendPercent >= 0 ? 'text-emerald-700' : 'text-red-700'}`}>
+            {formatTrendPercent(balanceTrendPercent)}
+          </p>
+          <p className="text-[11px] text-slate-500 mt-1">
+            Saldo Awal TA: <span className="num-amount font-medium text-slate-700">{formatIDR(academicYearReport.openingBalance)}</span>
           </p>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
-          <p className="text-xs font-medium text-slate-500">Pemasukan · {formatMonthLabel(selectedMonth)}</p>
-          <p className="text-2xl font-bold num-amount text-emerald-700 mt-2">
-            {formatIDR(recap.monthIncome)}
-          </p>
-          <p className="text-xs text-slate-500 mt-2">
-            Serapan SPP & tagihan bulan ini {recap.collectionRatePercent}%
-          </p>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
-          <p className="text-xs font-medium text-slate-500">Pengeluaran · {formatMonthLabel(selectedMonth)}</p>
-          <p className="text-2xl font-bold num-amount text-red-700 mt-2">
-            {formatIDR(recap.monthExpense)}
-          </p>
-          <p className="text-xs text-slate-500 mt-2">
-            Pagu belanja: <span className="num-amount">{formatIDR(recap.totalExpenseBudget)}</span>
-          </p>
-        </div>
-
-        <div className={`bg-white rounded-xl p-5 border ${
-          recap.totalArrearsAllTime > 0
-            ? 'border-red-200 border-l-4 border-l-red-500'
-            : 'border-slate-200'
-        }`}>
+        <button
+          type="button"
+          onClick={() => onNavigate('cadets')}
+          className={`text-left bg-white rounded-lg p-4 sm:p-5 border min-h-[44px] ${
+            recap.totalArrearsAllTime > 0 ? 'border-red-200 border-l-4 border-l-red-600' : 'border-slate-200'
+          }`}
+        >
           <p className="text-xs font-medium text-slate-500">Total Tunggakan Taruna</p>
-          <p className={`text-2xl font-bold num-amount mt-2 ${
-            recap.totalArrearsAllTime > 0 ? 'text-red-700' : 'text-emerald-700'
-          }`}>
+          <p className={`text-lg xl:text-2xl font-bold num-amount mt-2 ${recap.totalArrearsAllTime > 0 ? 'text-red-700' : 'text-emerald-700'}`}>
             {formatIDR(recap.totalArrearsAllTime)}
           </p>
-          <p className={`text-xs mt-2 ${
-            clearanceSummary.blocked > 0 ? 'text-red-700 font-medium' : 'text-slate-500'
-          }`}>
-            {clearanceSummary.blocked} dari {clearanceSummary.total} taruna tertahan Ujian/PKL
+          <p className="text-xs text-slate-600 mt-2">{clearanceSummary.blocked} taruna menunggak · buka daftar</p>
+        </button>
+
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5">
+          <p className="text-xs font-medium text-slate-500">Pemasukan {formatMonthLabel(selectedMonth)}</p>
+          <p className="text-lg xl:text-2xl font-bold num-amount text-emerald-700 mt-2">{formatIDR(recap.monthIncome)}</p>
+          <div className="flex items-center justify-between gap-2 mt-3 text-xs">
+            <span className="text-slate-600">Serapan SPP &amp; tagihan</span>
+            <span className={`num-amount font-semibold ${recap.collectionRatePercent < 70 ? 'text-red-700' : recap.collectionRatePercent < 85 ? 'text-amber-700' : 'text-emerald-700'}`}>
+              {recap.collectionRatePercent}%
+            </span>
+          </div>
+          <div
+            role="progressbar"
+            aria-label="Serapan SPP dan tagihan bulan ini"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.min(100, recap.collectionRatePercent)}
+            className="h-2 rounded-full bg-slate-100 mt-1.5 overflow-hidden"
+          >
+            <div className={`h-full rounded-full transition-[width] ${recap.collectionRatePercent < 70 ? 'bg-red-600' : recap.collectionRatePercent < 85 ? 'bg-amber-600' : 'bg-green-600'}`} style={{ width: `${Math.min(100, Math.max(0, recap.collectionRatePercent))}%` }} />
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5">
+          <p className="text-xs font-medium text-slate-500">Pengeluaran {formatMonthLabel(selectedMonth)}</p>
+          <p className="text-lg xl:text-2xl font-bold num-amount text-slate-700 mt-2">{formatIDR(recap.monthExpense)}</p>
+          <svg viewBox="0 0 120 32" preserveAspectRatio="none" role="img" aria-label="Tren pengeluaran enam bulan terakhir" className="w-full h-7 mt-2 shrink-0">
+            <polyline points={expenseSparklinePoints} fill="none" stroke="#475569" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+          </svg>
+          <p className={`text-xs mt-2 ${expenseTrendPercent === null ? 'text-slate-500' : expenseTrendPercent > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+            {expenseTrendPercent === null ? 'Belum ada pembanding bulan lalu' : `${expenseTrendPercent > 0 ? 'Naik' : 'Turun'} ${Math.abs(expenseTrendPercent).toFixed(1)}% vs bulan lalu`}
           </p>
         </div>
       </section>
 
       {/* Saldo per Sumber Dana / Kantong Kas */}
       {fundBalances.length > 0 && (
-        <section aria-label="Saldo per Sumber Dana / Kantong Kas" className="space-y-3">
+        <section aria-label="Saldo per Sumber Dana / Kantong Kas" className={`space-y-3 ${mobileTab === 'ringkasan' ? '' : 'hidden lg:block'}`}>
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
             <div>
               <h2 className="text-base font-bold text-slate-900">
@@ -229,116 +373,55 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2 sm:grid sm:grid-cols-2 sm:gap-4 sm:overflow-visible">
             {fundBalances.map((fund) => {
+              const Icon = fund.kind === 'rekening_bank' ? Landmark : fund.kind === 'kas_tunai' ? Wallet : Banknote;
+              const balanceTone = fund.currentBalance < 0 ? 'border-l-red-600' : 'border-l-slate-300';
               return (
-                <div
+                <button
                   key={fund.fundId}
-                  className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between"
+                  type="button"
+                  onClick={() => onNavigate('cashflow')}
+                  className={`text-left bg-white border border-slate-200 border-l-4 ${balanceTone} rounded-xl p-4 sm:p-5 flex min-w-[260px] snap-start flex-col justify-between shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:min-w-0`}
                 >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                        {FUND_KIND_LABELS[fund.kind]}
-                      </p>
-                      {!fund.active && (
-                        <span className="text-[11px] font-medium text-slate-400 shrink-0">Nonaktif</span>
-                      )}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-slate-500">{FUND_KIND_LABELS[fund.kind]}{!fund.active ? ' · Nonaktif' : ''}</p>
+                      <p className="text-sm font-bold text-slate-900 leading-snug mt-1">{fund.fundName}</p>
+                      {fund.accountInfo && <p className="text-xs text-slate-500 mt-0.5 truncate" title={fund.accountInfo}>{fund.accountInfo}</p>}
                     </div>
-                    <p className="text-sm font-bold text-slate-900 leading-snug mt-1">{fund.fundName}</p>
-                    {fund.accountInfo && (
-                      <p className="text-xs text-slate-500 mt-0.5 truncate" title={fund.accountInfo}>
-                        {fund.accountInfo}
-                      </p>
-                    )}
-                    <p
-                      className={`text-xl font-bold num-amount mt-3 ${
-                        fund.currentBalance < 0 ? 'text-red-700' : 'text-slate-900'
-                      }`}
-                    >
-                      {formatIDR(fund.currentBalance)}
-                    </p>
-
+                    <Icon className="w-7 h-7 text-[#0F3D73] shrink-0" aria-hidden="true" />
                   </div>
-
-                  <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs num-amount">
-                    <span className="text-emerald-700">+{formatIDR(fund.monthIncome)}</span>
-                    <span className="text-red-700">-{formatIDR(fund.monthExpense)}</span>
+                  <p className={`text-xl font-bold num-amount mt-4 ${fund.currentBalance < 0 ? 'text-red-700' : 'text-slate-900'}`}>
+                    {formatIDR(fund.currentBalance)}
+                  </p>
+                  <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                    <span className="inline-flex rounded-full bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 num-amount">+{formatIDR(fund.monthIncome)}</span>
+                    <span className="inline-flex rounded-full bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-700 num-amount">-{formatIDR(fund.monthExpense)}</span>
                   </div>
-                </div>
+                  <span className="self-end mt-2 text-xs font-semibold text-[#0F3D73]">Lihat Mutasi</span>
+                </button>
               );
             })}
           </div>
         </section>
       )}
 
-      {/* SPJ & Weekly Bank Reconciliation Alert Strip */}
-      {(complianceAlert.missingProofCount > 0 || complianceAlert.unmatchedBankStmtCount > 0) && (
-        <section
-          aria-label="Status Kelengkapan Bukti SPJ dan Rekonsiliasi Bank"
-          className="bg-amber-50 border border-amber-200 rounded-xl px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-        >
-          <div className="flex items-start gap-3">
-            <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
-            <div className="text-xs text-amber-950 space-y-0.5">
-              <p className="font-bold text-sm text-amber-950">
-                Pemantauan Bukti SPJ &amp; Rekonsiliasi Bank · {formatMonthLabel(selectedMonth)}
-              </p>
-              <p className="leading-relaxed">
-                {complianceAlert.missingProofCount > 0 && (
-                  <>
-                    <strong>{complianceAlert.missingProofCount} transaksi</strong> bertanda <em>Tanpa Bukti</em>{' '}
-                    {complianceAlert.missingTransferProofCount > 0
-                      ? `(${complianceAlert.missingTransferProofCount} transfer menunggu lampiran bukti)`
-                      : ''}
-                    {complianceAlert.unmatchedBankStmtCount > 0 ? ' · ' : ''}
-                  </>
-                )}
-                {complianceAlert.unmatchedBankStmtCount > 0 && (
-                  <>
-                    <strong>{complianceAlert.unmatchedBankStmtCount} mutasi rekening koran</strong> belum dicocokkan
-                    dengan Buku Pembantu Bank.
-                  </>
-                )}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('cashflow')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] text-xs font-semibold text-amber-950 bg-white hover:bg-amber-100 border border-amber-300 rounded-lg transition-colors whitespace-nowrap shrink-0"
-          >
-            Periksa di Arus Kas &amp; Bank
-            <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-        </section>
-      )}
-
-      {/* Main Analytics + Automatic Due-Date Reminders */}
-      <section className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
-        {/* Academic Year (Jul–Jun) / 6-Month Cash Flow Chart */}
-        <div className="xl:col-span-7 bg-white border border-slate-200 rounded-xl p-6 flex flex-col">
-          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mb-5">
+      {/* Ringkasan arus kas dan daftar pengingat */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Tren arus kas */}
+        <div className={`lg:col-span-7 bg-white border border-slate-200 rounded-xl p-4 sm:p-6 flex flex-col ${mobileTab === 'ringkasan' ? '' : 'hidden lg:flex'}`}>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
             <div>
               <h2 className="text-base font-bold text-slate-900">
-                {chartScope === 'tahun_ajaran'
-                  ? `Arus Kas Tahun Ajaran ${academicYearReport.range.label} (Jul – Jun)`
-                  : 'Tren Arus Kas 6 Bulan Terakhir'}
+                {chartScope === 'tahun_ajaran' ? `Arus Kas Tahun Ajaran ${academicYearReport.range.label}` : 'Tren Arus Kas 6 Bulan Terakhir'}
               </h2>
-
+              <div className="flex items-center gap-4 mt-2 text-xs text-slate-600">
+                <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-emerald-700" aria-hidden="true" />Pemasukan</span>
+                <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-slate-600" aria-hidden="true" />Pengeluaran</span>
+              </div>
             </div>
             <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-lg shrink-0 w-fit">
-              <button
-                type="button"
-                onClick={() => setChartScope('tahun_ajaran')}
-                className={`inline-flex items-center min-h-[44px] px-3 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                  chartScope === 'tahun_ajaran'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Tahun Ajaran (Jul–Jun)
-              </button>
               <button
                 type="button"
                 onClick={() => setChartScope('enam_bulan')}
@@ -348,83 +431,75 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                6 Bulan
+                6 Bulan Terakhir
+              </button>
+              <button
+                type="button"
+                onClick={() => setChartScope('tahun_ajaran')}
+                className={`inline-flex items-center min-h-[44px] px-3 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  chartScope === 'tahun_ajaran'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Tahun Ajaran
               </button>
             </div>
           </div>
 
-          <div className="overflow-x-auto w-full pb-1 -mx-1 px-1">
-            <div className="h-72 min-w-[600px] w-full min-h-[260px]">
-              <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} margin={{ top: 8, right: 8, left: 4, bottom: 4 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                <XAxis
-                  dataKey="label"
-                  tick={{ fontSize: 11, fill: '#475569' }}
-                  axisLine={false}
-                  tickLine={false}
-                  interval={0}
-                />
-                <YAxis
-                  tick={{ fontSize: 11, fill: '#64748b' }}
-                  axisLine={false}
-                  tickLine={false}
-                  tickFormatter={(val: number) => `${Math.round(val / 1000000)} jt`}
-                />
-                <Tooltip
-                  formatter={(value) => formatIDR(Number(value ?? 0))}
-                  contentStyle={{
-                    borderRadius: '8px',
-                    border: '1px solid #cbd5e1',
-                    fontSize: '12px',
-                  }}
-                />
-                <Bar dataKey="pemasukan" name="Pemasukan" fill="#0F3D73" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="pengeluaran" name="Pengeluaran" fill="#B91C1C" radius={[4, 4, 0, 0]} />
-              </BarChart>
-              </ResponsiveContainer>
-            </div>
+          <div className="flex-1 min-h-0 min-w-0">
+            {isWideScreen || mobileTab === 'ringkasan' ? !chartHasData ? (
+              <div className="h-[230px] sm:h-[300px] flex items-center justify-center text-sm text-slate-500 text-center">
+                Belum ada data arus kas untuk periode ini.
+              </div>
+            ) : (
+              <div className="h-[230px] sm:h-[300px]">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={chartData} margin={{ top: 8, right: 8, left: 4, bottom: 4 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} interval={0} />
+                    <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={(val: number) => `${Math.round(val / 1000000)} jt`} />
+                    <Tooltip
+                      content={({ active, payload, label }) => {
+                        if (!active || !payload?.length) return null;
+                        const income = Number(payload.find((entry) => entry.dataKey === 'pemasukan')?.value ?? 0);
+                        const expense = Number(payload.find((entry) => entry.dataKey === 'pengeluaran')?.value ?? 0);
+                        const net = income - expense;
+                        return (
+                          <div className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm text-xs">
+                            <p className="font-semibold text-slate-900 mb-1">{label}</p>
+                            <p className="text-emerald-700">Pemasukan: {formatIDR(income)}</p>
+                            <p className="text-slate-700">Pengeluaran: {formatIDR(expense)}</p>
+                            <p className={`mt-1 font-semibold ${net >= 0 ? 'text-emerald-700' : 'text-red-700'}`}>Selisih: {net < 0 ? '-' : '+'}{formatIDR(Math.abs(net))}</p>
+                          </div>
+                        );
+                      }}
+                    />
+                    <Bar dataKey="pemasukan" name="Pemasukan" fill="#047857" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="pengeluaran" name="Pengeluaran" fill="#475569" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            ) : null}
           </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 mt-4 pt-4 border-t border-slate-100 text-xs text-slate-600">
-            <div className="flex items-center gap-6">
-              <span className="inline-flex items-center gap-2">
-                <span className="w-3 h-3 rounded-sm bg-[#0F3D73]" aria-hidden="true" />
-                Pemasukan Sekolah
-              </span>
-              <span className="inline-flex items-center gap-2">
-                <span className="w-3 h-3 rounded-sm bg-[#B91C1C]" aria-hidden="true" />
-                Pengeluaran Sekolah
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('cashflow')}
-              className="inline-flex items-center min-h-[44px] py-2 font-semibold text-[#0F3D73] hover:underline whitespace-nowrap"
-            >
-              Buka Rekap TA {academicYearReport.range.label}
-            </button>
-          </div>
+          <button type="button" onClick={() => onNavigate('cashflow')} className="self-start mt-3 inline-flex min-h-[44px] items-center text-xs font-semibold text-[#0F3D73] hover:underline">
+            Buka Rekap Arus Kas TA {academicYearReport.range.label}
+          </button>
         </div>
 
-        {/* Automatic Due-Date Reminders Panel */}
-        <div className={`xl:col-span-5 bg-white rounded-xl p-6 flex flex-col border ${
-          reminders.length > 0
-            ? 'border-amber-200 border-l-4 border-l-amber-500'
-            : 'border-slate-200'
+        {/* Pengingat dikelompokkan menurut urgensi dan tetap mudah dijangkau. */}
+        <div className={`lg:col-span-5 lg:sticky lg:top-20 bg-white rounded-xl p-4 sm:p-6 flex flex-col border ${mobileTab === 'pengingat' ? '' : 'hidden lg:flex'} ${
+          overdueReminders.length > 0 ? 'border-red-200 border-l-4 border-l-red-600' : reminders.length > 0 ? 'border-amber-200 border-l-4 border-l-amber-500' : 'border-slate-200'
         }`}>
-          <div className="flex items-center justify-between gap-3 mb-4">
-            <div className="flex items-center gap-2">
-              <BellRing className={`w-4 h-4 shrink-0 ${reminders.length > 0 ? 'text-amber-700' : 'text-slate-400'}`} aria-hidden="true" />
+          <div className="flex items-start justify-between gap-3 mb-3">
+            <div>
               <h2 className="text-base font-bold text-slate-900">Pengingat Jatuh Tempo</h2>
+              <p className="text-xs text-slate-500 mt-1">Total nominal {formatIDR(reminderTotal)}</p>
             </div>
-            <span className={`text-xs num-amount font-semibold px-2 py-0.5 rounded-full ${
-              reminders.length > 0 ? 'text-amber-800 bg-amber-100' : 'text-slate-500 bg-slate-100'
-            }`}>
+            <span className={`text-xs num-amount font-semibold px-2 py-1 rounded-full ${reminders.length > 0 ? 'text-amber-800 bg-amber-100' : 'text-slate-500 bg-slate-100'}`}>
               {reminders.length} tagihan
             </span>
           </div>
-
           {reminders.length === 0 ? (
             <div className="flex-1 flex flex-col items-center justify-center text-center py-8 text-slate-500">
               <CheckCircle2 className="w-8 h-8 text-emerald-700 mb-2" aria-hidden="true" />
@@ -432,74 +507,49 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
               <p className="text-xs text-slate-500 mt-1">Tidak ada tagihan jatuh tempo dalam 10 hari ke depan.</p>
             </div>
           ) : (
-            <ul className="divide-y divide-slate-100 flex-1 overflow-y-auto max-h-80">
-              {reminders.slice(0, 7).map((item) => (
-                <li key={item.id} className="py-3 flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold">
-                      {item.severity === 'terlambat' ? (
-                        <AlertTriangle className="w-3.5 h-3.5 text-red-700 shrink-0" aria-hidden="true" />
-                      ) : (
-                        <BellRing className="w-3.5 h-3.5 text-amber-700 shrink-0" aria-hidden="true" />
-                      )}
-                      <span className={item.severity === 'terlambat' ? 'text-red-700' : 'text-amber-700'}>
-                        {item.severity === 'terlambat' ? 'Lewat Jatuh Tempo' : 'Mendekati Jatuh Tempo'}
-                      </span>
-                      <span aria-hidden="true" className="text-slate-300">·</span>
-                      <span className="text-slate-500 font-normal">
-                        {item.kind === 'rutin_sekolah'
-                          ? 'Rutin Sekolah'
-                          : item.kind === 'panjar_kegiatan'
-                            ? 'Panjar Belum LPJ'
-                            : 'Iuran Taruna'}
-                      </span>
-                    </div>
-                    <p className="text-sm font-semibold text-slate-900 mt-0.5 truncate">{item.title}</p>
-                    <p className="text-xs text-slate-500 mt-0.5">{item.subtitle}</p>
-                    {item.cadetId && (titipanSummary.byCadet.get(item.cadetId) ?? 0) > 0 && (
-                      <p className="mt-1">
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[11px] font-semibold">
-                          Titipan tersedia {formatIDR(titipanSummary.byCadet.get(item.cadetId) ?? 0)} — pakai sebelum tagih
-                        </span>
-                      </p>
-                    )}
-                  </div>
-                  <div className="text-right shrink-0">
-                    <p className="text-sm num-amount font-semibold text-slate-900">
-                      {formatIDR(item.amount)}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onNavigate(
-                          item.kind === 'rutin_sekolah'
-                            ? 'cashflow'
-                            : item.kind === 'panjar_kegiatan'
-                              ? 'advances'
-                              : 'cadets'
-                        )
-                      }
-                      className="text-xs font-medium text-[#0F3D73] hover:underline mt-1 inline-flex items-center gap-0.5 min-h-[44px] py-2 whitespace-nowrap"
-                    >
-                      Tindak lanjuti
-                      <ArrowUpRight className="w-3 h-3" aria-hidden="true" />
-                    </button>
-                  </div>
-                </li>
+            <div className="space-y-4 max-h-[420px] overflow-y-auto pr-1">
+              {([['Lewat Jatuh Tempo', overdueReminders], ['Mendekati Jatuh Tempo', upcomingReminders]] as const).map(([group, items]) => items.length > 0 && (
+                <section key={group} aria-label={group}>
+                  <h3 className={`sticky top-0 py-1 text-xs font-bold ${group === 'Lewat Jatuh Tempo' ? 'text-red-700 bg-white' : 'text-amber-700 bg-white'}`}>{group}</h3>
+                  <ul className="divide-y divide-slate-100">
+                    {items.slice(0, 7).map((item) => (
+                      <li key={item.id} className="py-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold">
+                              {item.severity === 'terlambat' ? <AlertTriangle className="w-3.5 h-3.5 text-red-700 shrink-0" aria-hidden="true" /> : <BellRing className="w-3.5 h-3.5 text-amber-700 shrink-0" aria-hidden="true" />}
+                              <span className={item.severity === 'terlambat' ? 'text-red-700' : 'text-amber-700'}>{item.daysDiff < 0 ? `Terlambat ${Math.abs(item.daysDiff)} hari` : item.daysDiff === 0 ? 'Jatuh tempo hari ini' : item.daysDiff === 1 ? 'Besok' : `H-${item.daysDiff}`}</span>
+                              <span className="text-slate-500 font-normal">{REMINDER_ACTION[item.kind].kind}</span>
+                            </div>
+                            <p className="text-sm font-semibold text-slate-900 mt-0.5 truncate">{item.title}</p>
+                            <p className="text-xs text-slate-500 mt-0.5">{item.subtitle}</p>
+                            {item.cadetId && (titipanSummary.byCadet.get(item.cadetId) ?? 0) > 0 && <p className="mt-1 text-[11px] font-semibold text-amber-800">Titipan tersedia {formatIDR(titipanSummary.byCadet.get(item.cadetId) ?? 0)}</p>}
+                          </div>
+                          <p className="text-sm num-amount font-semibold text-slate-900 text-right shrink-0">{formatIDR(item.amount)}</p>
+                        </div>
+                        <button type="button" onClick={() => onNavigate(REMINDER_ACTION[item.kind].section)} className="mt-1 text-xs font-medium text-[#0F3D73] hover:underline inline-flex items-center min-h-[40px] py-2 whitespace-nowrap">
+                          {item.kind === 'iuran_taruna' ? 'Catat Bayar' : REMINDER_ACTION[item.kind].action}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               ))}
-            </ul>
+            </div>
           )}
         </div>
       </section>
 
       {/* Saldo Titipan Widget (liabilitas: uang wali belum terpakai) */}
       {titipanSummary.cadetCount > 0 && (
-        <section className="bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <section className={`bg-amber-50 border border-amber-300 rounded-lg px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${mobileTab === 'pengingat' ? '' : 'hidden lg:flex'}`}>
           <div className="text-xs text-amber-950">
             <p className="font-bold text-sm text-amber-950">
-              Saldo Titipan — {titipanSummary.cadetCount} taruna · {formatIDR(titipanSummary.total)}
+              Saldo Titipan {formatIDR(titipanSummary.total)}
             </p>
-            <p className="leading-relaxed">Uang titipan wali yang belum terpakai; ini liabilitas sekolah (bukan pemasukan). Dipakai saat invoice baru terbit.</p>
+            <p className="leading-relaxed">
+              {titipanSummary.cadetCount} taruna. Uang titipan wali yang belum terpakai; ini liabilitas sekolah (bukan pemasukan). Dipakai saat invoice baru terbit.
+            </p>
           </div>
           <button
             type="button"
@@ -507,15 +557,14 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
             className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] text-xs font-semibold text-amber-950 bg-white hover:bg-amber-100 border border-amber-300 rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
             Lihat Saldo Titipan
-            <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </section>
       )}
 
       {/* Bottom Split: Academic Clearance Policy Enforcement + Latest Cashflows */}
-      <section className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Strict Clearance Gatekeeping Panel */}
-        <div className={`xl:col-span-5 bg-white rounded-xl p-6 border ${
+        <div className={`lg:col-span-5 bg-white rounded-xl p-4 sm:p-6 border ${mobileTab === 'pengingat' ? '' : 'hidden lg:block'} ${
           clearanceSummary.blocked > 0
             ? 'border-red-200 border-l-4 border-l-red-500'
             : 'border-slate-200'
@@ -538,6 +587,12 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
           </p>
 
           <div className="grid grid-cols-2 gap-4 py-4 border-y border-slate-100 mb-4">
+            <div className="col-span-2 flex items-center gap-3">
+              <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-label="Proporsi taruna tertahan" aria-valuemin={0} aria-valuemax={clearanceSummary.total || 1} aria-valuenow={clearanceSummary.blocked}>
+                <div className="h-full rounded-full bg-red-600" style={{ width: `${clearanceSummary.total > 0 ? (clearanceSummary.blocked / clearanceSummary.total) * 100 : 0}%` }} />
+              </div>
+              <span className="text-xs font-semibold text-red-700 whitespace-nowrap">{clearanceSummary.blocked} / {clearanceSummary.total} tertahan</span>
+            </div>
             <div>
               <p className="text-xs text-slate-500">Memenuhi Syarat (Lunas)</p>
               <p className="text-2xl font-bold num-amount text-emerald-700 mt-1">
@@ -553,52 +608,41 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
           </div>
 
           <ul className="divide-y divide-slate-100">
-            {cadets
-              .filter((c) => !(clearances.get(c.id)?.canTakeExam ?? true))
-              .slice(0, 4)
-              .map((cadet) => {
-                const cl = clearances.get(cadet.id);
-                return (
-                  <li key={cadet.id} className="py-2.5 flex items-center justify-between gap-3 text-sm">
-                    <div className="min-w-0">
-                      <p className="font-semibold text-slate-900 truncate">{cadet.fullName}</p>
-                      <p className="text-xs text-slate-500">
-                        {cadet.className} · {cl?.unpaidInvoiceCount ?? 0} tagihan belum lunas
-                      </p>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <p className="num-amount font-semibold text-red-700">
-                        {formatIDR(cl?.totalArrears ?? 0)}
-                      </p>
-                      <p className="text-xs text-red-700 inline-flex items-center gap-1">
-                        <ShieldAlert className="w-3 h-3" aria-hidden="true" />
-                        Tertahan Ujian/PKL
-                      </p>
-                    </div>
-                  </li>
-                );
-              })}
-            {clearanceSummary.blocked === 0 && (
-              <li className="py-4 text-sm text-emerald-700 font-medium">
-                Seluruh taruna saat ini bebas tunggakan dan memenuhi syarat akademik.
+            {blockedCadets.slice(0, showAllBlocked ? undefined : 3).map(({ cadet, clearance }) => (
+              <li key={cadet.id} className="py-2.5 flex items-center justify-between gap-3 text-sm">
+                <div className="min-w-0">
+                  <p className="font-semibold text-slate-900 truncate">{cadet.fullName}</p>
+                  <p className="text-xs text-slate-500">{cadet.className} · {clearance?.unpaidInvoiceCount ?? 0} tagihan belum lunas</p>
+                </div>
+                <div className="text-right shrink-0">
+                  <p className="num-amount font-semibold text-red-700">{formatIDR(clearance?.totalArrears ?? 0)}</p>
+                  <p className="text-xs text-red-700 inline-flex items-center gap-1"><ShieldAlert className="w-3 h-3" aria-hidden="true" />Tertahan Ujian/PKL</p>
+                </div>
               </li>
-            )}
+            ))}
+            {clearanceSummary.blocked === 0 && <li className="py-4 text-sm text-emerald-700 font-medium">Seluruh taruna saat ini bebas tunggakan dan memenuhi syarat akademik.</li>}
           </ul>
+          {blockedCadets.length > 3 && (
+            <button type="button" onClick={() => setShowAllBlocked((current) => !current)} className="mt-2 min-h-[44px] text-xs font-semibold text-[#0F3D73] hover:underline">
+              {showAllBlocked ? 'Tampilkan Lebih Sedikit' : `Lihat Semua (${blockedCadets.length})`}
+            </button>
+          )}
         </div>
 
         {/* Recent Cashflow Ledger */}
-        <div className="xl:col-span-7 bg-white border border-slate-200 rounded-xl p-6">
-          <div className="flex items-center justify-between gap-3 mb-4">
-            <div>
-              <h2 className="text-base font-bold text-slate-900">Transaksi Arus Kas Terbaru</h2>
+        <div className={`lg:col-span-7 bg-white border border-slate-200 rounded-xl p-4 sm:p-6 ${mobileTab === 'transaksi' ? '' : 'hidden lg:block'}`}>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+            <h2 className="text-base font-bold text-slate-900">Transaksi Arus Kas Terbaru</h2>
+            <div className="flex items-center justify-between gap-2">
+              <div role="group" aria-label="Filter transaksi terbaru" className="inline-flex items-center p-1 bg-slate-100 rounded-lg">
+                {(['semua', 'pemasukan', 'pengeluaran'] as const).map((filter) => (
+                  <button key={filter} type="button" aria-pressed={recentFilter === filter} onClick={() => setRecentFilter(filter)} className={`min-h-[40px] px-2.5 rounded-md text-[11px] font-semibold ${recentFilter === filter ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}>
+                    {filter === 'semua' ? 'Semua' : filter === 'pemasukan' ? 'Pemasukan' : 'Pengeluaran'}
+                  </button>
+                ))}
+              </div>
+              <button type="button" onClick={() => onNavigate('cashflow')} className="inline-flex items-center min-h-[44px] text-xs font-semibold text-[#0F3D73] hover:underline whitespace-nowrap">Buka Arus Kas</button>
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('cashflow')}
-              className="inline-flex items-center min-h-[44px] py-2 text-xs font-semibold text-[#0F3D73] hover:underline whitespace-nowrap"
-            >
-              Buka Buku Kas
-            </button>
           </div>
 
           <div className="overflow-x-auto">
@@ -613,22 +657,25 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
                 {recentCashflows.map((tx) => (
-                  <tr key={tx.id} className="hover:bg-slate-50/70">
+                  <tr key={tx.id} className={`hover:bg-slate-50/70 ${tx.type === 'pengeluaran' && tx.amount > 3000000 ? 'bg-red-50' : ''}`}>
                     <td className="py-2.5 pr-3 text-xs text-slate-600 whitespace-nowrap num-amount">
                       {formatDateID(tx.date)}
                     </td>
                     <td className="py-2.5 px-3 max-w-[215px]">
-                      <p className="font-medium text-slate-900 truncate">{tx.categoryName}</p>
+                      <p className="font-medium text-slate-900 truncate flex items-center gap-1.5">
+                        {tx.type === 'pengeluaran' && tx.amount > 3000000 && <AlertTriangle className="w-3.5 h-3.5 text-red-700 shrink-0" aria-label="Pengeluaran besar" />}
+                        {tx.categoryName}
+                      </p>
                       <p className="text-xs text-slate-500 truncate">{tx.description}</p>
                     </td>
                     <td className="py-2.5 px-3 text-xs whitespace-nowrap">
-                      <span className={tx.type === 'pemasukan' ? 'text-emerald-700 font-medium' : 'text-red-700 font-medium'}>
+                      <span className={tx.type === 'pemasukan' ? 'text-emerald-700 font-medium' : 'text-slate-600 font-medium'}>
                         {tx.type === 'pemasukan' ? 'Pemasukan' : 'Pengeluaran'}
                       </span>
                     </td>
                     <td
                       className={`py-2.5 pl-3 text-right num-amount font-semibold whitespace-nowrap ${
-                        tx.type === 'pemasukan' ? 'text-emerald-700' : 'text-red-700'
+                        tx.type === 'pemasukan' ? 'text-emerald-700' : 'text-slate-700'
                       }`}
                     >
                       {tx.type === 'pemasukan' ? '+' : '-'}
@@ -639,7 +686,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                 {recentCashflows.length === 0 && (
                   <tr>
                     <td colSpan={4} className="py-8 text-center text-sm text-slate-500">
-                      Belum ada transaksi arus kas tercatat.
+                      {recentFilter === 'semua' ? 'Belum ada transaksi arus kas tercatat.' : `Tidak ada transaksi ${recentFilter} terbaru.`}
                     </td>
                   </tr>
                 )}

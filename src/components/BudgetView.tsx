@@ -72,7 +72,7 @@ export function BudgetView() {
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <p className="text-xs font-medium text-slate-500">Realisasi Belanja Tercatat</p>
-          <p className="text-xl font-bold num-amount text-red-700 mt-1.5">
+          <p className="text-xl font-bold num-amount text-slate-700 mt-1.5">
             {formatIDR(recap.totalExpenseRealized)}
           </p>
         </div>

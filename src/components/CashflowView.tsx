@@ -46,6 +46,7 @@ const loadPdfReports = () => import('../utils/pdfReports');
 import { AcademicYearReportTab } from './AcademicYearReportTab';
 import { ProofImage } from './ProofImage';
 import type { NavSection } from './Sidebar';
+import { TableScrollHint } from './TableScrollHint';
 
 interface CashflowViewProps {
   onNavigate: (section: NavSection) => void;
@@ -610,7 +611,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <p className="text-xs font-medium text-slate-500">Total Pengeluaran · {formatMonthLabel(selectedMonth)}</p>
-          <p className="text-xl font-bold num-amount text-red-700 mt-1.5">
+          <p className="text-xl font-bold num-amount text-slate-700 mt-1.5">
             {formatIDR(recap.monthExpense)}
           </p>
         </div>
@@ -871,8 +872,9 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
             </div>
 
             {/* High-Density Financial Table */}
-            <div className="hidden sm:block overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+            <div className="hidden lg:block overflow-x-auto">
+              <TableScrollHint hideFrom="2xl" />
+              <table className="w-full min-w-[900px] text-left border-collapse">
                 <thead>
                   <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
                     <th className="py-3 px-2 whitespace-nowrap">Tanggal &amp; Ref</th>
@@ -961,7 +963,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                         <td className="py-3 px-2 text-right num-amount font-semibold text-emerald-700 whitespace-nowrap">
                           {tx.type === 'pemasukan' ? formatIDR(tx.amount) : '-'}
                         </td>
-                        <td className="py-3 px-2 text-right num-amount font-semibold text-red-700 whitespace-nowrap">
+                        <td className="py-3 px-2 text-right num-amount font-semibold text-slate-700 whitespace-nowrap">
                           {tx.type === 'pengeluaran' ? formatIDR(tx.amount) : '-'}
                         </td>
                         {(canRecord || canDelete) && (
@@ -1017,7 +1019,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                 </tbody>
               </table>
             </div>
-            <div className="sm:hidden space-y-2">
+            <div className="lg:hidden space-y-2">
               {filteredTransactions.map((tx) => {
                 const txLocked = isMonthClosed(tx.periodMonth);
                 const hasProof = hasProofAttachment(tx);
@@ -1040,7 +1042,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                         </p>
                         <p className="text-[11px] text-slate-400">{tx.fundSourceName || 'Kas Umum'} · {tx.paymentMethod.toUpperCase()}</p>
                       </div>
-                      <p className={'num-amount text-sm font-bold whitespace-nowrap ' + (tx.type === 'pemasukan' ? 'text-emerald-700' : 'text-red-700')}>
+                      <p className={'num-amount text-sm font-bold whitespace-nowrap ' + (tx.type === 'pemasukan' ? 'text-emerald-700' : 'text-slate-700')}>
                         {tx.type === 'pemasukan' ? '+' : '-'}{formatIDR(tx.amount)}
                       </p>
                     </div>
@@ -1111,7 +1113,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
               </div>
               <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
                 <p className="text-[11px] text-slate-500">Jumlah Pengeluaran (Kredit)</p>
-                <p className="text-sm num-amount font-bold text-red-700 mt-1">
+                <p className="text-sm num-amount font-bold text-slate-700 mt-1">
                   -{formatIDR(bkuLedger.totalExpense)}
                 </p>
               </div>
@@ -1124,7 +1126,8 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+              <TableScrollHint hideFrom="2xl" />
+              <table className="w-full min-w-[900px] text-left border-collapse">
                 <thead>
                   <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
                     <th className="py-3 px-2.5 whitespace-nowrap">Tanggal</th>
@@ -1168,7 +1171,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                       <td className="py-2.5 px-2.5 text-right num-amount text-emerald-700 whitespace-nowrap">
                         {row.debit > 0 ? formatIDR(row.debit) : '-'}
                       </td>
-                      <td className="py-2.5 px-2.5 text-right num-amount text-red-700 whitespace-nowrap">
+                      <td className="py-2.5 px-2.5 text-right num-amount text-slate-700 whitespace-nowrap">
                         {row.credit > 0 ? formatIDR(row.credit) : '-'}
                       </td>
                       <td className="py-2.5 px-2.5 text-right num-amount font-bold text-slate-900 whitespace-nowrap">
@@ -1192,7 +1195,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                     <td className="py-3 px-2.5 text-right num-amount text-emerald-700">
                       {formatIDR(bkuLedger.totalIncome)}
                     </td>
-                    <td className="py-3 px-2.5 text-right num-amount text-red-700">
+                    <td className="py-3 px-2.5 text-right num-amount text-slate-700">
                       {formatIDR(bkuLedger.totalExpense)}
                     </td>
                     <td className="py-3 px-2.5 text-right num-amount text-slate-900">
@@ -1202,7 +1205,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                 </tfoot>
               </table>
             </div>
-            <div className="sm:hidden space-y-2">
+            <div className="lg:hidden space-y-2">
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 min-w-0">
                 <p className="text-[11px] text-slate-500">Saldo Awal Periode {formatMonthLabel(selectedMonth)}</p>
                 <p className="text-base num-amount font-bold text-slate-900 mt-0.5">{formatIDR(bkuLedger.openingBalance)}</p>
@@ -1218,7 +1221,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                       </p>
                       <p className="text-[11px] text-slate-400">{row.tx.fundSourceName || 'Kas Umum'}</p>
                     </div>
-                    <p className={'num-amount text-sm font-bold whitespace-nowrap ' + (row.credit > 0 ? 'text-red-700' : 'text-emerald-700')}>
+                    <p className={'num-amount text-sm font-bold whitespace-nowrap ' + (row.credit > 0 ? 'text-slate-700' : 'text-emerald-700')}>
                       {row.credit > 0 ? '-' : '+'}{formatIDR(row.credit > 0 ? row.credit : row.debit)}
                     </p>
                   </div>
@@ -1235,7 +1238,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
               <div className="rounded-lg border border-slate-300 bg-slate-50 p-3 min-w-0">
                 <p className="text-[11px] font-bold text-slate-700">Jumlah &amp; Saldo Akhir ({formatMonthLabel(selectedMonth)})</p>
                 <p className="text-xs text-emerald-700 mt-1">Penerimaan: <span className="num-amount font-semibold">{formatIDR(bkuLedger.totalIncome)}</span></p>
-                <p className="text-xs text-red-700">Pengeluaran: <span className="num-amount font-semibold">{formatIDR(bkuLedger.totalExpense)}</span></p>
+                <p className="text-xs text-slate-600">Pengeluaran: <span className="num-amount font-semibold">{formatIDR(bkuLedger.totalExpense)}</span></p>
                 <p className="text-sm text-slate-900 mt-1">Saldo akhir: <span className="num-amount font-bold">{formatIDR(bkuLedger.closingBalance)}</span></p>
               </div>
             </div>
@@ -1420,8 +1423,9 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                     </h4>
 
                   </div>
-                  <div className="hidden sm:block overflow-x-auto border border-slate-200 rounded-lg">
-                    <table className="w-full text-left border-collapse text-xs">
+                  <div className="hidden lg:block overflow-x-auto border border-slate-200 rounded-lg">
+                    <TableScrollHint hideFrom="2xl" className="px-2.5 pt-2" />
+                    <table className="w-full min-w-[760px] text-left border-collapse text-xs">
                       <thead>
                         <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                           <th className="py-2.5 px-2.5 whitespace-nowrap">Tanggal &amp; Ref</th>
@@ -1496,7 +1500,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                               </td>
                               <td
                                 className={`py-2.5 px-2.5 text-right num-amount font-semibold whitespace-nowrap ${
-                                  tx.type === 'pemasukan' ? 'text-emerald-700' : 'text-red-700'
+                                  tx.type === 'pemasukan' ? 'text-emerald-700' : 'text-slate-700'
                                 }`}
                               >
                                 {tx.type === 'pemasukan' ? '+' : '-'}
@@ -1547,7 +1551,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                       </tbody>
                     </table>
                   </div>
-                  <div className="sm:hidden space-y-2">
+                  <div className="lg:hidden space-y-2">
                     {bankBookTxs.map((tx) => {
                       const hasProof = hasProofAttachment(tx);
                       const verifyCheck = canVerifyBankTransfer(tx);
@@ -1562,7 +1566,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                               </p>
                               <p className="text-[11px] text-slate-400">{tx.fundSourceName || 'Rekening Bank'} · {tx.paymentMethod.toUpperCase()}</p>
                             </div>
-                            <p className={'num-amount text-sm font-bold whitespace-nowrap ' + (tx.type === 'pemasukan' ? 'text-emerald-700' : 'text-red-700')}>
+                            <p className={'num-amount text-sm font-bold whitespace-nowrap ' + (tx.type === 'pemasukan' ? 'text-emerald-700' : 'text-slate-700')}>
                               {tx.type === 'pemasukan' ? '+' : '-'}{formatIDR(tx.amount)}
                             </p>
                           </div>
@@ -1617,8 +1621,9 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                       yang belum dicatat atau biaya administrasi bank.
                     </p>
                   </div>
-                  <div className="hidden sm:block overflow-x-auto border border-slate-200 rounded-lg">
-                    <table className="w-full text-left border-collapse text-xs">
+                  <div className="hidden lg:block overflow-x-auto border border-slate-200 rounded-lg">
+                    <TableScrollHint hideFrom="2xl" className="px-2.5 pt-2" />
+                    <table className="w-full min-w-[760px] text-left border-collapse text-xs">
                       <thead>
                         <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                           <th className="py-2.5 px-2.5 whitespace-nowrap">Tanggal &amp; Ref Bank</th>
@@ -1646,7 +1651,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                               </td>
                               <td
                                 className={`py-2.5 px-2.5 text-right num-amount font-semibold whitespace-nowrap ${
-                                  st.type === 'pemasukan' ? 'text-emerald-700' : 'text-red-700'
+                                  st.type === 'pemasukan' ? 'text-emerald-700' : 'text-slate-700'
                                 }`}
                               >
                                 {st.type === 'pemasukan' ? '+' : '-'}
@@ -1778,7 +1783,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                       </tbody>
                     </table>
                   </div>
-                  <div className="sm:hidden space-y-2">
+                  <div className="lg:hidden space-y-2">
                     {periodBankStatements.map((st) => {
                       const matchedTx = st.matchedCashflowId ? cashflowById.get(st.matchedCashflowId) : undefined;
                       const sug = suggestionByStmtId.get(st.id);
@@ -1794,7 +1799,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                               </p>
                               <p className="text-[11px] text-slate-400">{st.fundSourceName}</p>
                             </div>
-                            <p className={'num-amount text-sm font-bold whitespace-nowrap ' + (st.type === 'pemasukan' ? 'text-emerald-700' : 'text-red-700')}>
+                            <p className={'num-amount text-sm font-bold whitespace-nowrap ' + (st.type === 'pemasukan' ? 'text-emerald-700' : 'text-slate-700')}>
                               {st.type === 'pemasukan' ? '+' : '-'}{formatIDR(st.amount)}
                             </p>
                           </div>
@@ -1899,7 +1904,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                   </div>
                   <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
                     <p className="text-[11px] text-slate-500">Mutasi Keluar Bank</p>
-                    <p className="text-sm num-amount font-bold text-red-700 mt-1">
+                    <p className="text-sm num-amount font-bold text-slate-700 mt-1">
                       -{formatIDR(bankLedger.totalExpense)}
                     </p>
                   </div>
@@ -1911,8 +1916,9 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                   </div>
                 </div>
 
-                <div className="hidden sm:block overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
+                <div className="hidden lg:block overflow-x-auto">
+                  <TableScrollHint hideFrom="2xl" />
+                  <table className="w-full min-w-[900px] text-left border-collapse">
                     <thead>
                       <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
                         <th className="py-3 px-2.5 whitespace-nowrap">Tanggal</th>
@@ -1956,7 +1962,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                           <td className="py-2.5 px-2.5 text-right num-amount text-emerald-700 whitespace-nowrap">
                             {row.debit > 0 ? formatIDR(row.debit) : '-'}
                           </td>
-                          <td className="py-2.5 px-2.5 text-right num-amount text-red-700 whitespace-nowrap">
+                          <td className="py-2.5 px-2.5 text-right num-amount text-slate-700 whitespace-nowrap">
                             {row.credit > 0 ? formatIDR(row.credit) : '-'}
                           </td>
                           <td className="py-2.5 px-2.5 text-right num-amount font-bold text-slate-900 whitespace-nowrap">
@@ -1980,7 +1986,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                         <td className="py-3 px-2.5 text-right num-amount text-emerald-700">
                           {formatIDR(bankLedger.totalIncome)}
                         </td>
-                        <td className="py-3 px-2.5 text-right num-amount text-red-700">
+                        <td className="py-3 px-2.5 text-right num-amount text-slate-700">
                           {formatIDR(bankLedger.totalExpense)}
                         </td>
                         <td className="py-3 px-2.5 text-right num-amount text-slate-900">
@@ -1990,7 +1996,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                     </tfoot>
                   </table>
                 </div>
-                <div className="sm:hidden space-y-2">
+                <div className="lg:hidden space-y-2">
                   <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 min-w-0">
                     <p className="text-[11px] text-slate-500">Saldo Awal Rekening Bank — {formatMonthLabel(selectedMonth)}</p>
                     <p className="text-base num-amount font-bold text-slate-900 mt-0.5">{formatIDR(bankLedger.openingBalance)}</p>
@@ -2006,7 +2012,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                           </p>
                           <p className="text-[11px] text-slate-400">{row.tx.fundSourceName || 'Rekening Bank'}</p>
                         </div>
-                        <p className={'num-amount text-sm font-bold whitespace-nowrap ' + (row.credit > 0 ? 'text-red-700' : 'text-emerald-700')}>
+                        <p className={'num-amount text-sm font-bold whitespace-nowrap ' + (row.credit > 0 ? 'text-slate-700' : 'text-emerald-700')}>
                           {row.credit > 0 ? '-' : '+'}{formatIDR(row.credit > 0 ? row.credit : row.debit)}
                         </p>
                       </div>
@@ -2023,7 +2029,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                   <div className="rounded-lg border border-slate-300 bg-slate-50 p-3 min-w-0">
                     <p className="text-[11px] font-bold text-slate-700">Jumlah &amp; Saldo Akhir Buku Bank ({formatMonthLabel(selectedMonth)})</p>
                     <p className="text-xs text-emerald-700 mt-1">Masuk: <span className="num-amount font-semibold">{formatIDR(bankLedger.totalIncome)}</span></p>
-                    <p className="text-xs text-red-700">Keluar: <span className="num-amount font-semibold">{formatIDR(bankLedger.totalExpense)}</span></p>
+                    <p className="text-xs text-slate-600">Keluar: <span className="num-amount font-semibold">{formatIDR(bankLedger.totalExpense)}</span></p>
                     <p className="text-sm text-slate-900 mt-1">Saldo akhir: <span className="num-amount font-bold">{formatIDR(bankLedger.closingBalance)}</span></p>
                   </div>
                 </div>
@@ -2395,7 +2401,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
               <p className="text-slate-600">{correctTarget.description}</p>
               <p className="num-amount text-slate-800">
                 {formatDateID(correctTarget.date)} ·{' '}
-                <strong className={correctTarget.type === 'pemasukan' ? 'text-emerald-700' : 'text-red-700'}>
+                <strong className={correctTarget.type === 'pemasukan' ? 'text-emerald-700' : 'text-slate-700'}>
                   {correctTarget.type === 'pemasukan' ? 'Pemasukan' : 'Pengeluaran'} {formatIDR(correctTarget.amount)}
                 </strong>
               </p>

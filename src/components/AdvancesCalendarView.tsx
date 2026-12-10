@@ -325,8 +325,8 @@ export function AdvancesCalendarView() {
       {/* TAB 1: UANG MUKA KEGIATAN / PANJAR */}
       {activeTab === 'panjar' && (
         <>
-          <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="bg-white border border-amber-300 rounded-xl p-5">
+          <section className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+            <div className="col-span-2 sm:col-span-1 bg-white border border-amber-300 rounded-xl p-4 sm:p-5">
               <p className="text-xs font-semibold text-amber-800 flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
                 Belum Dipertanggungjawabkan
@@ -342,7 +342,7 @@ export function AdvancesCalendarView() {
               </p>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-xl p-5">
+            <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
               <p className="text-xs font-medium text-slate-500">Panjar Selesai LPJ</p>
               <p className="text-2xl font-bold num-amount text-emerald-700 mt-2">
                 {advanceSummary.settledCount} Kegiatan
@@ -350,7 +350,7 @@ export function AdvancesCalendarView() {
 
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-xl p-5">
+            <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
               <p className="text-xs font-medium text-slate-500">Total Sisa Panjar Dikembalikan</p>
               <p className="text-2xl font-bold num-amount text-slate-900 mt-2">
                 {formatIDR(advanceSummary.totalReturned)}
@@ -555,14 +555,12 @@ export function AdvancesCalendarView() {
               </p>
             </div>
             <div className="bg-white border border-slate-200 rounded-xl p-5">
-              <p className="text-xs font-medium text-slate-500">Belum Selesai / Terlambat</p>
+              <p className="text-xs font-medium text-slate-500">Belum Selesai</p>
               <p className="text-2xl font-bold num-amount text-amber-700 mt-1.5">
                 {calendarStats.pending} Agenda
-                {calendarStats.overdue > 0 && (
-                  <span className="text-xs font-semibold text-red-700 ml-2">
-                    ({calendarStats.overdue} terlambat)
-                  </span>
-                )}
+              </p>
+              <p className={`text-xs font-semibold mt-1 ${calendarStats.overdue > 0 ? 'text-red-700' : 'text-slate-500'}`}>
+                {calendarStats.overdue} terlambat
               </p>
             </div>
           </section>

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { CurrencyInput, formatCurrencyDigits, currencyDigits } from './CurrencyInput';
+import { TableScrollHint } from './TableScrollHint';
 import { Check, Copy, Edit3, Landmark, Plus, RefreshCw, Shield, Trash2, UserPlus, X } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import {
@@ -332,6 +333,7 @@ export function SettingsView() {
               </h3>
             </div>
             <div className="overflow-x-auto">
+              <TableScrollHint />
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
@@ -408,6 +410,7 @@ export function SettingsView() {
             Akun Aktif Terverifikasi ({users.length})
           </h3>
           <div className="overflow-x-auto">
+            <TableScrollHint />
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
@@ -532,6 +535,7 @@ export function SettingsView() {
         )}
 
         <div className="overflow-x-auto mt-4">
+          <TableScrollHint />
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
@@ -709,6 +713,7 @@ export function SettingsView() {
         </div>
 
         <div className="overflow-x-auto mt-4">
+          <TableScrollHint />
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">

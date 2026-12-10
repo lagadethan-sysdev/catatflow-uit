@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Anchor,
   ArrowLeftRight,
@@ -16,6 +16,7 @@ import {
 import { useFinance } from '../context/FinanceContext';
 import { EMBLEM_IMAGE_PATH } from '../assets/emblem';
 import { ROLE_LABELS, UserRole } from '../types/finance';
+import { getRoutineDueReminders, getTodayISO } from '../utils/financeRules';
 
 export type NavSection =
   | 'dashboard'
@@ -51,8 +52,27 @@ const ADMIN_NAV_ITEMS: Array<{ id: NavSection; label: string; icon: typeof Layou
 ];
 
 export function Sidebar({ activeSection, onSelectSection, mobileOpen, onCloseMobile }: SidebarProps) {
-  const { currentUser, mode, switchDemoRole, logout, signInWithGoogle } = useFinance();
+  const {
+    currentUser,
+    mode,
+    switchDemoRole,
+    logout,
+    signInWithGoogle,
+    categories,
+    cashflows,
+    invoices,
+    cashAdvances,
+  } = useFinance();
   const [imgError, setImgError] = useState(false);
+  const reminderCounts = useMemo(() => {
+    const today = getTodayISO();
+    const reminders = getRoutineDueReminders(categories, cashflows, invoices, today, 10, cashAdvances);
+    // Satu sumber kebenaran: badge mengikuti severity dari getRoutineDueReminders, bukan
+    // aturan tanggal sendiri, agar angkanya sama dengan panel pengingat di dashboard.
+    const countOverdue = (kind: 'iuran_taruna' | 'panjar_kegiatan') =>
+      reminders.filter((item) => item.kind === kind && item.severity === 'terlambat').length;
+    return { cadets: countOverdue('iuran_taruna'), advances: countOverdue('panjar_kegiatan') };
+  }, [categories, cashflows, invoices, cashAdvances]);
 
   const handleNav = (id: NavSection) => {
     onSelectSection(id);
@@ -77,6 +97,12 @@ export function Sidebar({ activeSection, onSelectSection, mobileOpen, onCloseMob
         >
           <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span className="truncate">{item.label}</span>
+          {item.id === 'cadets' && reminderCounts.cadets > 0 && (
+            <span aria-label={`${reminderCounts.cadets} tunggakan terlambat`} className="ml-auto rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">{reminderCounts.cadets}</span>
+          )}
+          {item.id === 'advances' && reminderCounts.advances > 0 && (
+            <span aria-label={`${reminderCounts.advances} panjar terlambat`} className="ml-auto rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-white">{reminderCounts.advances}</span>
+          )}
         </button>
       );
     });
@@ -108,7 +134,7 @@ export function Sidebar({ activeSection, onSelectSection, mobileOpen, onCloseMob
           type="button"
           onClick={onCloseMobile}
           aria-label="Tutup menu navigasi"
-          className="lg:hidden p-1.5 text-slate-300 hover:text-white rounded-md"
+          className="lg:hidden inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-slate-300 hover:text-white rounded-md"
         >
           <X className="w-5 h-5" aria-hidden="true" />
         </button>
@@ -117,14 +143,14 @@ export function Sidebar({ activeSection, onSelectSection, mobileOpen, onCloseMob
       {/* Primary Navigation */}
       <nav aria-label="Menu Utama Keuangan" className="flex-1 px-3 py-5 space-y-5 overflow-y-auto">
         <div>
-          <p className="px-3 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <p className="px-3 mb-1.5 text-[11px] font-semibold text-slate-500">
             Keuangan Sekolah
           </p>
           <div className="space-y-1">{renderNavGroup(FINANCE_NAV_ITEMS)}</div>
         </div>
 
         <div className="pt-3 border-t border-white/10">
-          <p className="px-3 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <p className="px-3 mb-1.5 text-[11px] font-semibold text-slate-500">
             Administrasi Sistem
           </p>
           <div className="space-y-1">{renderNavGroup(ADMIN_NAV_ITEMS)}</div>

@@ -12,6 +12,7 @@ import {
 } from '../types/finance';
 import { maskPhoneNumber } from '../utils/crypto';
 import { canPerformAction } from '../utils/financeRules';
+import { TableScrollHint } from './TableScrollHint';
 
 const STATUS_LABELS: Record<CadetStatus, string> = {
   aktif: 'Aktif',
@@ -384,7 +385,7 @@ export function MasterDataView() {
         </div>
 
         {!canManageMaster && (
-          <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 mt-4">
+          <p className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-4 py-3 mt-4">
             Mode baca-saja: pengelolaan master data taruna dan kelas dilakukan oleh Admin Sistem. Silakan hubungi Admin apabila ada taruna baru, perubahan kelas, atau penambahan rombongan belajar.
           </p>
         )}
@@ -420,6 +421,7 @@ export function MasterDataView() {
         {/* TAB 1: Master Data Taruna */}
         {subTab === 'taruna' && (
           <div className="overflow-x-auto">
+            <TableScrollHint />
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
@@ -509,6 +511,7 @@ export function MasterDataView() {
         {/* TAB 2: Master Data Kelas */}
         {subTab === 'kelas' && (
           <div className="overflow-x-auto">
+            <TableScrollHint />
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
@@ -596,6 +599,7 @@ export function MasterDataView() {
         {/* TAB 3: Kompetensi Keahlian */}
         {subTab === 'kompetensi' && (
           <div className="overflow-x-auto">
+            <TableScrollHint />
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CurrencyInput } from './CurrencyInput';
+import { TableScrollHint } from './TableScrollHint';
 import {
   AlertTriangle,
   BookCheck,
@@ -578,8 +579,10 @@ export function ClosingView() {
                 disabled={!canClose || periodLocked}
                 value={closingDate}
                 onChange={(e) => setClosingDate(e.target.value)}
+                aria-describedby="closing-date-format"
                 className="w-full px-3 py-2 text-sm bg-white disabled:bg-slate-50 border border-slate-300 rounded-lg font-mono focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
               />
+              <p id="closing-date-format" className="mt-1 text-xs text-slate-500">Tanggal dipilih: {formatDateID(closingDate)}</p>
             </div>
             <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex flex-col justify-center">
               <span className="text-[11px] text-slate-500">Total Selisih Gabungan (Kas + Bank)</span>
@@ -731,6 +734,7 @@ export function ClosingView() {
         </div>
 
         <div className="hidden sm:block overflow-x-auto">
+          <TableScrollHint hideFrom="lg" />
           <table className="w-full min-w-[560px] text-left border-collapse">
             <thead>
               <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
@@ -751,7 +755,7 @@ export function ClosingView() {
                   <td className="py-2.5 px-3 text-right num-amount text-emerald-700 whitespace-nowrap">
                     {formatIDR(f.monthIncome)}
                   </td>
-                  <td className="py-2.5 px-3 text-right num-amount text-red-700 whitespace-nowrap">
+                  <td className="py-2.5 px-3 text-right num-amount text-slate-700 whitespace-nowrap">
                     {formatIDR(f.monthExpense)}
                   </td>
                   <td className="py-2.5 px-3 text-right num-amount font-bold text-slate-900 whitespace-nowrap">
@@ -775,7 +779,7 @@ export function ClosingView() {
               <p className="text-[11px] mt-1.5">
                 <span className="text-emerald-700 num-amount">+{formatIDR(f.monthIncome)}</span>
                 <span className="text-slate-400"> · </span>
-                <span className="text-red-700 num-amount">-{formatIDR(f.monthExpense)}</span>
+                <span className="text-slate-700 num-amount">-{formatIDR(f.monthExpense)}</span>
               </p>
             </div>
           ))}
@@ -793,6 +797,7 @@ export function ClosingView() {
         </div>
 
         <div className="hidden sm:block overflow-x-auto">
+          <TableScrollHint hideFrom="lg" />
           <table className="w-full min-w-[680px] text-left border-collapse">
             <thead>
               <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">

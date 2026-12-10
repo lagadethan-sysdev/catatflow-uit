@@ -583,8 +583,12 @@ export function CadetDuesView() {
               {incomeCategories.length} pos pemasukan aktif
             </span>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 mt-4">
-            {incomeCategories.map((cat) => (
+          <details className="mt-3">
+            <summary className="cursor-pointer text-xs font-semibold text-[#0F3D73] inline-flex items-center min-h-[44px]">
+              Lihat rincian tarif iuran
+            </summary>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 mt-3">
+              {incomeCategories.map((cat) => (
               <div
                 key={cat.id}
                 className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 flex flex-col justify-between"
@@ -597,20 +601,21 @@ export function CadetDuesView() {
                   {cat.defaultAmount > 0 ? formatIDR(cat.defaultAmount) : 'Fleksibel'}
                 </p>
               </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          </details>
         </section>
       )}
 
       {/* Umur Tunggakan Summary Cards (Clickable Filter) */}
-      <section aria-label="Ringkasan Umur Tunggakan Taruna" className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <section aria-label="Ringkasan Umur Tunggakan Taruna" className="grid grid-cols-2 md:grid-cols-3 gap-3">
         <button
           type="button"
           onClick={() => {
             setSubTab('tagihan');
             setAgingFilter((prev) => (prev === '1_bulan' ? 'semua' : '1_bulan'));
           }}
-          className={`text-left bg-white rounded-xl p-5 border transition-colors ${
+          className={`text-left bg-white rounded-lg p-3 border transition-colors ${
             agingFilter === '1_bulan'
               ? 'border-[#0F3D73] ring-2 ring-[#0F3D73]/20'
               : 'border-slate-200 hover:border-slate-300'
@@ -634,7 +639,7 @@ export function CadetDuesView() {
             setSubTab('tagihan');
             setAgingFilter((prev) => (prev === '2_3_bulan' ? 'semua' : '2_3_bulan'));
           }}
-          className={`text-left bg-white rounded-xl p-5 border transition-colors ${
+          className={`text-left bg-white rounded-lg p-3 border transition-colors ${
             agingFilter === '2_3_bulan'
               ? 'border-[#0F3D73] ring-2 ring-[#0F3D73]/20'
               : 'border-slate-200 hover:border-slate-300'
@@ -658,7 +663,7 @@ export function CadetDuesView() {
             setSubTab('tagihan');
             setAgingFilter((prev) => (prev === 'lebih_3_bulan' ? 'semua' : 'lebih_3_bulan'));
           }}
-          className={`text-left bg-white rounded-xl p-5 border transition-colors ${
+          className={`col-span-2 md:col-span-1 text-left bg-white rounded-lg p-3 border transition-colors ${
             agingFilter === 'lebih_3_bulan'
               ? 'border-red-700 ring-2 ring-red-700/20'
               : 'border-slate-200 hover:border-slate-300'

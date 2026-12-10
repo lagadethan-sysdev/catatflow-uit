@@ -106,7 +106,7 @@ function WorkspaceShell() {
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Buka menu navigasi"
-              className="lg:hidden p-2 -ml-2 text-slate-600 hover:text-slate-900 rounded-lg"
+              className="lg:hidden inline-flex min-h-[44px] min-w-[44px] -ml-2 items-center justify-center text-slate-600 hover:text-slate-900 rounded-lg"
             >
               <Menu className="w-5 h-5" aria-hidden="true" />
             </button>
