@@ -6,14 +6,18 @@ const BASE_URL = `http://localhost:${PORT}`;
 
 export default defineConfig({
   testDir: './e2e',
-  timeout: 30_000,
-  expect: { timeout: 5_000 },
+  timeout: 45_000,
+  expect: { timeout: 10_000 },
   fullyParallel: true,
   forbidOnly: true,
   retries: 0,
+  // Enam browser sekaligus sempat membuat klik pertama di halaman login
+  // menunggu lama. Tiga worker masih cepat, tapi tidak menyendatkan server.
+  workers: 3,
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL: BASE_URL,
+    actionTimeout: 15_000,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
   },
@@ -23,11 +27,13 @@ export default defineConfig({
     { name: 'mobile-390', use: { ...devices['Pixel 5'], viewport: { width: 390, height: 844 } } },
   ],
   webServer: {
-    // --bypass-lock: Vite 8 mengunci satu dev server per proyek; e2e tetap boleh jalan
-    // walau `npm run dev` milik developer sedang hidup di port lain.
-    command: `npm run dev -- --port ${PORT} --strictPort --bypass-lock`,
+    // Hasil build disajikan `vite preview`, bukan dev server: tidak ada kompilasi
+    // modul saat halaman pertama dibuka, jadi hasilnya deterministik dan yang
+    // diuji adalah bundel yang benar-benar dikirim ke pengguna.
+    command: `npm run build && npm run preview -- --port ${PORT} --strictPort`,
     url: BASE_URL,
-    reuseExistingServer: true,
-    timeout: 120_000,
+    // Selalu bangun ulang: server lama di port ini bisa menyajikan dist basi.
+    reuseExistingServer: false,
+    timeout: 180_000,
   },
 });
