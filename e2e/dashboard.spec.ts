@@ -1,13 +1,8 @@
-import { test, expect, type Locator, type Page } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
+import { masukModePratinjau } from './helpers';
 
 const KPI = /Ringkasan Keuangan Bulanan/;
 const PENGINGAT = 'Pengingat Jatuh Tempo';
-
-async function masukModePratinjau(page: Page) {
-  await page.goto('/');
-  await page.getByRole('button', { name: /Buka Mode Pratinjau/i }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Dashboard Keuangan' })).toBeVisible();
-}
 
 async function jumlahKolom(locator: Locator): Promise<number> {
   const template = await locator.evaluate((el) => getComputedStyle(el).gridTemplateColumns);
