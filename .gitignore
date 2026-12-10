@@ -2,6 +2,9 @@ node_modules/
 build/
 dist/
 coverage/
+test-results/
+playwright-report/
+blob-report/
 .firebase/
 .DS_Store
 *.log

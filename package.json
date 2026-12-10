@@ -10,6 +10,7 @@
     "clean": "node -e \"for (const p of ['dist','server.js']) require('fs').rmSync(p,{recursive:true,force:true})\"",
     "lint": "tsc --noEmit && eslint \"src/**/*.{ts,tsx}\" firestore.rules",
     "test": "tsx --test src/components/CurrencyInput.test.ts src/utils/financeRules.test.ts src/utils/financeRules.property.test.ts src/context/deleteAuditGuard.test.ts src/services/integrity.test.ts src/services/t2InvoiceGuard.test.ts src/services/t3AuditGuard.test.ts src/services/paymentFlowGuard.test.ts src/services/appCheckGuard.test.ts src/services/cloudErrorGuard.test.ts src/utils/versionGuard.test.ts src/utils/pagination.test.ts",
+    "test:e2e": "playwright test",
     "test:rules": "eslint firestore.rules",
     "test:rules:emulator": "npx --yes firebase-tools@15.37.0 emulators:exec --only firestore --project demo-catatflow \"tsx --test src/firestore/rulesEmulator.test.ts\""
   },
@@ -26,6 +27,7 @@
   "devDependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@firebase/rules-unit-testing": "^6.0.0",
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
