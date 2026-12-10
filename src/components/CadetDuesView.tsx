@@ -1066,7 +1066,12 @@ export function CadetDuesView() {
                   {disc > 0 && <p className="text-[11px] text-[#0F3D73]">Keringanan: -{formatIDR(disc)}</p>}
                   <div className="flex flex-wrap items-center gap-1.5">
                     {canPay && remaining > 0 && (
-                      <button type="button" onClick={() => openPayModal(inv)} className="inline-flex items-center gap-1 px-2.5 py-2 text-[11px] font-semibold text-white bg-[#0B1F3A] rounded-md min-h-[40px]">
+                      <button
+                        type="button"
+                        onClick={() => openPayModal(inv)}
+                        aria-label={`Catat cicilan untuk ${inv.cadetName} ${inv.categoryName}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-2 text-[11px] font-semibold text-white bg-[#0B1F3A] rounded-md min-h-[40px]"
+                      >
                         <Wallet className="w-3.5 h-3.5" aria-hidden="true" />Cicilan
                       </button>
                     )}
