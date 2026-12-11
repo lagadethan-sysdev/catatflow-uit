@@ -31,7 +31,9 @@ const source =
   readFileSync(join(here, 'FinanceContext.tsx'), 'utf8') +
   readFileSync(join(here, 'useCashflowMutations.ts'), 'utf8') +
   readFileSync(join(here, 'useMasterDataMutations.ts'), 'utf8') +
-  readFileSync(join(here, 'useAdvanceCalendarMutations.ts'), 'utf8');
+  readFileSync(join(here, 'useAdvanceCalendarMutations.ts'), 'utf8') +
+  readFileSync(join(here, 'useSettingsMutations.ts'), 'utf8') +
+  readFileSync(join(here, 'useProofBankMutations.ts'), 'utf8');
 
 interface CallbackBlock {
   name: string;

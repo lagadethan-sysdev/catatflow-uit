@@ -181,6 +181,10 @@ test('K-4: seluruh penulis hash memakai kanonikalisasi tunggal', () => {
     'useMasterDataMutations',
     'useInvoiceMutations',
     'useAdvanceCalendarMutations',
+    'useClosingMutations',
+    'useSettingsMutations',
+    'useBudgetMutations',
+    'useProofBankMutations',
   ]
     .map((f) => readFileSync(`${root}/src/context/${f}.ts`, 'utf8'))
     .join('');

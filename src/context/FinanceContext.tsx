@@ -4,7 +4,6 @@ import {
   doc,
   getDoc,
   serverTimestamp,
-  updateDoc,
   writeBatch,
 } from 'firebase/firestore';
 import {
@@ -46,13 +45,7 @@ import {
   MAX_WINDOW_SIZE,
   PAGE_STEP,
 } from '../services/listenerWindow';
-import {
-  buildProofDoc,
-  isDataUrl,
-  isProofRefPath,
-  PROOF_COLLECTION,
-  proofRefPath,
-} from '../services/proofStore';
+
 import {
   buildCadetContactDoc,
   CADET_CONTACT_COLLECTION,
@@ -61,46 +54,34 @@ import {
 } from '../services/cadetContacts';
 import {
   createAuditEntry,
-  getAuditChainHead,
   headOf,
   resetAuditChainHead,
-  setAuditChainHead,
   syncAuditChainHead,
-  withAuditChainLock,
 } from './auditChain';
+
 import {
-  computeClosingDigest,
-} from '../services/integrity';
-import {
-  canPerformAction,
-  canMatchBankStatement,
-  canVerifyBankTransfer,
-  emailToInviteId,
   evaluateCadetClearance,
-  formatIDR,
   getCurrentMonthISO,
   getTodayISO,
-  ParsedBankStatementDraft,
-  validateTransactionProof,
 } from '../utils/financeRules';
 import { buildInitialSeedData, SeedBundle } from '../data/seedData';
 import {
   AccessBlockInfo,
   AppMode,
-  CreateStaffAccountInput,
   FinanceContextValue,
-  SaveMonthlyClosingInput,
-  UpdateTransactionProofInput,
-  UpsertBudgetInput,
 } from './financeContextTypes';
 import { DEMO_STORAGE_ERROR, DEMO_STORAGE_KEY, makeDocId } from './financeContextUtils';
-import { buildAuditLogEntry, fetchAuditChainHead, stageAuditLog } from './auditLogWriter';
+import { buildAuditLogEntry, stageAuditLog } from './auditLogWriter';
 import { useFinanceData } from './useFinanceData';
 import { useAuthBootstrap } from './useAuthBootstrap';
 import { useCashflowMutations } from './useCashflowMutations';
 import { useMasterDataMutations } from './useMasterDataMutations';
 import { useInvoiceMutations } from './useInvoiceMutations';
 import { useAdvanceCalendarMutations } from './useAdvanceCalendarMutations';
+import { useClosingMutations } from './useClosingMutations';
+import { useSettingsMutations } from './useSettingsMutations';
+import { useBudgetMutations } from './useBudgetMutations';
+import { useProofBankMutations } from './useProofBankMutations';
 
 const FinanceContext = createContext<FinanceContextValue | null>(null);
 
@@ -667,513 +648,60 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     appendDemoAudit,
   });
 
-  const upsertBudget = useCallback(
-    async (input: UpsertBudgetInput): Promise<boolean> => {
-      if (!currentUser || !canPerformAction(currentUser.role, 'manage_budgets')) {
-        notifyError('Akses ditolak: hanya Admin atau Bendahara yang dapat mengelola anggaran sekolah.');
-        return false;
-      }
-      const cat = categories.find((c) => c.id === input.categoryId);
-      if (!cat) {
-        notifyError('Kategori anggaran tidak ditemukan.');
-        return false;
-      }
-      if (!Number.isFinite(input.allocatedAmount) || input.allocatedAmount < 0) {
-        notifyError('Nominal pagu anggaran tidak valid.');
-        return false;
-      }
+  const {
+    upsertBudget,
+  } = useBudgetMutations({
+    mode,
+    currentUser,
+    users,
+    cadets,
+    categories,
+    cashflows,
+    invoices,
+    budgets,
+    auditLogs,
+    setBudgets,
+    setAuditLogs,
+    notify,
+    notifyError,
+    persistDemo,
+    appendDemoAudit,
+  });
 
-      const existing = budgets.find(
-        (b) => b.periodMonth === input.periodMonth && b.categoryId === input.categoryId
-      );
-      const id = existing ? existing.id : `bdg-${input.periodMonth}-${input.categoryId}`.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 120);
-      const amount = Math.min(10_000_000_000, Math.max(0, Math.round(input.allocatedAmount)));
-      const notes = input.notes.trim().slice(0, 240);
-      const nowIso = new Date().toISOString();
+  const {
+    createStaffAccount,
+    updateStaffInvite,
+    deleteStaffInvite,
+    updateUserRole,
+  } = useSettingsMutations({
+    mode,
+    currentUser,
+    users,
+    staffInvites,
+    auditLogs,
+    setUsers,
+    setStaffInvites,
+    setAuditLogs,
+    notify,
+    notifyError,
+    persistDemo,
+    appendDemoAudit,
+  });
 
-      if (mode === 'cloud') {
-        try {
-          const batch = writeBatch(db);
-          if (existing) {
-            batch.update(doc(db, 'budgets', id), {
-              allocatedAmount: amount,
-              notes,
-              updatedAt: serverTimestamp(),
-            });
-          } else {
-            batch.set(doc(db, 'budgets', id), {
-              periodMonth: input.periodMonth,
-              categoryId: cat.id,
-              categoryName: cat.name,
-              type: cat.type,
-              allocatedAmount: amount,
-              notes,
-              schoolId: SCHOOL_ID,
-              createdBy: currentUser.uid,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          }
-          const budgetLog = await buildAuditLogEntry(
-            currentUser,
-            'ubah_anggaran',
-            'budget',
-            id,
-            `${existing ? 'Memperbarui' : 'Menetapkan'} pagu anggaran ${cat.name} (${input.periodMonth}) menjadi ${formatIDR(amount)}`,
-            amount
-          );
-          stageAuditLog(batch, budgetLog);
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, existing ? OperationType.UPDATE : OperationType.CREATE, `budgets/${id}`);
-        }
-      } else {
-        const nextBudget: Budget = existing
-          ? { ...existing, allocatedAmount: amount, notes, updatedAt: nowIso }
-          : {
-              id,
-              periodMonth: input.periodMonth,
-              categoryId: cat.id,
-              categoryName: cat.name,
-              type: cat.type,
-              allocatedAmount: amount,
-              notes,
-              schoolId: SCHOOL_ID,
-              createdBy: currentUser.uid,
-              createdAt: nowIso,
-              updatedAt: nowIso,
-            };
-        const nextBudgets = existing
-          ? budgets.map((b) => (b.id === id ? nextBudget : b))
-          : [...budgets, nextBudget];
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'ubah_anggaran',
-          'budget',
-          id,
-          `${existing ? 'Memperbarui' : 'Menetapkan'} pagu anggaran ${cat.name} (${input.periodMonth}) menjadi ${formatIDR(amount)}`,
-          amount
-        );
-        setBudgets(nextBudgets);
-        setAuditLogs(nextLogs);
-        persistDemo({ users, categories, cadets, invoices, cashflows, budgets: nextBudgets, auditLogs: nextLogs });
-      }
-      notify(`Pagu anggaran ${cat.name} berhasil disimpan (${formatIDR(amount)}).`);
-      return true;
-    },
-    [currentUser, categories, budgets, mode, auditLogs, users, cadets, invoices, cashflows, appendDemoAudit, persistDemo, notify, notifyError]
-  );
-
-  const createStaffAccount = useCallback(
-    async (input: CreateStaffAccountInput): Promise<boolean> => {
-      if (!currentUser || !canPerformAction(currentUser.role, 'manage_roles')) {
-        notifyError('Hanya Admin Sistem yang berwenang membuat akun staf baru.');
-        return false;
-      }
-      const displayName = input.displayName.trim().slice(0, 100);
-      const email = input.email.trim().toLowerCase().slice(0, 160);
-      if (displayName.length < 2 || !email.includes('@') || email.length < 5) {
-        notifyError('Isi Nama Lengkap (min 2 karakter) dan alamat Email Google yang valid.');
-        return false;
-      }
-      if (users.some((u) => u.email.toLowerCase() === email)) {
-        notifyError(`Email "${email}" sudah memiliki akun aktif. Ubah perannya langsung pada daftar akun aktif.`);
-        return false;
-      }
-
-      const inviteId = emailToInviteId(email);
-      const nowIso = new Date().toISOString();
-      const newInvite: StaffInvite = {
-        id: inviteId,
-        email,
-        displayName,
-        role: input.role,
-        active: true,
-        claimed: false,
-        claimedByUid: '',
-        schoolId: SCHOOL_ID,
-        createdBy: currentUser.uid,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      };
-
-      if (mode === 'cloud') {
-        try {
-          const batch = writeBatch(db);
-          const { id: _id, ...payload } = newInvite;
-          batch.set(doc(db, 'staffInvites', inviteId), {
-            ...payload,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          const inviteLog = await buildAuditLogEntry(
-            currentUser,
-            'buat_akun',
-            'staffInvite',
-            inviteId,
-            `Membuat akun baru untuk ${displayName} (${email}) dengan peran ${input.role}`,
-            0
-          );
-          stageAuditLog(batch, inviteLog);
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.CREATE, `staffInvites/${inviteId}`);
-        }
-      } else {
-        const nextInvites = [newInvite, ...staffInvites.filter((i) => i.id !== inviteId)];
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'buat_akun',
-          'staffInvite',
-          inviteId,
-          `Membuat akun baru untuk ${displayName} (${email}) dengan peran ${input.role}`,
-          0
-        );
-        setStaffInvites(nextInvites);
-        setAuditLogs(nextLogs);
-        persistDemo({ staffInvites: nextInvites, auditLogs: nextLogs });
-      }
-      notify(`Akun baru untuk ${displayName} (${email}) berhasil dibuat. Saat masuk dengan Google, peran ${input.role.toUpperCase()} akan langsung aktif.`);
-      return true;
-    },
-    [currentUser, users, staffInvites, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
-  );
-
-  const updateStaffInvite = useCallback(
-    async (inviteId: string, role: UserRole, active: boolean): Promise<boolean> => {
-      if (!currentUser || !canPerformAction(currentUser.role, 'manage_roles')) {
-        notifyError('Hanya Admin Sistem yang dapat mengubah pra-registrasi akun.');
-        return false;
-      }
-      const target = staffInvites.find((i) => i.id === inviteId);
-      if (!target) return false;
-
-      if (mode === 'cloud') {
-        try {
-          await updateDoc(doc(db, 'staffInvites', inviteId), {
-            role,
-            active,
-            updatedAt: serverTimestamp(),
-          });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `staffInvites/${inviteId}`);
-        }
-      } else {
-        const nextInvites = staffInvites.map((i) =>
-          i.id === inviteId ? { ...i, role, active, updatedAt: new Date().toISOString() } : i
-        );
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'ubah_peran',
-          'staffInvite',
-          inviteId,
-          `Memperbarui akun pra-registrasi ${target.displayName} (${target.email}) menjadi ${role} (${active ? 'Aktif' : 'Nonaktif'})`,
-          0
-        );
-        setStaffInvites(nextInvites);
-        setAuditLogs(nextLogs);
-        persistDemo({ staffInvites: nextInvites, auditLogs: nextLogs });
-      }
-      notify(`Pengaturan akun pra-registrasi ${target.displayName} diperbarui.`);
-      return true;
-    },
-    [currentUser, staffInvites, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
-  );
-
-  const deleteStaffInvite = useCallback(
-    async (inviteId: string): Promise<boolean> => {
-      if (!currentUser || !canPerformAction(currentUser.role, 'manage_roles')) {
-        notifyError('Hanya Admin Sistem yang dapat menghapus akun pra-registrasi.');
-        return false;
-      }
-      const target = staffInvites.find((i) => i.id === inviteId);
-      if (!target) return false;
-
-      if (mode === 'cloud') {
-        try {
-          const entry = await buildAuditLogEntry(
-            currentUser,
-            'buat_akun',
-            'staffInvite',
-            inviteId,
-            `Membatalkan akun pra-registrasi ${target.displayName} (${target.email})`,
-            0
-          );
-          const batch = writeBatch(db);
-          batch.delete(doc(db, 'staffInvites', inviteId));
-          stageAuditLog(batch, entry);
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.DELETE, `staffInvites/${inviteId}`);
-        }
-      } else {
-        const nextInvites = staffInvites.filter((i) => i.id !== inviteId);
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'buat_akun',
-          'staffInvite',
-          inviteId,
-          `Membatalkan akun pra-registrasi ${target.displayName} (${target.email})`,
-          0
-        );
-        setStaffInvites(nextInvites);
-        setAuditLogs(nextLogs);
-        persistDemo({ staffInvites: nextInvites, auditLogs: nextLogs });
-      }
-      notify(`Akun pra-registrasi ${target.email} telah dihapus.`);
-      return true;
-    },
-    [currentUser, staffInvites, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
-  );
-
-  const updateUserRole = useCallback(
-    async (targetUid: string, role: UserRole, active: boolean): Promise<boolean> => {
-      if (!currentUser || !canPerformAction(currentUser.role, 'manage_roles')) {
-        notifyError('Hanya Admin Sistem yang berwenang mengatur hak akses staf.');
-        return false;
-      }
-      const target = users.find((u) => u.uid === targetUid);
-      if (!target) return false;
-
-      if (mode === 'cloud') {
-        try {
-          const batch = writeBatch(db);
-          batch.update(doc(db, 'users', targetUid), {
-            role,
-            active,
-            updatedAt: serverTimestamp(),
-          });
-          const roleLog = await buildAuditLogEntry(
-            currentUser,
-            'ubah_peran',
-            'user',
-            targetUid,
-            `Mengubah peran ${target.displayName} (${target.email}) menjadi ${role} (${active ? 'Aktif' : 'Nonaktif'})`,
-            0
-          );
-          stageAuditLog(batch, roleLog);
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `users/${targetUid}`);
-        }
-      } else {
-        const nextUsers = users.map((u) =>
-          u.uid === targetUid ? { ...u, role, active, updatedAt: new Date().toISOString() } : u
-        );
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'ubah_peran',
-          'user',
-          targetUid,
-          `Mengubah peran ${target.displayName} menjadi ${role} (${active ? 'Aktif' : 'Nonaktif'})`,
-          0
-        );
-        setUsers(nextUsers);
-        setAuditLogs(nextLogs);
-        persistDemo({ users: nextUsers, auditLogs: nextLogs });
-      }
-      notify(`Hak akses ${target.displayName} diperbarui.`);
-      return true;
-    },
-    [currentUser, users, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
-  );
-
-  const saveMonthlyClosing = useCallback(
-    async (input: SaveMonthlyClosingInput): Promise<MonthlyClosing | null> => {
-      if (!currentUser || !canPerformAction(currentUser.role, 'record_cashflow')) {
-        notifyError('Hanya Bendahara Sekolah yang berwenang melaksanakan tutup buku bulanan & rekonsiliasi.');
-        return null;
-      }
-      const existing = monthlyClosings.find((c) => c.periodMonth === input.periodMonth);
-      if (existing && existing.status === 'closed') {
-        notifyError(`Periode ${input.periodMonth} sudah ditutup buku secara resmi dan terkunci.`);
-        return null;
-      }
-
-      const bookCashBalance = Math.round(input.bookCashBalance);
-      const physicalCashCount = Math.max(0, Math.round(input.physicalCashCount));
-      const cashVariance = physicalCashCount - bookCashBalance;
-      const bookBankBalance = Math.round(input.bookBankBalance);
-      const bankStatementBalance = Math.round(input.bankStatementBalance);
-      const bankVariance = bankStatementBalance - bookBankBalance;
-      const varianceNotes = input.varianceNotes.trim().slice(0, 500);
-
-      if (input.status === 'closed' && (cashVariance !== 0 || bankVariance !== 0) && varianceNotes.length < 5) {
-        notifyError('Terdapat selisih kas atau bank. Wajib mengisi penjelasan selisih (minimal 5 karakter) sebelum tutup buku.');
-        return null;
-      }
-
-      const id = existing ? existing.id : `close-${input.periodMonth}`;
-      const nowIso = new Date().toISOString();
-      // Diisi ulang dengan jangkar + digest saat periode berpindah ke `closed`,
-      // baik di jalur cloud maupun demo, agar nilai yang dikembalikan ke UI
-      // sudah membawa sidik yang sama dengan yang tersimpan.
-      let finalRecord: MonthlyClosing;
-      const record: MonthlyClosing = {
-        id,
-        periodMonth: input.periodMonth,
-        closingDate: input.closingDate || getTodayISO(),
-        bookCashBalance,
-        physicalCashCount,
-        cashVariance,
-        bookBankBalance,
-        bankStatementBalance,
-        bankVariance,
-        varianceNotes,
-        status: input.status,
-        principalName: (input.principalName.trim() || 'Capt. Hendra L. Ndoen, M.Mar').slice(0, 100),
-        treasurerName: (input.treasurerName.trim() || currentUser.displayName).slice(0, 100),
-        schoolId: SCHOOL_ID,
-        createdBy: existing?.createdBy ?? currentUser.uid,
-        createdAt: existing?.createdAt ?? nowIso,
-        updatedAt: nowIso,
-      };
-
-      if (mode === 'cloud') {
-        try {
-          const isClosingNow = record.status === 'closed';
-          const amount = Math.abs(cashVariance) + Math.abs(bankVariance);
-
-          // Opsi 2: jangkar rantai + sidik isi harus diketahui SEBELUM dokumen
-          // closing ditulis, karena keduanya disimpan di dalam dokumen closing
-          // itu sendiri. Satu lock menjamin head tidak berubah di tengah jalan.
-          const staged = await withAuditChainLock(async () => {
-            if (!getAuditChainHead()) {
-              setAuditChainHead(await fetchAuditChainHead());
-            }
-            const head = getAuditChainHead();
-            const anchorId = head?.id ?? '';
-            const anchorHash = head?.hash ?? '';
-
-            // Digest hanya dihitung sekali, saat periode berpindah ke `closed`.
-            // Draft tidak punya digest agar bisa terus diubah tanpa alarm palsu.
-            const digest = isClosingNow
-              ? await computeClosingDigest({
-                  ...record,
-                  auditChainHeadId: anchorId,
-                  auditChainHeadHash: anchorHash,
-                })
-              : '';
-
-            const summary =
-              `${isClosingNow ? 'Menutup buku resmi' : 'Menyimpan draft rekonsiliasi'} periode ${record.periodMonth} ` +
-              `(Selisih kas: ${formatIDR(cashVariance)}, bank: ${formatIDR(bankVariance)})` +
-              (isClosingNow ? ` | Sidik isi: ${digest}` : '');
-
-            const entry = await createAuditEntry({
-              logId: makeDocId('log'),
-              actor: currentUser,
-              action: 'tutup_buku',
-              entityType: 'monthlyClosing',
-              entityId: id,
-              summary,
-              amount,
-              prevLogId: anchorId,
-              prevHash: anchorHash,
-              schoolId: SCHOOL_ID,
-              createdAt: serverTimestamp(),
-            });
-            // Majukan kepala secara optimistis; reporter mereset bila commit gagal.
-            setAuditChainHead({ id: entry.logId, hash: entry.integrityHash });
-            return { entry, anchorId, anchorHash, digest };
-          });
-
-          const closingFields: Record<string, unknown> = {
-            closingDate: record.closingDate,
-            bookCashBalance: record.bookCashBalance,
-            physicalCashCount: record.physicalCashCount,
-            cashVariance: record.cashVariance,
-            bookBankBalance: record.bookBankBalance,
-            bankStatementBalance: record.bankStatementBalance,
-            bankVariance: record.bankVariance,
-            varianceNotes: record.varianceNotes,
-            status: record.status,
-            principalName: record.principalName,
-            treasurerName: record.treasurerName,
-            updatedAt: serverTimestamp(),
-          };
-          if (isClosingNow) {
-            closingFields.auditChainHeadId = staged.anchorId;
-            closingFields.auditChainHeadHash = staged.anchorHash;
-            closingFields.contentDigest = staged.digest;
-            finalRecord = {
-              ...record,
-              auditChainHeadId: staged.anchorId,
-              auditChainHeadHash: staged.anchorHash,
-              contentDigest: staged.digest,
-            };
-          } else {
-            finalRecord = record;
-          }
-
-          const batch = writeBatch(db);
-          if (existing) {
-            batch.update(doc(db, 'monthlyClosings', id), closingFields);
-          } else {
-            batch.set(doc(db, 'monthlyClosings', id), {
-              ...closingFields,
-              periodMonth: record.periodMonth,
-              schoolId: SCHOOL_ID,
-              createdBy: record.createdBy,
-              createdAt: serverTimestamp(),
-            });
-          }
-          stageAuditLog(batch, {
-            logId: staged.entry.logId,
-            data: staged.entry.data,
-            prevLogId: staged.anchorId,
-            prevHash: staged.anchorHash,
-          });
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, `monthlyClosings/${id}`);
-        }
-      } else {
-        // Mode demo memakai kepala rantai dari log yang sudah dimuat, sama
-        // seperti jalur cloud, agar PDF berita acara juga membawa jangkar.
-        const demoHead = headOf(auditLogs);
-        const demoAnchorId = demoHead?.id ?? '';
-        const demoAnchorHash = demoHead?.hash ?? '';
-        const isClosingNow = record.status === 'closed';
-        const demoDigest = isClosingNow
-          ? await computeClosingDigest({
-              ...record,
-              auditChainHeadId: demoAnchorId,
-              auditChainHeadHash: demoAnchorHash,
-            })
-          : '';
-        finalRecord = isClosingNow
-          ? {
-              ...record,
-              auditChainHeadId: demoAnchorId,
-              auditChainHeadHash: demoAnchorHash,
-              contentDigest: demoDigest,
-            }
-          : record;
-        const nextClosings = existing
-          ? monthlyClosings.map((c) => (c.id === id ? finalRecord : c))
-          : [finalRecord, ...monthlyClosings];
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'tutup_buku',
-          'monthlyClosing',
-          id,
-          `${isClosingNow ? 'Menutup buku resmi' : 'Menyimpan draft rekonsiliasi'} periode ${record.periodMonth} (Selisih kas: ${formatIDR(cashVariance)}, bank: ${formatIDR(bankVariance)})${isClosingNow ? ` | Sidik isi: ${demoDigest}` : ''}`,
-          Math.abs(cashVariance) + Math.abs(bankVariance)
-        );
-        setMonthlyClosings(nextClosings);
-        setAuditLogs(nextLogs);
-        persistDemo({ monthlyClosings: nextClosings, auditLogs: nextLogs });
-      }
-      notify(
-        record.status === 'closed'
-          ? `Tutup buku periode ${record.periodMonth} resmi dikunci. Berita Acara Pemeriksaan Kas siap dicetak.`
-          : `Draft pemeriksaan kas & rekonsiliasi periode ${record.periodMonth} tersimpan.`
-      );
-      return finalRecord;
-    },
-    [currentUser, monthlyClosings, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
-  );
+  const {
+    saveMonthlyClosing,
+  } = useClosingMutations({
+    mode,
+    currentUser,
+    monthlyClosings,
+    auditLogs,
+    setMonthlyClosings,
+    setAuditLogs,
+    notify,
+    notifyError,
+    persistDemo,
+    appendDemoAudit,
+  });
 
   const {
     createCashAdvance,
@@ -1201,664 +729,28 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     appendDemoAudit,
   });
 
-  const updateTransactionProof = useCallback(
-    async (txId: string, input: UpdateTransactionProofInput): Promise<boolean> => {
-      if (!currentUser || !canPerformAction(currentUser.role, 'record_cashflow')) {
-        notifyError('Hanya Bendahara Sekolah yang berwenang memperbarui lampiran bukti transaksi.');
-        return false;
-      }
-      const target = cashflows.find((t) => t.id === txId);
-      if (!target) return false;
-
-      if (
-        target.bankReconciled &&
-        (target.paymentMethod === 'transfer' || target.paymentMethod === 'qris') &&
-        input.proofStatus !== 'ada_bukti'
-      ) {
-        notifyError(
-          'Transaksi transfer ini sudah diverifikasi bank. Lepas verifikasi bank terlebih dahulu sebelum menghapus bukti transfer.'
-        );
-        return false;
-      }
-
-      const proofCheck = validateTransactionProof({
-        paymentMethod: target.paymentMethod,
-        proofStatus: input.proofStatus,
-        // Bila pengguna menyimpan ulang tanpa mengganti gambar, rujukan bukti
-        // yang sudah tersimpan dipakai sebagai dasar validasi.
-        proofDataUrl: input.proofDataUrl || target.proofRefPath || target.proofDataUrl,
-        proofReason: input.proofReason,
-      });
-      if (!proofCheck.valid) {
-        notifyError(proofCheck.error ?? 'Lampiran bukti tidak valid.');
-        return false;
-      }
-
-      const proofInputUrl = input.proofDataUrl.trim();
-      // Bukti baru (data URL dari form) disimpan ke dokumen terpisah. Kalau
-      // pengguna hanya menyimpan ulang tanpa mengganti gambar, rujukan lama
-      // dipertahankan supaya tidak perlu menulis ulang.
-      const storeProofInCloud =
-        mode === 'cloud' && input.proofStatus === 'ada_bukti' && isDataUrl(proofInputUrl);
-      const keepExistingRef =
-        input.proofStatus === 'ada_bukti' && !storeProofInCloud && isProofRefPath(target.proofRefPath);
-
-      const proofDataUrl =
-        input.proofStatus === 'ada_bukti' && !storeProofInCloud ? proofInputUrl : '';
-      const proofFileName = input.proofStatus === 'ada_bukti' ? input.proofFileName.trim().slice(0, 120) : '';
-      const proofReason = input.proofStatus === 'tanpa_bukti' ? input.proofReason.trim().slice(0, 200) : '';
-      const proofRefPathValue = storeProofInCloud
-        ? proofRefPath(txId)
-        : keepExistingRef
-          ? (target.proofRefPath ?? '')
-          : '';
-      const dropExistingProof =
-        mode === 'cloud' && input.proofStatus !== 'ada_bukti' && isProofRefPath(target.proofRefPath);
-      const nowIso = new Date().toISOString();
-
-      const summaryText =
-        input.proofStatus === 'ada_bukti'
-          ? `Melampirkan bukti kuitansi/transfer (${proofFileName || 'foto'}) pada ${target.referenceNo}`
-          : `Menandai ${target.referenceNo} sebagai Tanpa Bukti (SPJ): ${proofReason}`;
-
-      if (mode === 'cloud') {
-        try {
-          const batch = writeBatch(db);
-          batch.update(doc(db, 'cashflows', txId), {
-            proofStatus: input.proofStatus,
-            proofDataUrl,
-            proofRefPath: proofRefPathValue,
-            proofFileName,
-            proofReason,
-            updatedAt: serverTimestamp(),
-          });
-          if (storeProofInCloud) {
-            batch.set(doc(db, PROOF_COLLECTION, txId), {
-              ...buildProofDoc({
-                dataUrl: proofInputUrl,
-                fileName: proofFileName,
-                uploadedBy: currentUser.uid,
-              }),
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          } else if (dropExistingProof) {
-            batch.delete(doc(db, PROOF_COLLECTION, txId));
-          }
-          const proofLog = await buildAuditLogEntry(
-            currentUser,
-            'unggah_bukti',
-            'cashflow',
-            txId,
-            summaryText,
-            target.amount
-          );
-          stageAuditLog(batch, proofLog);
-          await batch.commit();
-        } catch (err) {
-          // Batch atomik: dokumen transaksi dan dokumen bukti tersimpan
-          // atau gagal bersama-sama, tidak ada keadaan setengah jadi.
-          handleFirestoreError(err, OperationType.UPDATE, `cashflows/${txId}`);
-        }
-      } else {
-        const nextCashflows = cashflows.map((t) =>
-          t.id === txId
-            ? { ...t, proofStatus: input.proofStatus, proofDataUrl, proofRefPath: '', proofFileName, proofReason, updatedAt: nowIso }
-            : t
-        );
-        const nextLogs = await appendDemoAudit(auditLogs, 'unggah_bukti', 'cashflow', txId, summaryText, target.amount);
-        setCashflows(nextCashflows);
-        setAuditLogs(nextLogs);
-        persistDemo({ cashflows: nextCashflows, auditLogs: nextLogs });
-      }
-
-      notify(
-        input.proofStatus === 'ada_bukti'
-          ? `Bukti transaksi ${target.referenceNo} berhasil dilampirkan.`
-          : `Transaksi ${target.referenceNo} ditandai Tanpa Bukti (terpantau di SPJ).`
-      );
-      return true;
-    },
-    [currentUser, cashflows, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
-  );
-
-  const toggleBankReconciled = useCallback(
-    async (txId: string, reconciled: boolean, bankStatementRef?: string): Promise<boolean> => {
-      if (!currentUser || !canPerformAction(currentUser.role, 'record_cashflow')) {
-        notifyError('Hanya Bendahara Sekolah yang berwenang memverifikasi mutasi transfer bank.');
-        return false;
-      }
-      const target = cashflows.find((t) => t.id === txId);
-      if (!target) return false;
-
-      if (reconciled) {
-        const check = canVerifyBankTransfer(target);
-        if (!check.ok) {
-          notifyError(check.error ?? 'Bukti transfer wajib dilampirkan sebelum verifikasi bank.');
-          return false;
-        }
-        const linkedStatement = bankStatements.find((s) => s.matchedCashflowId === txId);
-        if (linkedStatement) {
-          const matchCheck = canMatchBankStatement(linkedStatement, target);
-          if (!matchCheck.ok) {
-            notifyError(matchCheck.error ?? 'Mutasi bank dan transaksi tidak dapat dicocokkan.');
-            return false;
-          }
-        }
-      }
-
-      const today = getTodayISO();
-      const nowIso = new Date().toISOString();
-      const refVal = reconciled ? (bankStatementRef?.trim() || target.bankStatementRef || `VER-${target.referenceNo}`).slice(0, 80) : '';
-      const reconAt = reconciled ? today : '';
-      const reconBy = reconciled ? currentUser.displayName : '';
-      const summaryText = reconciled
-        ? `Memverifikasi transfer ${target.referenceNo} sesuai mutasi bank (${refVal})`
-        : `Melepas status verifikasi bank pada ${target.referenceNo}`;
-
-      // Also unlink any bankStatement pointing to this tx if unreconciling
-      const linkedStmts = !reconciled ? bankStatements.filter((s) => s.matchedCashflowId === txId) : [];
-
-      if (mode === 'cloud') {
-        try {
-          const batch = writeBatch(db);
-          batch.update(doc(db, 'cashflows', txId), {
-            bankReconciled: reconciled,
-            bankStatementRef: refVal,
-            bankReconciledAt: reconAt,
-            bankReconciledBy: reconBy,
-            updatedAt: serverTimestamp(),
-          });
-          for (const st of linkedStmts) {
-            batch.update(doc(db, 'bankStatements', st.id), {
-              matchedCashflowId: '',
-              updatedAt: serverTimestamp(),
-            });
-          }
-          const reconLog = await buildAuditLogEntry(
-            currentUser,
-            'rekonsiliasi_bank',
-            'cashflow',
-            txId,
-            summaryText,
-            target.amount
-          );
-          stageAuditLog(batch, reconLog);
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `cashflows/${txId}`);
-        }
-      } else {
-        const nextCashflows = cashflows.map((t) =>
-          t.id === txId
-            ? {
-                ...t,
-                bankReconciled: reconciled,
-                bankStatementRef: refVal,
-                bankReconciledAt: reconAt,
-                bankReconciledBy: reconBy,
-                updatedAt: nowIso,
-              }
-            : t
-        );
-        const nextStatements =
-          linkedStmts.length > 0
-            ? bankStatements.map((s) =>
-                s.matchedCashflowId === txId ? { ...s, matchedCashflowId: '', updatedAt: nowIso } : s
-              )
-            : bankStatements;
-        const nextLogs = await appendDemoAudit(auditLogs, 'rekonsiliasi_bank', 'cashflow', txId, summaryText, target.amount);
-        setCashflows(nextCashflows);
-        if (linkedStmts.length > 0) setBankStatements(nextStatements);
-        setAuditLogs(nextLogs);
-        persistDemo({ cashflows: nextCashflows, bankStatements: nextStatements, auditLogs: nextLogs });
-      }
-
-      notify(
-        reconciled
-          ? `Transfer ${target.referenceNo} berhasil diverifikasi cocok dengan mutasi bank.`
-          : `Status verifikasi bank untuk ${target.referenceNo} dilepas.`
-      );
-      return true;
-    },
-    [currentUser, cashflows, bankStatements, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
-  );
-
-  const addBankStatementMutations = useCallback(
-    async (items: ParsedBankStatementDraft[]): Promise<number> => {
-      if (!currentUser || !canPerformAction(currentUser.role, 'record_cashflow')) {
-        notifyError('Hanya Bendahara Sekolah yang berwenang menginput mutasi rekening koran bank.');
-        return 0;
-      }
-      if (items.length === 0) return 0;
-
-      const nowIso = new Date().toISOString();
-      const created: BankStatementMutation[] = items.map((item) => ({
-        id: makeDocId('stmt'),
-        date: item.date,
-        periodMonth: item.periodMonth || item.date.slice(0, 7),
-        fundSourceId: item.fundSourceId,
-        fundSourceName: item.fundSourceName,
-        type: item.type,
-        amount: Math.round(item.amount),
-        description: item.description.trim().slice(0, 240),
-        statementRef: item.statementRef.trim().slice(0, 80),
-        matchedCashflowId: '',
-        schoolId: SCHOOL_ID,
-        createdBy: currentUser.uid,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      }));
-
-      const totalNominal = created.reduce((sum, s) => sum + s.amount, 0);
-      const summaryText = `Mengimpor ${created.length} baris mutasi rekening koran bank (${created[0].fundSourceName}) untuk rekonsiliasi mingguan`;
-
-      if (mode === 'cloud') {
-        try {
-          const batch = writeBatch(db);
-          for (const st of created) {
-            const { id: stId, ...payload } = st;
-            batch.set(doc(db, 'bankStatements', stId), {
-              ...payload,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          }
-          const importLog = await buildAuditLogEntry(
-            currentUser,
-            'rekonsiliasi_bank',
-            'bankStatement',
-            created[0].id,
-            summaryText,
-            totalNominal
-          );
-          stageAuditLog(batch, importLog);
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.CREATE, 'bankStatements');
-        }
-      } else {
-        const nextStatements = [...created, ...bankStatements];
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'rekonsiliasi_bank',
-          'bankStatement',
-          created[0].id,
-          summaryText,
-          totalNominal
-        );
-        setBankStatements(nextStatements);
-        setAuditLogs(nextLogs);
-        persistDemo({ bankStatements: nextStatements, auditLogs: nextLogs });
-      }
-
-      notify(`${created.length} baris mutasi rekening koran berhasil ditambahkan.`);
-      return created.length;
-    },
-    [currentUser, bankStatements, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
-  );
-
-  const matchBankStatementToCashflow = useCallback(
-    async (statementId: string, cashflowId: string): Promise<boolean> => {
-      if (!currentUser || !canPerformAction(currentUser.role, 'record_cashflow')) {
-        notifyError('Hanya Bendahara Sekolah yang berwenang mencocokkan mutasi rekening koran.');
-        return false;
-      }
-      const stmt = bankStatements.find((s) => s.id === statementId);
-      const tx = cashflows.find((t) => t.id === cashflowId);
-      if (!stmt || !tx) {
-        notifyError('Data mutasi rekening koran atau transaksi buku bank tidak ditemukan.');
-        return false;
-      }
-      const check = canVerifyBankTransfer(tx);
-      if (!check.ok) {
-        notifyError(check.error ?? 'Bukti transfer wajib dilampirkan terlebih dahulu sebelum pencocokan rekening koran.');
-        return false;
-      }
-      const matchCheck = canMatchBankStatement(stmt, tx);
-      if (!matchCheck.ok) {
-        notifyError(matchCheck.error ?? 'Mutasi bank dan transaksi tidak dapat dicocokkan.');
-        return false;
-      }
-
-      const today = getTodayISO();
-      const nowIso = new Date().toISOString();
-      const summaryText = `Mencocokkan mutasi rek. koran ${stmt.statementRef} (${formatIDR(stmt.amount)}) dengan buku bank ${tx.referenceNo}`;
-
-      if (mode === 'cloud') {
-        try {
-          const batch = writeBatch(db);
-          batch.update(doc(db, 'bankStatements', statementId), {
-            matchedCashflowId: cashflowId,
-            updatedAt: serverTimestamp(),
-          });
-          batch.update(doc(db, 'cashflows', cashflowId), {
-            bankReconciled: true,
-            bankStatementRef: stmt.statementRef,
-            bankReconciledAt: today,
-            bankReconciledBy: currentUser.displayName,
-            updatedAt: serverTimestamp(),
-          });
-          const matchLog = await buildAuditLogEntry(
-            currentUser,
-            'rekonsiliasi_bank',
-            'bankStatement',
-            statementId,
-            summaryText,
-            stmt.amount
-          );
-          stageAuditLog(batch, matchLog);
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `bankStatements/${statementId}`);
-        }
-      } else {
-        const nextStatements = bankStatements.map((s) =>
-          s.id === statementId ? { ...s, matchedCashflowId: cashflowId, updatedAt: nowIso } : s
-        );
-        const nextCashflows = cashflows.map((t) =>
-          t.id === cashflowId
-            ? {
-                ...t,
-                bankReconciled: true,
-                bankStatementRef: stmt.statementRef,
-                bankReconciledAt: today,
-                bankReconciledBy: currentUser.displayName,
-                updatedAt: nowIso,
-              }
-            : t
-        );
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'rekonsiliasi_bank',
-          'bankStatement',
-          statementId,
-          summaryText,
-          stmt.amount
-        );
-        setBankStatements(nextStatements);
-        setCashflows(nextCashflows);
-        setAuditLogs(nextLogs);
-        persistDemo({ bankStatements: nextStatements, cashflows: nextCashflows, auditLogs: nextLogs });
-      }
-
-      notify(`Mutasi ${stmt.statementRef} berhasil dicocokkan dengan ${tx.referenceNo}.`);
-      return true;
-    },
-    [currentUser, bankStatements, cashflows, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
-  );
-
-  const matchAllBankSuggestions = useCallback(
-    async (pairs: Array<{ statementId: string; cashflowId: string }>): Promise<number> => {
-      if (!currentUser || !canPerformAction(currentUser.role, 'record_cashflow')) {
-        notifyError('Hanya Bendahara Sekolah yang berwenang mencocokkan mutasi rekening koran.');
-        return 0;
-      }
-      const validated: Array<{ stmt: BankStatementMutation; tx: Cashflow }> = [];
-      const seenStatements = new Set<string>();
-      const seenCashflows = new Set<string>();
-      for (const pair of pairs) {
-        const stmt = bankStatements.find((s) => s.id === pair.statementId);
-        const tx = cashflows.find((t) => t.id === pair.cashflowId);
-        if (!stmt || !tx) {
-          notifyError('Data mutasi rekening koran atau transaksi buku bank tidak ditemukan.');
-          return 0;
-        }
-        if (seenStatements.has(stmt.id) || seenCashflows.has(tx.id)) {
-          notifyError('Saran pencocokan berisi mutasi atau transaksi yang sama lebih dari sekali.');
-          return 0;
-        }
-        const proof = canVerifyBankTransfer(tx);
-        if (!proof.ok) {
-          notifyError(
-            proof.error ??
-              'Bukti transfer wajib dilampirkan terlebih dahulu sebelum pencocokan rekening koran.'
-          );
-          return 0;
-        }
-        const matchCheck = canMatchBankStatement(stmt, tx);
-        if (!matchCheck.ok) {
-          notifyError(matchCheck.error ?? 'Mutasi bank dan transaksi tidak dapat dicocokkan.');
-          return 0;
-        }
-        seenStatements.add(stmt.id);
-        seenCashflows.add(tx.id);
-        validated.push({ stmt, tx });
-      }
-      if (validated.length === 0) return 0;
-
-      const today = getTodayISO();
-      const nowIso = new Date().toISOString();
-
-      if (mode === 'cloud') {
-        try {
-          const batch = writeBatch(db);
-          for (const { stmt, tx } of validated) {
-            batch.update(doc(db, 'bankStatements', stmt.id), {
-              matchedCashflowId: tx.id,
-              updatedAt: serverTimestamp(),
-            });
-            batch.update(doc(db, 'cashflows', tx.id), {
-              bankReconciled: true,
-              bankStatementRef: stmt.statementRef,
-              bankReconciledAt: today,
-              bankReconciledBy: currentUser.displayName,
-              updatedAt: serverTimestamp(),
-            });
-            const matchLog = await buildAuditLogEntry(
-              currentUser,
-              'rekonsiliasi_bank',
-              'bankStatement',
-              stmt.id,
-              `Mencocokkan mutasi rek. koran ${stmt.statementRef} (${formatIDR(stmt.amount)}) dengan buku bank ${tx.referenceNo}`,
-              stmt.amount
-            );
-            stageAuditLog(batch, matchLog);
-          }
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, 'bankStatements');
-          return 0;
-        }
-      } else {
-        const statementById = new Map(validated.map((v) => [v.stmt.id, v]));
-        const cashflowById = new Map(validated.map((v) => [v.tx.id, v]));
-        const nextStatements = bankStatements.map((s) => {
-          const match = statementById.get(s.id);
-          return match ? { ...s, matchedCashflowId: match.tx.id, updatedAt: nowIso } : s;
-        });
-        const nextCashflows = cashflows.map((t) => {
-          const match = cashflowById.get(t.id);
-          return match
-            ? {
-                ...t,
-                bankReconciled: true,
-                bankStatementRef: match.stmt.statementRef,
-                bankReconciledAt: today,
-                bankReconciledBy: currentUser.displayName,
-                updatedAt: nowIso,
-              }
-            : t;
-        });
-        let nextLogs = auditLogs;
-        for (const { stmt, tx } of validated) {
-          nextLogs = await appendDemoAudit(
-            nextLogs,
-            'rekonsiliasi_bank',
-            'bankStatement',
-            stmt.id,
-            `Mencocokkan mutasi rek. koran ${stmt.statementRef} (${formatIDR(stmt.amount)}) dengan buku bank ${tx.referenceNo}`,
-            stmt.amount
-          );
-        }
-        setBankStatements(nextStatements);
-        setCashflows(nextCashflows);
-        setAuditLogs(nextLogs);
-        persistDemo({ bankStatements: nextStatements, cashflows: nextCashflows, auditLogs: nextLogs });
-      }
-
-      notify(`${validated.length} mutasi berhasil dicocokkan.`);
-      return validated.length;
-    },
-    [currentUser, bankStatements, cashflows, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
-  );
-
-  const unmatchBankStatement = useCallback(
-    async (statementId: string): Promise<boolean> => {
-      if (!currentUser || !canPerformAction(currentUser.role, 'record_cashflow')) {
-        notifyError('Hanya Bendahara Sekolah yang berwenang melepas pencocokan mutasi bank.');
-        return false;
-      }
-      const stmt = bankStatements.find((s) => s.id === statementId);
-      if (!stmt || !stmt.matchedCashflowId) return false;
-      const linkedTxId = stmt.matchedCashflowId;
-      const linkedTx = cashflows.find((t) => t.id === linkedTxId);
-      const nowIso = new Date().toISOString();
-      const summaryText = `Melepas pencocokan mutasi rek. koran ${stmt.statementRef} dari buku bank ${linkedTx?.referenceNo || linkedTxId}`;
-
-      if (mode === 'cloud') {
-        try {
-          const batch = writeBatch(db);
-          batch.update(doc(db, 'bankStatements', statementId), {
-            matchedCashflowId: '',
-            updatedAt: serverTimestamp(),
-          });
-          if (linkedTx) {
-            batch.update(doc(db, 'cashflows', linkedTxId), {
-              bankReconciled: false,
-              bankStatementRef: '',
-              bankReconciledAt: '',
-              bankReconciledBy: '',
-              updatedAt: serverTimestamp(),
-            });
-          }
-          const unmatchLog = await buildAuditLogEntry(
-            currentUser,
-            'rekonsiliasi_bank',
-            'bankStatement',
-            statementId,
-            summaryText,
-            stmt.amount
-          );
-          stageAuditLog(batch, unmatchLog);
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `bankStatements/${statementId}`);
-        }
-      } else {
-        const nextStatements = bankStatements.map((s) =>
-          s.id === statementId ? { ...s, matchedCashflowId: '', updatedAt: nowIso } : s
-        );
-        const nextCashflows = linkedTx
-          ? cashflows.map((t) =>
-              t.id === linkedTxId
-                ? {
-                    ...t,
-                    bankReconciled: false,
-                    bankStatementRef: '',
-                    bankReconciledAt: '',
-                    bankReconciledBy: '',
-                    updatedAt: nowIso,
-                  }
-                : t
-            )
-          : cashflows;
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'rekonsiliasi_bank',
-          'bankStatement',
-          statementId,
-          summaryText,
-          stmt.amount
-        );
-        setBankStatements(nextStatements);
-        setCashflows(nextCashflows);
-        setAuditLogs(nextLogs);
-        persistDemo({ bankStatements: nextStatements, cashflows: nextCashflows, auditLogs: nextLogs });
-      }
-
-      notify(`Pencocokan mutasi ${stmt.statementRef} dilepas.`);
-      return true;
-    },
-    [currentUser, bankStatements, cashflows, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
-  );
-
-  const deleteBankStatementMutation = useCallback(
-    async (statementId: string): Promise<boolean> => {
-      if (!currentUser || !canPerformAction(currentUser.role, 'record_cashflow')) {
-        notifyError('Hanya Bendahara Sekolah yang berwenang menghapus baris mutasi rekening koran.');
-        return false;
-      }
-      const stmt = bankStatements.find((s) => s.id === statementId);
-      if (!stmt) return false;
-      const linkedTx = stmt.matchedCashflowId ? cashflows.find((t) => t.id === stmt.matchedCashflowId) : undefined;
-      const nowIso = new Date().toISOString();
-
-      if (mode === 'cloud') {
-        try {
-          const entry = await buildAuditLogEntry(
-            currentUser,
-            'rekonsiliasi_bank',
-            'bankStatement',
-            statementId,
-            linkedTx
-              ? `Menghapus baris mutasi ${stmt.statementRef} dan melepas verifikasi bank transaksi ${linkedTx.referenceNo}`
-              : `Menghapus baris mutasi rekening koran ${stmt.statementRef}`,
-            stmt.amount
-          );
-          const batch = writeBatch(db);
-          if (linkedTx) {
-            batch.update(doc(db, 'cashflows', linkedTx.id), {
-              bankReconciled: false,
-              bankStatementRef: '',
-              bankReconciledAt: '',
-              bankReconciledBy: '',
-              updatedAt: serverTimestamp(),
-            });
-          }
-          batch.delete(doc(db, 'bankStatements', statementId));
-          stageAuditLog(batch, entry);
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.DELETE, `bankStatements/${statementId}`);
-        }
-      } else {
-        const nextStatements = bankStatements.filter((s) => s.id !== statementId);
-        const nextCashflows = linkedTx
-          ? cashflows.map((t) =>
-              t.id === linkedTx.id
-                ? {
-                    ...t,
-                    bankReconciled: false,
-                    bankStatementRef: '',
-                    bankReconciledAt: '',
-                    bankReconciledBy: '',
-                    updatedAt: nowIso,
-                  }
-                : t
-            )
-          : cashflows;
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'rekonsiliasi_bank',
-          'bankStatement',
-          statementId,
-          linkedTx
-            ? `Menghapus baris mutasi ${stmt.statementRef} dan melepas verifikasi bank transaksi ${linkedTx.referenceNo}`
-            : `Menghapus baris mutasi rekening koran ${stmt.statementRef}`,
-          stmt.amount
-        );
-        setBankStatements(nextStatements);
-        setCashflows(nextCashflows);
-        setAuditLogs(nextLogs);
-        persistDemo({ bankStatements: nextStatements, cashflows: nextCashflows, auditLogs: nextLogs });
-      }
-
-      notify(`Baris mutasi rekening koran ${stmt.statementRef} dihapus.`);
-      return true;
-    },
-    [currentUser, bankStatements, cashflows, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
-  );
+  const {
+    updateTransactionProof,
+    toggleBankReconciled,
+    addBankStatementMutations,
+    matchBankStatementToCashflow,
+    matchAllBankSuggestions,
+    unmatchBankStatement,
+    deleteBankStatementMutation,
+  } = useProofBankMutations({
+    mode,
+    currentUser,
+    cashflows,
+    bankStatements,
+    auditLogs,
+    setCashflows,
+    setBankStatements,
+    setAuditLogs,
+    notify,
+    notifyError,
+    persistDemo,
+    appendDemoAudit,
+  });
 
   const clearances = useMemo(() => {
     const today = getTodayISO();
