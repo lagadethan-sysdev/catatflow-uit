@@ -34,8 +34,8 @@ test('layout mengikuti lebar area konten, bukan lebar layar', async ({ page }) =
   const lebar = await lebarKonten(page);
   const kolomKpi = await jumlahKolom(page.getByRole('region', { name: KPI }));
 
-  // Konten < 620px: satu kolom. 620-900px: dua kolom. Di atas 900px: empat kolom
-  // dengan grid dua belas kolom dan panel pengingat yang menempel.
+  // Konten < 620px: satu kolom. 620-900px: dua kolom. Di atas 900px: empat kolom;
+  // panel bawah selalu satu kolom penuh (grid dua belas kolom sudah tidak dipakai).
   if (lebar < 620) expect(kolomKpi).toBe(1);
   else if (lebar < 900) expect(kolomKpi).toBe(2);
   else expect(kolomKpi).toBe(4);
@@ -46,28 +46,36 @@ test('layout mengikuti lebar area konten, bukan lebar layar', async ({ page }) =
   expect(luapan).toBeLessThanOrEqual(1);
 });
 
-test('area konten lebar: grid dua belas kolom dan pengingat sticky', async ({ page }) => {
+test('area konten lebar: grafik, pengingat, transaksi, kelayakan selebar area konten', async ({ page }) => {
   await masukModePratinjau(page);
   test.skip((await lebarKonten(page)) < 900, 'khusus area konten lebar');
 
-  const gridArusKas = page.locator('section.lg\\:grid-cols-12').first();
-  expect(await jumlahKolom(gridArusKas)).toBe(12);
+  /** Panel = div ber-ancestor terdekat yang ber-kanvas putih. */
+  const panel = (judul: string) =>
+    page
+      .getByRole('heading', { name: judul, exact: true })
+      .locator('xpath=ancestor::div[contains(@class,"bg-white")][1]');
 
-  const panelPengingat = page.locator('div.lg\\:sticky').filter({ hasText: PENGINGAT });
-  await expect(panelPengingat).toHaveCSS('position', 'sticky');
-  await expect(panelPengingat).toHaveCSS('top', '80px');
+  // Di setiap lebar layar, keempat panel harus sama lebarnya dengan strip KPI
+  // (yang menempel penuh pada area konten) — bukan tersisa kolom mati di sampingnya.
+  for (const lebarLayar of [900, 1100, 1280, 1440]) {
+    await page.setViewportSize({ width: lebarLayar, height: 900 });
+    const lebarKpi = (await page.getByRole('region', { name: KPI }).boundingBox())!.width;
+    for (const judul of ['Tren Arus Kas 6 Bulan Terakhir', 'Pengingat', 'Transaksi Arus Kas Terbaru', 'Kelayakan Akademik']) {
+      const kotak = await panel(judul).boundingBox();
+      expect(kotak, `panel ${judul} @${lebarLayar}`).not.toBeNull();
+      expect(Math.abs(kotak!.width - lebarKpi), `panel ${judul} @${lebarLayar}`).toBeLessThanOrEqual(2);
+    }
+  }
 });
 
-test('tautan Laporan Tahun Ajaran membuka tabnya, navigasi lain mendarat di transaksi', async ({ page }) => {
+test('tautan Laporan Tahun Ajaran tidak ada di dashboard, navigasi Arus Kas mendarat di transaksi', async ({ page }) => {
   await masukModePratinjau(page);
 
-  await page.getByRole('button', { name: 'Laporan Tahun Ajaran' }).click();
-  await expect(page.getByRole('button', { name: /Laporan Tahun Ajaran/ }).first()).toBeVisible();
-  await expect(page.getByText(/Saldo Awal 1 Juli/).first()).toBeVisible();
+  // Tautan Laporan TA dihapus dari dashboard atas permintaan — jangan muncul lagi.
+  await expect(page.getByRole('button', { name: 'Laporan Tahun Ajaran' })).toHaveCount(0);
 
-  // Kembali ke dashboard lewat sidebar, lalu masuk Arus Kas dari sidebar:
-  // harus membuka daftar transaksi, bukan laporan yang tadi.
-  await bukaBagian(page, /^Dashboard$/);
+  // Masuk Arus Kas dari sidebar harus membuka daftar transaksi, bukan tab laporan.
   await bukaBagian(page, /Arus Kas & BKU/);
   await expect(page.getByRole('button', { name: /^Transaksi & Koreksi/ }).first()).toBeVisible();
 });

@@ -252,10 +252,7 @@ function WorkspaceShell() {
           <Suspense fallback={<p role="status" className="py-10 text-center text-sm text-slate-500">Memuat bagian aplikasi...</p>}>
             {activeSection === 'dashboard' && (
               <>
-                <DashboardView
-                  onNavigate={pindahSection}
-                  onBukaLaporanTA={() => pindahSection('cashflow', 'tahun_ajaran')}
-                />
+                <DashboardView onNavigate={pindahSection} />
                 <PrefetchRoutes />
               </>
             )}

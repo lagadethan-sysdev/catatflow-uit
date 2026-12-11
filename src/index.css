@@ -127,6 +127,29 @@
   letter-spacing: 0.02em;
 }
 
+/* Elevasi kartu dashboard: bayangan dasar tipis, naik halus saat disorot.
+   Transisi dinetralisasi global oleh aturan prefers-reduced-motion di bawah. */
+.card-elevated {
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.05);
+}
+.card-interactive {
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.05);
+  transition: box-shadow 200ms ease;
+}
+.card-interactive:hover {
+  box-shadow: 0 4px 14px rgb(15 23 42 / 0.09);
+}
+.card-interactive:focus-visible {
+  outline: 2px solid #0f3d73;
+  outline-offset: 2px;
+}
+
+/* Cincin fokus keyboard untuk kontrol dashboard di luar kartu. */
+.focus-ring:focus-visible {
+  outline: 2px solid #0f3d73;
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
