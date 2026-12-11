@@ -29,7 +29,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 // sumber — cakupan diperluas, tidak dilemahkan.
 const source =
   readFileSync(join(here, 'FinanceContext.tsx'), 'utf8') +
-  readFileSync(join(here, 'useCashflowMutations.ts'), 'utf8');
+  readFileSync(join(here, 'useCashflowMutations.ts'), 'utf8') +
+  readFileSync(join(here, 'useMasterDataMutations.ts'), 'utf8') +
+  readFileSync(join(here, 'useAdvanceCalendarMutations.ts'), 'utf8');
 
 interface CallbackBlock {
   name: string;

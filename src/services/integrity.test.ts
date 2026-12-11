@@ -173,13 +173,24 @@ test('K-4: seluruh penulis hash memakai kanonikalisasi tunggal', () => {
   const here = fileURLToPath(import.meta.url);
   const root = here.replace(/[\\/]src[\\/]services[\\/]integrity\.test\.ts$/, '');
   const context = readFileSync(`${root}/src/context/FinanceContext.tsx`, 'utf8');
+  // Mutasi domain pindah ke hook terpisah (slice refactor); seluruh pembacaan
+  // sumber di bawah memakai gabungan FinanceContext + semua file mutasi —
+  // cakupan diperluas, tidak dilemahkan.
+  const mutasiSrc = [
+    'useCashflowMutations',
+    'useMasterDataMutations',
+    'useInvoiceMutations',
+    'useAdvanceCalendarMutations',
+  ]
+    .map((f) => readFileSync(`${root}/src/context/${f}.ts`, 'utf8'))
+    .join('');
   // Tulisan `auditLogs` kini berada di auditLogWriter.ts (slice refactor).
   const writer = readFileSync(`${root}/src/context/auditLogWriter.ts`, 'utf8');
   const auditChain = readFileSync(`${root}/src/context/auditChain.ts`, 'utf8');
   const seed = readFileSync(`${root}/src/data/seedData.ts`, 'utf8');
 
   // Pemanggilan langsung ke hash mentah hanya boleh ada di dalam layer `integrity.ts`.
-  assert.equal(context.includes('computeIntegrityHash'), false);
+  assert.equal(`${context}${mutasiSrc}`.includes('computeIntegrityHash'), false);
   assert.equal(writer.includes('computeIntegrityHash'), false);
   assert.equal(auditChain.includes('computeIntegrityHash'), false);
   assert.equal(seed.includes('computeIntegrityHash'), false);
@@ -187,15 +198,15 @@ test('K-4: seluruh penulis hash memakai kanonikalisasi tunggal', () => {
   // Semua tulisan `auditLogs` harus lewat `stageAuditLog`, sehingga tidak ada
   // jalur yang bisa menulis audit tanpa hash/rantai dari `buildAuditLogEntry`.
   // Dihitung gabungan FinanceContext + helper: total harus tepat 1 (milik helper).
-  const directLogWrites = `${context}${writer}`.match(/\.set\(doc\(db, 'auditLogs'/g) ?? [];
-  const stageCalls = context.match(/stageAuditLog\((batch|transaction),/g) ?? [];
+  const directLogWrites = `${context}${mutasiSrc}${writer}`.match(/\.set\(doc\(db, 'auditLogs'/g) ?? [];
+  const stageCalls = `${context}${mutasiSrc}`.match(/stageAuditLog\((batch|transaction),/g) ?? [];
   assert.equal(directLogWrites.length, 1, 'hanya helper stageAuditLog yang boleh menulis auditLogs langsung');
   assert.ok(stageCalls.length >= 20, 'semua jalur tulis audit harus memakai stageAuditLog');
-  assert.match(context, /stageAuditLog\(transaction, entry\)/, 'transaksi bayar wajib menulis audit');
-  assert.equal((`${context}${writer}`.match(/setDoc\(doc\(db, 'auditLogs'/g) ?? []).length, 0);
+  assert.match(`${context}${mutasiSrc}`, /stageAuditLog\(transaction, entry\)/, 'transaksi bayar wajib menulis audit');
+  assert.equal((`${context}${mutasiSrc}${writer}`.match(/setDoc\(doc\(db, 'auditLogs'/g) ?? []).length, 0);
 
   assert.match(auditChain, /computeAuditLogHash/);
-  assert.match(context, /computeCashflowHash/);
+  assert.match(`${context}${mutasiSrc}`, /computeCashflowHash/);
   assert.match(seed, /computeAuditLogHash/);
   assert.match(seed, /computeCashflowHash/);
 });
