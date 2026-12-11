@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CurrencyInput } from './CurrencyInput';
 import {
   AlertTriangle,
   BookOpen,
@@ -20,7 +19,6 @@ import {
   Sparkles,
   Trash2,
   Upload,
-  X,
 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { Cashflow, Category, PaymentMethod, ProofStatus, TransactionType } from '../types/finance';
@@ -44,11 +42,13 @@ import {
 import { compressProofImage } from '../utils/imageProof';
 const loadPdfReports = () => import('../utils/pdfReports');
 import { AcademicYearReportTab } from './AcademicYearReportTab';
-import { ProofImage } from './ProofImage';
 import type { NavSection } from './Sidebar';
 import { TableScrollHint } from './TableScrollHint';
 import { CashflowAddModal } from './CashflowAddModal';
 import { CashflowCorrectionModal } from './CashflowCorrectionModal';
+import { CashflowAttachProofModal } from './CashflowAttachProofModal';
+import { CashflowStatementModal } from './CashflowStatementModal';
+import { CashflowProofPreview } from './CashflowProofPreview';
 
 interface CashflowViewProps {
   onNavigate: (section: NavSection) => void;
@@ -2117,385 +2117,64 @@ export function CashflowView({ onNavigate, tabAwal = 'transaksi' }: CashflowView
       )}
       {/* Lightbox Preview Bukti Transaksi */}
       {previewProofTx && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="modal-proof-preview-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60"
-        >
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <h3 id="modal-proof-preview-title" className="text-sm font-bold text-slate-900 truncate">
-                  Bukti Transaksi — {previewProofTx.referenceNo}
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5 truncate">
-                  {previewProofTx.categoryName} · {formatIDR(previewProofTx.amount)} · {previewProofTx.proofFileName || 'Lampiran SPJ'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPreviewProofTx(null)}
-                aria-label="Tutup pratinjau bukti"
-                className="p-1 text-slate-400 hover:text-slate-700 rounded-md"
-              >
-                <X className="w-5 h-5" aria-hidden="true" />
-              </button>
-            </div>
-            <div className="p-5 overflow-y-auto bg-slate-50 flex items-center justify-center">
-              <ProofImage
-                tx={previewProofTx}
-                alt={`Bukti kuitansi ${previewProofTx.referenceNo}`}
-                className="max-w-full max-h-[58vh] rounded-lg border border-slate-200 bg-white"
-              />
-            </div>
-            <div className="px-5 py-3 border-t border-slate-200 flex items-center justify-between gap-2 bg-white">
-              <span className="text-[11px] text-slate-500">
-                Dicatat oleh {previewProofTx.recordedByName} ({formatDateID(previewProofTx.date)})
-              </span>
-              <div className="flex items-center gap-2">
-                {canRecord && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const tx = previewProofTx;
-                      setPreviewProofTx(null);
-                      openAttachProofModal(tx);
-                    }}
-                    className="px-3 py-1.5 text-xs font-semibold text-[#0F3D73] bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-lg"
-                  >
-                    Ganti Lampiran
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setPreviewProofTx(null)}
-                  className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#0B1F3A] rounded-lg"
-                >
-                  Tutup
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <CashflowProofPreview
+          tx={previewProofTx}
+          canRecord={canRecord}
+          onAttach={(tx) => {
+            setPreviewProofTx(null);
+            openAttachProofModal(tx);
+          }}
+          onClose={() => setPreviewProofTx(null)}
+        />
       )}
 
       {/* Attach / Update Proof Modal */}
       {attachProofTarget && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="modal-attach-proof-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50"
-        >
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md max-h-[90vh] overflow-y-auto p-6">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-200">
-              <h3 id="modal-attach-proof-title" className="text-base font-bold text-slate-900">
-                Lampiran Bukti SPJ / Transfer
-              </h3>
-              <button
-                type="button"
-                onClick={() => setAttachProofTarget(null)}
-                aria-label="Tutup dialog lampiran bukti"
-                className="p-1 text-slate-400 hover:text-slate-700 rounded-md"
-              >
-                <X className="w-5 h-5" aria-hidden="true" />
-              </button>
-            </div>
-
-            <form onSubmit={handleAttachProofSubmit} className="mt-4 space-y-4">
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-0.5">
-                <p className="font-bold text-slate-900">
-                  {attachProofTarget.referenceNo} · {attachProofTarget.categoryName}
-                </p>
-                <p className="text-slate-600">{attachProofTarget.description}</p>
-                <p className="num-amount text-slate-800">
-                  {formatIDR(attachProofTarget.amount)} · {attachProofTarget.paymentMethod.toUpperCase()}
-                </p>
-              </div>
-
-              {attError && (
-                <div role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
-                  {attError}
-                </div>
-              )}
-
-              {attProofStatus === 'ada_bukti' && (
-                <div className="space-y-2.5">
-                  <label className="flex items-center justify-center gap-2 px-3 py-3 text-xs font-semibold text-[#0F3D73] bg-slate-50 hover:bg-slate-100 border border-dashed border-slate-300 rounded-lg cursor-pointer">
-                    <ImagePlus className="w-4 h-4" aria-hidden="true" />
-                    <span>
-                      {attUploading
-                        ? 'Mengompresi gambar...'
-                        : attProofDataUrl
-                          ? `Ganti Foto (${attProofFileName || 'bukti.jpg'})`
-                          : attHasExistingProof
-                            ? `Ganti Foto (${attProofFileName || 'bukti tersimpan'})`
-                            : 'Pilih Foto Kuitansi / Bukti Transfer'}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => void handleAttachProofFile(e)}
-                      className="sr-only"
-                    />
-                  </label>
-                  {attHasExistingProof && !attProofDataUrl && (
-                    <p className="text-[11px] text-emerald-700">
-                      Bukti sudah terlampir dan tersimpan. Pilih foto baru hanya bila ingin mengganti.
-                    </p>
-                  )}
-                  {attProofDataUrl && (
-                    <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg flex items-center gap-3">
-                      <img
-                        src={attProofDataUrl}
-                        alt="Pratinjau bukti baru"
-                        className="w-16 h-16 object-cover rounded border border-slate-200 shrink-0"
-                      />
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-slate-900 truncate">{attProofFileName}</p>
-                        <p className="text-[11px] text-emerald-700">Foto terkompresi siap disimpan</p>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <label className="flex items-start gap-2 text-xs text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={attProofStatus === 'tanpa_bukti'}
-                  onChange={(e) => setAttProofStatus(e.target.checked ? 'tanpa_bukti' : 'ada_bukti')}
-                  className="mt-0.5 rounded border-slate-300"
-                />
-                <span>Tandai sebagai Tanpa Bukti (terpantau saat pemeriksaan SPJ)</span>
-              </label>
-
-              {attProofStatus === 'tanpa_bukti' && (
-                <div>
-                  <label htmlFor="att-proof-reason" className="block text-xs font-semibold text-amber-900 mb-1">
-                    Alasan Tanpa Bukti
-                  </label>
-                  <input
-                    id="att-proof-reason"
-                    type="text"
-                    required
-                    maxLength={200}
-                    value={attProofReason}
-                    onChange={(e) => setAttProofReason(e.target.value)}
-                    placeholder="Mis. Menunggu nota asli / bukti transfer wali murid"
-                    className="w-full px-3 py-2 text-xs border border-amber-300 rounded-lg"
-                  />
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setAttachProofTarget(null)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={attSubmitting || attUploading}
-                  className="px-4 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#142F54] rounded-lg disabled:opacity-60"
-                >
-                  {attSubmitting ? 'Menyimpan...' : 'Simpan Bukti'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <CashflowAttachProofModal
+          target={attachProofTarget}
+          error={attError}
+          proofStatus={attProofStatus}
+          onProofStatusChange={setAttProofStatus}
+          proofDataUrl={attProofDataUrl}
+          hasExistingProof={attHasExistingProof}
+          proofFileName={attProofFileName}
+          proofReason={attProofReason}
+          onProofReasonChange={setAttProofReason}
+          uploading={attUploading}
+          submitting={attSubmitting}
+          onProofFileChange={handleAttachProofFile}
+          onSubmit={handleAttachProofSubmit}
+          onClose={() => setAttachProofTarget(null)}
+        />
       )}
 
       {/* Input / Impor Mutasi Rekening Koran Modal */}
       {showStmtModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="modal-stmt-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50"
-        >
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-200">
-              <h3 id="modal-stmt-title" className="text-base font-bold text-slate-900">
-                Input / Impor Mutasi Rekening Koran Bank
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowStmtModal(false)}
-                aria-label="Tutup dialog mutasi rekening koran"
-                className="p-1 text-slate-400 hover:text-slate-700 rounded-md"
-              >
-                <X className="w-5 h-5" aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setStmtMode('manual')}
-                className={`py-2 px-3 text-xs font-semibold rounded-lg border transition-colors ${
-                  stmtMode === 'manual'
-                    ? 'bg-[#0B1F3A] text-white border-[#0B1F3A]'
-                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                }`}
-              >
-                Input 1 Baris Manual
-              </button>
-              <button
-                type="button"
-                onClick={() => setStmtMode('csv')}
-                className={`py-2 px-3 text-xs font-semibold rounded-lg border transition-colors ${
-                  stmtMode === 'csv'
-                    ? 'bg-[#0B1F3A] text-white border-[#0B1F3A]'
-                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                }`}
-              >
-                Tempel CSV Rekening Koran
-              </button>
-            </div>
-
-            <form onSubmit={handleStmtSubmit} className="mt-4 space-y-3.5">
-              {stmtError && (
-                <div role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
-                  {stmtError}
-                </div>
-              )}
-
-              <div>
-                <label htmlFor="stmt-fund" className="block text-xs font-semibold text-slate-700 mb-1">
-                  Rekening Bank
-                </label>
-                <select
-                  id="stmt-fund"
-                  value={stmtFundId}
-                  onChange={(e) => setStmtFundId(e.target.value)}
-                  required
-                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
-                >
-                  {(bankFundSources.length > 0 ? bankFundSources : activeFundSources).map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.name}{f.accountInfo ? ` (${f.accountInfo})` : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {stmtMode === 'manual' ? (
-                <>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label htmlFor="stmt-date" className="block text-xs font-semibold text-slate-700 mb-1">
-                        Tanggal Mutasi
-                      </label>
-                      <input
-                        id="stmt-date"
-                        type="date"
-                        required
-                        value={stmtDate}
-                        onChange={(e) => setStmtDate(e.target.value)}
-                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="stmt-type" className="block text-xs font-semibold text-slate-700 mb-1">
-                        Arah Mutasi
-                      </label>
-                      <select
-                        id="stmt-type"
-                        value={stmtType}
-                        onChange={(e) => setStmtType(e.target.value as TransactionType)}
-                        className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
-                      >
-                        <option value="pemasukan">Kredit / Uang Masuk (+)</option>
-                        <option value="pengeluaran">Debit / Uang Keluar (-)</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label htmlFor="stmt-amount" className="block text-xs font-semibold text-slate-700 mb-1">
-                        Nominal Mutasi (Rp)
-                      </label>
-                      <CurrencyInput
-                        id="stmt-amount"
-                        required
-                        value={stmtAmount}
-                        onValueChange={setStmtAmount}
-                        placeholder="Contoh: 15000"
-                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg num-amount"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="stmt-ref" className="block text-xs font-semibold text-slate-700 mb-1">
-                        No. Referensi Bank
-                      </label>
-                      <input
-                        id="stmt-ref"
-                        type="text"
-                        maxLength={80}
-                        value={stmtRef}
-                        onChange={(e) => setStmtRef(e.target.value)}
-                        placeholder="Mis. BNTT-ADM-01"
-                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label htmlFor="stmt-desc" className="block text-xs font-semibold text-slate-700 mb-1">
-                      Uraian pada Rekening Koran
-                    </label>
-                    <input
-                      id="stmt-desc"
-                      type="text"
-                      required
-                      maxLength={240}
-                      value={stmtDesc}
-                      onChange={(e) => setStmtDesc(e.target.value)}
-                      placeholder="Mis. TRF MASUK SPP / BIAYA ADMIN REKENING"
-                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-                    />
-                  </div>
-                </>
-              ) : (
-                <div>
-                  <label htmlFor="stmt-csv" className="block text-xs font-semibold text-slate-700 mb-1">
-                    Tempel Baris Mutasi (Format: YYYY-MM-DD, Keterangan, Nominal +/-, NoRef)
-                  </label>
-                  <textarea
-                    id="stmt-csv"
-                    rows={6}
-                    value={stmtCsvText}
-                    onChange={(e) => setStmtCsvText(e.target.value)}
-                    placeholder={`2026-12-01, TRF SPP TARUNA, +250000, BNTT-101\n2026-12-01, BIAYA ADMIN BULANAN, -15000, ADM-12`}
-                    className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-slate-50"
-                  />
-
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setShowStmtModal(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={stmtSubmitting}
-                  className="px-4 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#142F54] rounded-lg disabled:opacity-60"
-                >
-                  {stmtSubmitting ? 'Menyimpan...' : 'Simpan Mutasi Rek. Koran'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <CashflowStatementModal
+          open={showStmtModal}
+          onClose={() => setShowStmtModal(false)}
+          mode={stmtMode}
+          onModeChange={setStmtMode}
+          bankFundSources={bankFundSources}
+          activeFundSources={activeFundSources}
+          fundId={stmtFundId}
+          onFundIdChange={setStmtFundId}
+          date={stmtDate}
+          onDateChange={setStmtDate}
+          type={stmtType}
+          onTypeChange={setStmtType}
+          amount={stmtAmount}
+          onAmountChange={setStmtAmount}
+          ref_={stmtRef}
+          onRefChange={setStmtRef}
+          desc={stmtDesc}
+          onDescChange={setStmtDesc}
+          csvText={stmtCsvText}
+          onCsvTextChange={setStmtCsvText}
+          error={stmtError}
+          submitting={stmtSubmitting}
+          onSubmit={handleStmtSubmit}
+        />
       )}
     </div>
   );
