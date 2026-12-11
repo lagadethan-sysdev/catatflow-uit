@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { masukModePratinjau } from './helpers';
+import { bukaBagian, masukModePratinjau } from './helpers';
 
 const KPI = /Ringkasan Keuangan Bulanan/;
 const PENGINGAT = 'Pengingat Jatuh Tempo';
@@ -20,11 +20,35 @@ test('mode pratinjau membuka dashboard tanpa galat runtime', async ({ page }) =>
   expect(galat).toEqual([]);
 });
 
-test('mulai 1024px: KPI empat kolom, grid dua belas kolom, pengingat sticky', async ({ page }) => {
-  test.skip((page.viewportSize()?.width ?? 0) < 1024, 'khusus lebar desktop');
+/** Lebar area konten dashboard, bukan lebar layar: sidebar memakan 256px. */
+async function lebarKonten(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const root = document.querySelector('[class*="space-y-8"]');
+    return root instanceof HTMLElement ? root.clientWidth : 0;
+  });
+}
+
+test('layout mengikuti lebar area konten, bukan lebar layar', async ({ page }) => {
   await masukModePratinjau(page);
 
-  expect(await jumlahKolom(page.getByRole('region', { name: KPI }))).toBe(4);
+  const lebar = await lebarKonten(page);
+  const kolomKpi = await jumlahKolom(page.getByRole('region', { name: KPI }));
+
+  // Konten < 620px: satu kolom. 620-900px: dua kolom. Di atas 900px: empat kolom
+  // dengan grid dua belas kolom dan panel pengingat yang menempel.
+  if (lebar < 620) expect(kolomKpi).toBe(1);
+  else if (lebar < 900) expect(kolomKpi).toBe(2);
+  else expect(kolomKpi).toBe(4);
+
+  const luapan = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+  );
+  expect(luapan).toBeLessThanOrEqual(1);
+});
+
+test('area konten lebar: grid dua belas kolom dan pengingat sticky', async ({ page }) => {
+  await masukModePratinjau(page);
+  test.skip((await lebarKonten(page)) < 900, 'khusus area konten lebar');
 
   const gridArusKas = page.locator('section.lg\\:grid-cols-12').first();
   expect(await jumlahKolom(gridArusKas)).toBe(12);
@@ -32,17 +56,25 @@ test('mulai 1024px: KPI empat kolom, grid dua belas kolom, pengingat sticky', as
   const panelPengingat = page.locator('div.lg\\:sticky').filter({ hasText: PENGINGAT });
   await expect(panelPengingat).toHaveCSS('position', 'sticky');
   await expect(panelPengingat).toHaveCSS('top', '80px');
-
-  const { scrollWidth, clientWidth } = await page.evaluate(() => ({
-    scrollWidth: document.documentElement.scrollWidth,
-    clientWidth: document.documentElement.clientWidth,
-  }));
-  expect(scrollWidth).toBeLessThanOrEqual(clientWidth + 1);
 });
 
-test('di bawah 1024px: tab Ringkasan/Pengingat/Transaksi mengganti panel', async ({ page }) => {
-  test.skip((page.viewportSize()?.width ?? 0) >= 1024, 'khusus lebar layar kecil');
+test('tautan Laporan Tahun Ajaran membuka tabnya, navigasi lain mendarat di transaksi', async ({ page }) => {
   await masukModePratinjau(page);
+
+  await page.getByRole('button', { name: 'Laporan Tahun Ajaran' }).click();
+  await expect(page.getByRole('button', { name: /Laporan Tahun Ajaran/ }).first()).toBeVisible();
+  await expect(page.getByText(/Saldo Awal 1 Juli/).first()).toBeVisible();
+
+  // Kembali ke dashboard lewat sidebar, lalu masuk Arus Kas dari sidebar:
+  // harus membuka daftar transaksi, bukan laporan yang tadi.
+  await bukaBagian(page, /^Dashboard$/);
+  await bukaBagian(page, /Arus Kas & BKU/);
+  await expect(page.getByRole('button', { name: /^Transaksi & Koreksi/ }).first()).toBeVisible();
+});
+
+test('area konten sempit: tab Ringkasan/Pengingat/Transaksi mengganti panel', async ({ page }) => {
+  await masukModePratinjau(page);
+  test.skip((await lebarKonten(page)) >= 620, 'khusus area konten sempit');
 
   const tab = page.getByRole('navigation', { name: 'Bagian dashboard' });
   await expect(tab).toBeVisible();
@@ -81,7 +113,7 @@ test('label sumbu grafik arus kas tidak bertumpuk di lebar layar sempit', async 
   await masukModePratinjau(page);
 
   for (const tab of ['6 Bulan Terakhir', 'Tahun Ajaran']) {
-    await page.getByRole('button', { name: tab }).click();
+    await page.getByRole('button', { name: tab, exact: true }).click();
     await expect(page.locator(TICK_SUMBU).first()).toBeVisible();
     expect(await labelSumbuBertumpuk(page), `label bertumpuk pada ${tab}`).toBe(false);
   }

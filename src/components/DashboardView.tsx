@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Banknote,
@@ -38,6 +38,19 @@ import { getLabelInterval, pickTickLabels } from '../utils/chartTicks';
 import type { NavSection } from './Sidebar';
 
 /**
+ * Lebar label sumbu terlebar, diukur memakai font yang sedang dipakai halaman.
+ * Canvas dipakai karena hanya ia yang bisa mengukur teks tanpa merender.
+ */
+function ukurLebarLabel(labels: string[]): number {
+  if (labels.length === 0) return 0;
+  const ctx = document.createElement('canvas').getContext('2d');
+  if (!ctx) return 0;
+  ctx.font = `11px ${getComputedStyle(document.body).fontFamily}`;
+  const terlebar = Math.max(...labels.map((label) => ctx.measureText(label).width));
+  return Math.ceil(terlebar + 6); // jarak aman antar label
+}
+
+/**
  * Aksi pada baris pengingat dinamai menurut halaman tujuannya, memakai kata yang sama
  * dengan menu samping, supaya satu tujuan tidak punya dua nama berbeda.
  */
@@ -52,9 +65,11 @@ const REMINDER_ACTION: Record<
 
 interface DashboardViewProps {
   onNavigate: (section: NavSection) => void;
+  /** Membuka Laporan TA (tab Tahun Ajaran di Arus Kas & BKU). */
+  onBukaLaporanTA?: () => void;
 }
 
-export function DashboardView({ onNavigate }: DashboardViewProps) {
+export function DashboardView({ onNavigate, onBukaLaporanTA }: DashboardViewProps) {
   const {
     mode,
     currentUser,
@@ -73,18 +88,9 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
     loadingData,
   } = useFinance();
 
-  useEffect(() => {
-    const mediaQuery = window.matchMedia('(min-width: 1024px)');
-    const syncScreenSize = () => setIsWideScreen(mediaQuery.matches);
-    syncScreenSize();
-    mediaQuery.addEventListener('change', syncScreenSize);
-    return () => mediaQuery.removeEventListener('change', syncScreenSize);
-  }, []);
-
   const todayIso = getTodayISO();
   const [chartScope, setChartScope] = useState<'tahun_ajaran' | 'enam_bulan'>('enam_bulan');
   const [mobileTab, setMobileTab] = useState<'ringkasan' | 'pengingat' | 'transaksi'>('ringkasan');
-  const [isWideScreen, setIsWideScreen] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   const [recentFilter, setRecentFilter] = useState<'semua' | 'pemasukan' | 'pengeluaran'>('semua');
   const [showAllBlocked, setShowAllBlocked] = useState(false);
   const [alertDismissed, setAlertDismissed] = useState(() => {
@@ -94,6 +100,33 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
       return false;
     }
   });
+
+  // Layout mengikuti lebar area konten, bukan lebar layar. Di 1024px sidebar
+  // memakan 256px sehingga area konten hanya ~700px; memakai titik putar layar
+  // membuat kolom 7/5 terlalu sempit, teks pengingat terpotong, dan tabel
+  // transaksi keluar dari kartunya.
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [lebarKonten, setLebarKonten] = useState(0);
+
+  useLayoutEffect(() => {
+    const node = rootRef.current;
+    if (!node) return;
+    const ukur = () => setLebarKonten(node.clientWidth);
+    ukur();
+    const observer = new ResizeObserver(ukur);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const layout = lebarKonten >= 900 ? 'lebar' : lebarKonten >= 620 ? 'menengah' : 'ponsel';
+  const isLebar = layout === 'lebar';
+  const isPonsel = layout === 'ponsel';
+
+  // Di ponsel satu tab ditampilkan satu waktu; di layar lebih lebar semua bagian
+  // tampil bersamaan agar tidak ada isi yang tersembunyi di balik tab.
+  const tampilRingkasan = !isPonsel || mobileTab === 'ringkasan';
+  const tampilPengingat = !isPonsel || mobileTab === 'pengingat';
+  const tampilTransaksi = !isPonsel || mobileTab === 'transaksi';
 
   const recap = useMemo(
     () => computeMonthlyRecap(cashflows, budgets, invoices, selectedMonth, fundSources),
@@ -143,7 +176,21 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
   // Di kolom sempit, tahun pada label dibuang (sudah disebut di judul) supaya
   // tulisan "Jul 26" tidak saling menimpa; tooltip tetap menampilkan bulan penuh.
   // Tahun pada label hanya dibuang bila label penuh memang tidak muat.
-  const chartLabelsCompact = chartWidth > 0 && getLabelInterval(chartData.length, chartWidth, 38) > 0;
+  //
+  // Lebar label diukur dari font yang benar-benar dipakai (Plus Jakarta Sans
+  // lebih lebar dari font sebelumnya), jadi keputusan label tidak lagi
+  // bergantung pada angka tetap yang bisa basi.
+  const lebarPlot = Math.max(0, chartWidth - 44); // dikurangi sumbu Y dan margin
+  const slotPenuh = useMemo(
+    () => ukurLebarLabel(chartData.map((point) => point.label)) || 38,
+    [chartData]
+  );
+  const slotPadat = useMemo(
+    () => ukurLebarLabel(chartData.map((point) => point.label.split(' ')[0])) || 30,
+    [chartData]
+  );
+
+  const chartLabelsCompact = lebarPlot > 0 && getLabelInterval(chartData.length, lebarPlot, slotPenuh) > 0;
   const chartSeries = useMemo(
     () =>
       chartLabelsCompact
@@ -151,7 +198,11 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
         : chartData,
     [chartData, chartLabelsCompact]
   );
-  const labelInterval = getLabelInterval(chartData.length, chartWidth, chartLabelsCompact ? 30 : 38);
+  const labelInterval = getLabelInterval(
+    chartData.length,
+    lebarPlot,
+    chartLabelsCompact ? slotPadat : slotPenuh
+  );
   const tickLabels = useMemo(
     () => pickTickLabels(chartSeries.map((point) => point.label), labelInterval + 1),
     [chartSeries, labelInterval]
@@ -236,7 +287,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8" ref={rootRef}>
       {/* Empty Cloud Onboarding Prompt */}
       {isEmptyCloud && (
         <section className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -299,7 +350,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
       )}
 
       {/* Tab bagian dashboard — di atas KPI agar terjangkau tanpa menggulir */}
-      <nav aria-label="Bagian dashboard" className="lg:hidden sticky top-16 z-20 -mx-4 px-4 py-2 bg-slate-50/95 backdrop-blur border-b border-slate-200">
+      <nav aria-label="Bagian dashboard" className={`${isPonsel ? '' : 'hidden'} sticky top-16 z-20 -mx-4 px-4 py-2 bg-slate-50/95 backdrop-blur border-b border-slate-200`}>
         <div className="grid grid-cols-3 gap-1 p-1 bg-slate-200/70 rounded-lg">
           {([
             ['ringkasan', 'Ringkasan'],
@@ -321,20 +372,17 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
       </nav>
 
       {/* KPI Strip — urutan risiko, tunggakan, pemasukan, pengeluaran */}
-      <section aria-label="Ringkasan Keuangan Bulanan" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <section aria-label="Ringkasan Keuangan Bulanan" className={`grid gap-4 ${isLebar ? 'grid-cols-4' : isPonsel ? 'grid-cols-1' : 'grid-cols-2'}`}>
         <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
             <p className="text-xs font-medium text-slate-500">Saldo Total</p>
-            <span className="text-[11px] font-semibold text-[#0F3D73]">TA {academicYearReport.range.label}</span>
+            <span className="text-[11px] font-semibold text-[#0F3D73] whitespace-nowrap">TA {academicYearReport.range.label}</span>
           </div>
           <p className="text-lg xl:text-2xl font-bold num-amount text-slate-900 mt-2">
             {formatIDR(recap.cumulativeBalance)}
           </p>
           <p className={`text-xs mt-2 ${balanceTrendPercent === null ? 'text-slate-500' : balanceTrendPercent >= 0 ? 'text-emerald-700' : 'text-red-700'}`}>
             {formatTrendPercent(balanceTrendPercent)}
-          </p>
-          <p className="text-[11px] text-slate-500 mt-1">
-            Saldo Awal TA: <span className="num-amount font-medium text-slate-700">{formatIDR(academicYearReport.openingBalance)}</span>
           </p>
         </div>
 
@@ -349,11 +397,11 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
           <p className={`text-lg xl:text-2xl font-bold num-amount mt-2 ${recap.totalArrearsAllTime > 0 ? 'text-red-700' : 'text-emerald-700'}`}>
             {formatIDR(recap.totalArrearsAllTime)}
           </p>
-          <p className="text-xs text-slate-600 mt-2">{clearanceSummary.blocked} taruna menunggak · buka daftar</p>
+          <p className="text-xs text-slate-600 mt-2">{clearanceSummary.blocked} taruna menunggak</p>
         </button>
 
         <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5">
-          <p className="text-xs font-medium text-slate-500">Pemasukan {formatMonthLabel(selectedMonth)}</p>
+          <p className="text-xs font-medium text-slate-500">Pemasukan bulan ini</p>
           <p className="text-lg xl:text-2xl font-bold num-amount text-emerald-700 mt-2">{formatIDR(recap.monthIncome)}</p>
           <div className="flex items-center justify-between gap-2 mt-3 text-xs">
             <span className="text-slate-600">Serapan SPP &amp; tagihan</span>
@@ -374,7 +422,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
         </div>
 
         <div className="bg-white border border-slate-200 rounded-lg p-4 sm:p-5">
-          <p className="text-xs font-medium text-slate-500">Pengeluaran {formatMonthLabel(selectedMonth)}</p>
+          <p className="text-xs font-medium text-slate-500">Pengeluaran bulan ini</p>
           <p className="text-lg xl:text-2xl font-bold num-amount text-slate-700 mt-2">{formatIDR(recap.monthExpense)}</p>
           <svg viewBox="0 0 120 32" preserveAspectRatio="none" role="img" aria-label="Tren pengeluaran enam bulan terakhir" className="w-full h-7 mt-2 shrink-0">
             <polyline points={expenseSparklinePoints} fill="none" stroke="#475569" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
@@ -387,26 +435,25 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
 
       {/* Saldo per Sumber Dana / Kantong Kas */}
       {fundBalances.length > 0 && (
-        <section aria-label="Saldo per Sumber Dana / Kantong Kas" className={`space-y-3 ${mobileTab === 'ringkasan' ? '' : 'hidden lg:block'}`}>
+        <section aria-label="Saldo per Sumber Dana / Kantong Kas" className={`space-y-3 ${tampilRingkasan ? '' : 'hidden'}`}>
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
             <div>
               <h2 className="text-base font-bold text-slate-900">
                 Saldo per Sumber Dana / Kantong Kas
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">Posisi saldo per kantong kas</p>
             </div>
             <div className="flex items-center gap-4 text-xs">
               <button
                 type="button"
-                onClick={() => onNavigate(currentUser?.role === 'admin' ? 'settings' : 'cashflow')}
+                onClick={() => (onBukaLaporanTA ? onBukaLaporanTA() : onNavigate('cashflow'))}
                 className="inline-flex items-center min-h-[44px] py-2 font-semibold text-[#0F3D73] hover:underline whitespace-nowrap"
               >
-                {currentUser?.role === 'admin' ? 'Kelola Sumber Dana' : 'Laporan TA (Jul–Jun)'}
+                Laporan Tahun Ajaran
               </button>
             </div>
           </div>
 
-          <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2 sm:grid sm:grid-cols-2 sm:gap-4 sm:overflow-visible">
+          <div className={`${isPonsel ? 'flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2' : 'grid grid-cols-2 gap-4'}`}>
             {fundBalances.map((fund) => {
               const Icon = fund.kind === 'rekening_bank' ? Landmark : fund.kind === 'kas_tunai' ? Wallet : Banknote;
               const balanceTone = fund.currentBalance < 0 ? 'border-l-red-600' : 'border-l-slate-300';
@@ -415,7 +462,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                   key={fund.fundId}
                   type="button"
                   onClick={() => onNavigate('cashflow')}
-                  className={`text-left bg-white border border-slate-200 border-l-4 ${balanceTone} rounded-xl p-4 sm:p-5 flex min-w-[260px] snap-start flex-col justify-between shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:min-w-0`}
+                  className={`text-left bg-white border border-slate-200 border-l-4 ${balanceTone} rounded-xl p-4 sm:p-5 flex ${isPonsel ? 'min-w-[260px] snap-start' : 'min-w-0'} flex-col justify-between shadow-[0_1px_2px_rgba(15,23,42,0.04)]`}
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
@@ -432,7 +479,6 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                     <span className="inline-flex rounded-full bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 num-amount">+{formatIDR(fund.monthIncome)}</span>
                     <span className="inline-flex rounded-full bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-700 num-amount">-{formatIDR(fund.monthExpense)}</span>
                   </div>
-                  <span className="self-end mt-2 text-xs font-semibold text-[#0F3D73]">Lihat Mutasi</span>
                 </button>
               );
             })}
@@ -441,12 +487,12 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
       )}
 
       {/* Ringkasan arus kas dan daftar pengingat */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <section className={`grid gap-6 items-start ${isLebar ? 'lg:grid-cols-12' : 'grid-cols-1'}`}>
         {/* Tren arus kas */}
-        <div className={`lg:col-span-7 bg-white border border-slate-200 rounded-xl p-4 sm:p-6 flex flex-col ${mobileTab === 'ringkasan' ? '' : 'hidden lg:flex'}`}>
+        <div className={`${isLebar ? 'lg:col-span-7' : ''} bg-white border border-slate-200 rounded-xl p-4 sm:p-6 flex flex-col ${tampilRingkasan ? 'flex' : 'hidden'}`}>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-            <div>
-              <h2 className="text-base font-bold text-slate-900">
+            <div className="min-w-0">
+              <h2 className="text-base font-bold text-slate-900 leading-snug">
                 {chartScope === 'tahun_ajaran' ? `Arus Kas Tahun Ajaran ${academicYearReport.range.label}` : 'Tren Arus Kas 6 Bulan Terakhir'}
               </h2>
               <div className="flex items-center gap-4 mt-2 text-xs text-slate-600">
@@ -481,7 +527,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
           </div>
 
           <div className="flex-1 min-h-0 min-w-0" ref={chartAreaRef}>
-            {isWideScreen || mobileTab === 'ringkasan' ? !chartHasData ? (
+            {tampilRingkasan ? !chartHasData ? (
               <div className="h-[230px] sm:h-[300px] flex items-center justify-center text-sm text-slate-500 text-center">
                 Belum ada data arus kas untuk periode ini.
               </div>
@@ -522,21 +568,18 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
               </div>
             ) : null}
           </div>
-          <button type="button" onClick={() => onNavigate('cashflow')} className="self-start mt-3 inline-flex min-h-[44px] items-center text-xs font-semibold text-[#0F3D73] hover:underline">
-            Buka Rekap Arus Kas TA {academicYearReport.range.label}
-          </button>
         </div>
 
         {/* Pengingat dikelompokkan menurut urgensi dan tetap mudah dijangkau. */}
-        <div className={`lg:col-span-5 lg:sticky lg:top-20 bg-white rounded-xl p-4 sm:p-6 flex flex-col border ${mobileTab === 'pengingat' ? '' : 'hidden lg:flex'} ${
+        <div className={`${isLebar ? 'lg:col-span-5 lg:sticky lg:top-20' : ''} bg-white rounded-xl p-4 sm:p-6 flex flex-col border ${tampilPengingat ? 'flex' : 'hidden'} ${
           overdueReminders.length > 0 ? 'border-red-200 border-l-4 border-l-red-600' : reminders.length > 0 ? 'border-amber-200 border-l-4 border-l-amber-500' : 'border-slate-200'
         }`}>
           <div className="flex items-start justify-between gap-3 mb-3">
-            <div>
-              <h2 className="text-base font-bold text-slate-900">Pengingat Jatuh Tempo</h2>
+            <div className="min-w-0">
+              <h2 className="text-base font-bold text-slate-900 leading-snug">Pengingat Jatuh Tempo</h2>
               <p className="text-xs text-slate-500 mt-1">Total nominal {formatIDR(reminderTotal)}</p>
             </div>
-            <span className={`text-xs num-amount font-semibold px-2 py-1 rounded-full ${reminders.length > 0 ? 'text-amber-800 bg-amber-100' : 'text-slate-500 bg-slate-100'}`}>
+            <span className={`text-xs num-amount font-semibold px-2 py-1 rounded-full whitespace-nowrap shrink-0 ${reminders.length > 0 ? 'text-amber-800 bg-amber-100' : 'text-slate-500 bg-slate-100'}`}>
               {reminders.length} tagihan
             </span>
           </div>
@@ -559,10 +602,12 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                             <div className="flex items-center gap-1.5 text-xs font-semibold">
                               {item.severity === 'terlambat' ? <AlertTriangle className="w-3.5 h-3.5 text-red-700 shrink-0" aria-hidden="true" /> : <BellRing className="w-3.5 h-3.5 text-amber-700 shrink-0" aria-hidden="true" />}
                               <span className={item.severity === 'terlambat' ? 'text-red-700' : 'text-amber-700'}>{item.daysDiff < 0 ? `Terlambat ${Math.abs(item.daysDiff)} hari` : item.daysDiff === 0 ? 'Jatuh tempo hari ini' : item.daysDiff === 1 ? 'Besok' : `H-${item.daysDiff}`}</span>
-                              <span className="text-slate-500 font-normal">{REMINDER_ACTION[item.kind].kind}</span>
+                              <span className="text-slate-500 font-normal whitespace-nowrap">{REMINDER_ACTION[item.kind].kind}</span>
                             </div>
                             <p className="text-sm font-semibold text-slate-900 mt-0.5 truncate">{item.title}</p>
-                            <p className="text-xs text-slate-500 mt-0.5">{item.subtitle}</p>
+                            {/* Keterlambatan sudah tercermin di lencana kiri, jadi yang
+                                ditampilkan di sini cukup tanggal jatuh tempo. */}
+                            <p className="text-xs text-slate-500 mt-0.5">Jatuh tempo {formatDateID(item.dueDate)}</p>
                             {item.cadetId && (titipanSummary.byCadet.get(item.cadetId) ?? 0) > 0 && <p className="mt-1 text-[11px] font-semibold text-amber-800">Titipan tersedia {formatIDR(titipanSummary.byCadet.get(item.cadetId) ?? 0)}</p>}
                           </div>
                           <p className="text-sm num-amount font-semibold text-slate-900 text-right shrink-0">{formatIDR(item.amount)}</p>
@@ -582,13 +627,13 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
 
       {/* Saldo Titipan Widget (liabilitas: uang wali belum terpakai) */}
       {titipanSummary.cadetCount > 0 && (
-        <section className={`bg-amber-50 border border-amber-300 rounded-lg px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${mobileTab === 'pengingat' ? '' : 'hidden lg:flex'}`}>
+        <section className={`bg-amber-50 border border-amber-300 rounded-lg px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${tampilPengingat ? 'flex' : 'hidden'}`}>
           <div className="text-xs text-amber-950">
             <p className="font-bold text-sm text-amber-950">
               Saldo Titipan {formatIDR(titipanSummary.total)}
             </p>
             <p className="leading-relaxed">
-              {titipanSummary.cadetCount} taruna. Uang titipan wali yang belum terpakai; ini liabilitas sekolah (bukan pemasukan). Dipakai saat invoice baru terbit.
+              {titipanSummary.cadetCount} taruna · liabilitas sekolah, bukan pemasukan
             </p>
           </div>
           <button
@@ -601,29 +646,22 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
         </section>
       )}
 
-      {/* Bottom Split: Academic Clearance Policy Enforcement + Latest Cashflows */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      {/* Bottom Split: mutasi arus kas (laporan) dibaca lebih dulu, lalu dampak
+          kebijakan kelayakan yang menyertainya. */}
+      <section className={`grid gap-6 ${isLebar ? 'lg:grid-cols-12' : 'grid-cols-1'}`}>
         {/* Strict Clearance Gatekeeping Panel */}
-        <div className={`lg:col-span-5 bg-white rounded-xl p-4 sm:p-6 border ${mobileTab === 'pengingat' ? '' : 'hidden lg:block'} ${
+        <div className={`order-2 ${isLebar ? 'lg:col-span-5' : ''} bg-white rounded-xl p-4 sm:p-6 border ${tampilPengingat ? 'block' : 'hidden'} ${
           clearanceSummary.blocked > 0
             ? 'border-red-200 border-l-4 border-l-red-500'
             : 'border-slate-200'
         }`}>
-          <div className="flex items-center justify-between gap-3 mb-3">
-            <h2 className="text-base font-bold text-slate-900">Kebijakan Kelayakan Akademik</h2>
-            <button
-              type="button"
-              onClick={() => onNavigate('cadets')}
-              className="inline-flex items-center min-h-[44px] py-2 text-xs font-semibold text-[#0F3D73] hover:underline whitespace-nowrap"
-            >
-              Lihat Semua Taruna
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h2 className="text-base font-bold text-slate-900 leading-snug">Kelayakan Akademik</h2>
           </div>
           <p className="text-xs text-slate-600 leading-relaxed mb-5">
-            Taruna wajib melunasi seluruh tagihan (dapat dicicil bertahap hingga lunas) sebelum mengikuti{' '}
-            <strong className="font-semibold text-slate-900">Ujian Semester</strong>, melaksanakan{' '}
-            <strong className="font-semibold text-slate-900">PKL di Kapal</strong>, atau mengurus{' '}
-            <strong className="font-semibold text-slate-900">Pindah Sekolah</strong>.
+            {clearanceSummary.blocked > 0
+              ? `${clearanceSummary.blocked} taruna tertahan: belum boleh ujian semester, PKL, atau pindah sekolah sampai tagihan lunas.`
+              : 'Semua taruna bebas tunggakan dan boleh ujian semester, PKL, serta pindah sekolah.'}
           </p>
 
           <div className="grid grid-cols-2 gap-4 py-4 border-y border-slate-100 mb-4">
@@ -670,27 +708,32 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
         </div>
 
         {/* Recent Cashflow Ledger */}
-        <div className={`lg:col-span-7 bg-white border border-slate-200 rounded-xl p-4 sm:p-6 ${mobileTab === 'transaksi' ? '' : 'hidden lg:block'}`}>
+        <div className={`order-1 ${isLebar ? 'lg:col-span-7' : ''} bg-white border border-slate-200 rounded-xl p-4 sm:p-6 ${tampilTransaksi ? 'block' : 'hidden'}`}>
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
             <h2 className="text-base font-bold text-slate-900">Transaksi Arus Kas Terbaru</h2>
-            <div className="flex items-center justify-between gap-2">
-              <div role="group" aria-label="Filter transaksi terbaru" className="inline-flex items-center p-1 bg-slate-100 rounded-lg">
-                {(['semua', 'pemasukan', 'pengeluaran'] as const).map((filter) => (
-                  <button key={filter} type="button" aria-pressed={recentFilter === filter} onClick={() => setRecentFilter(filter)} className={`min-h-[40px] px-2.5 rounded-md text-[11px] font-semibold ${recentFilter === filter ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}>
-                    {filter === 'semua' ? 'Semua' : filter === 'pemasukan' ? 'Pemasukan' : 'Pengeluaran'}
-                  </button>
-                ))}
-              </div>
-              <button type="button" onClick={() => onNavigate('cashflow')} className="inline-flex items-center min-h-[44px] text-xs font-semibold text-[#0F3D73] hover:underline whitespace-nowrap">Buka Arus Kas</button>
+            <div role="group" aria-label="Filter transaksi terbaru" className="inline-flex items-center p-1 bg-slate-100 rounded-lg">
+              {(['semua', 'pemasukan', 'pengeluaran'] as const).map((filter) => (
+                <button key={filter} type="button" aria-pressed={recentFilter === filter} onClick={() => setRecentFilter(filter)} className={`min-h-[40px] px-2.5 rounded-md text-[11px] font-semibold ${recentFilter === filter ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}>
+                  {filter === 'semua' ? 'Semua' : filter === 'pemasukan' ? 'Pemasukan' : 'Pengeluaran'}
+                </button>
+              ))}
             </div>
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            {/* Lebar kolom dikunci: di panel sempit kolom uraian sempat menimpa
+                kolom nominal dan terpotong, sekarang teks dipangkas rapi. */}
+            <table className="w-full min-w-[460px] table-fixed text-left border-collapse">
+              <colgroup>
+                <col className="w-[84px]" />
+                <col />
+                <col className="w-[92px]" />
+                <col className="w-[118px]" />
+              </colgroup>
               <thead>
                 <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500">
                   <th className="py-2.5 pr-3">Tanggal</th>
-                  <th className="py-2.5 px-3">Kategori & Uraian</th>
+                  <th className="py-2.5 px-3">Kategori &amp; Uraian</th>
                   <th className="py-2.5 px-3">Jenis</th>
                   <th className="py-2.5 pl-3 text-right">Nominal</th>
                 </tr>
@@ -701,7 +744,7 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
                     <td className="py-2.5 pr-3 text-xs text-slate-600 whitespace-nowrap num-amount">
                       {formatDateID(tx.date)}
                     </td>
-                    <td className="py-2.5 px-3 max-w-[215px]">
+                    <td className="py-2.5 px-3">
                       <p className="font-medium text-slate-900 truncate flex items-center gap-1.5">
                         {tx.type === 'pengeluaran' && tx.amount > 3000000 && <AlertTriangle className="w-3.5 h-3.5 text-red-700 shrink-0" aria-label="Pengeluaran besar" />}
                         {tx.categoryName}

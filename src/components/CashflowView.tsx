@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CurrencyInput } from './CurrencyInput';
 import {
   AlertTriangle,
@@ -50,14 +50,18 @@ import { TableScrollHint } from './TableScrollHint';
 
 interface CashflowViewProps {
   onNavigate: (section: NavSection) => void;
+  /** Tab yang dibuka dari luar (dashboard menuju Laporan TA). */
+  tabAwal?: ArusKasTab;
 }
+
+type ArusKasTab = 'transaksi' | 'bku' | 'bank' | 'tahun_ajaran';
 
 /** Kategori pemasukan yang boleh dicatat sebagai arus kas bebas (bukan iuran taruna). */
 function isSelectableCategory(category: Category, type: TransactionType): boolean {
   return category.active && category.type === type && !(type === 'pemasukan' && isCadetFeeCategory(category.id));
 }
 
-export function CashflowView({ onNavigate }: CashflowViewProps) {
+export function CashflowView({ onNavigate, tabAwal = 'transaksi' }: CashflowViewProps) {
   const {
     currentUser,
     selectedMonth,
@@ -81,7 +85,11 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
     deleteBankStatementMutation,
   } = useFinance();
 
-  const [viewTab, setViewTab] = useState<'transaksi' | 'bku' | 'bank' | 'tahun_ajaran'>('transaksi');
+  const [viewTab, setViewTab] = useState<ArusKasTab>(tabAwal);
+
+  useEffect(() => {
+    setViewTab(tabAwal);
+  }, [tabAwal]);
   const [bankSubTab, setBankSubTab] = useState<'buku' | 'rekonsiliasi'>('rekonsiliasi');
   const [selectedBankFundId, setSelectedBankFundId] = useState<string>('');
   const [typeFilter, setTypeFilter] = useState<'semua' | TransactionType>('semua');
@@ -894,7 +902,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                       <tr key={tx.id} className="hover:bg-slate-50/70">
                         <td className="py-3 px-2 text-xs num-amount whitespace-nowrap">
                           <p className="text-slate-700 font-medium">{formatDateID(tx.date)}</p>
-                          <p className="text-[11px] text-slate-500 mt-0.5">{tx.referenceNo}</p>
+                          <p className="text-[11px] text-slate-500 mt-0.5 num-ref">{tx.referenceNo}</p>
                         </td>
                         <td className="py-3 px-2 text-xs font-medium text-slate-800 max-w-[140px]">
                           <span className="block leading-snug">{tx.fundSourceName || 'Kas Umum'}</span>
@@ -1444,7 +1452,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                             <tr key={tx.id} className="hover:bg-slate-50/70">
                               <td className="py-2.5 px-2.5 font-mono whitespace-nowrap">
                                 <p className="text-slate-700">{formatDateID(tx.date)}</p>
-                                <p className="text-[11px] text-slate-500">{tx.referenceNo}</p>
+                                <p className="text-[11px] text-slate-500 num-ref">{tx.referenceNo}</p>
                               </td>
                               <td className="py-2.5 px-2.5 min-w-[200px]">
                                 <p className="font-semibold text-slate-900">{tx.categoryName}</p>
@@ -1643,7 +1651,7 @@ export function CashflowView({ onNavigate }: CashflowViewProps) {
                             <tr key={st.id} className="hover:bg-slate-50/70">
                               <td className="py-2.5 px-2.5 font-mono whitespace-nowrap">
                                 <p className="text-slate-700">{formatDateID(st.date)}</p>
-                                <p className="text-[11px] text-slate-500">{st.statementRef}</p>
+                                <p className="text-[11px] text-slate-500 num-ref">{st.statementRef}</p>
                               </td>
                               <td className="py-2.5 px-2.5 min-w-[200px]">
                                 <p className="font-semibold text-slate-900">{st.description}</p>

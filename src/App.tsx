@@ -70,6 +70,17 @@ function WorkspaceShell() {
 
   const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  // Tab Arus Kas yang dibuka terakhir. Dashboard menunjuk ke Laporan TA, jadi
+  // tautannya harus benar-benar membuka laporan itu, bukan daftar transaksi.
+  const [tabArusKas, setTabArusKas] = useState<'transaksi' | 'bku' | 'bank' | 'tahun_ajaran'>('transaksi');
+
+  // Pindah section. Arus Kas hanya membuka tab tertentu bila memang diminta
+  // (tautan Laporan TA); navigasi lain selalu mendarat di daftar transaksi
+  // supaya nama tombol dan isi halaman tidak berbeda.
+  const pindahSection = (section: NavSection, tabArusKasTujuan?: 'transaksi' | 'bku' | 'bank' | 'tahun_ajaran') => {
+    if (section === 'cashflow') setTabArusKas(tabArusKasTujuan ?? 'transaksi');
+    setActiveSection(section);
+  };
 
   if (!authReady) {
     return (
@@ -93,7 +104,7 @@ function WorkspaceShell() {
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
       <Sidebar
         activeSection={activeSection}
-        onSelectSection={setActiveSection}
+        onSelectSection={pindahSection}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
       />
@@ -241,11 +252,14 @@ function WorkspaceShell() {
           <Suspense fallback={<p role="status" className="py-10 text-center text-sm text-slate-500">Memuat bagian aplikasi...</p>}>
             {activeSection === 'dashboard' && (
               <>
-                <DashboardView onNavigate={setActiveSection} />
+                <DashboardView
+                  onNavigate={pindahSection}
+                  onBukaLaporanTA={() => pindahSection('cashflow', 'tahun_ajaran')}
+                />
                 <PrefetchRoutes />
               </>
             )}
-            {activeSection === 'cashflow' && <CashflowView onNavigate={setActiveSection} />}
+            {activeSection === 'cashflow' && <CashflowView onNavigate={pindahSection} tabAwal={tabArusKas} />}
             {activeSection === 'closing' && <ClosingView />}
             {activeSection === 'cadets' && <CadetDuesView />}
             {activeSection === 'advances' && <AdvancesCalendarView />}
