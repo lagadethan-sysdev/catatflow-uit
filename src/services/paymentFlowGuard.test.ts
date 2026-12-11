@@ -10,7 +10,11 @@ const root = here.replace(/[\\/]src[\\/]services[\\/]paymentFlowGuard\.test\.ts$
 const context =
   readFileSync(`${root}/src/context/FinanceContext.tsx`, 'utf8') +
   readFileSync(`${root}/src/context/useInvoiceMutations.ts`, 'utf8');
-const component = readFileSync(`${root}/src/components/CadetDuesView.tsx`, 'utf8');
+const component =
+  // handlePaySubmit…handleMarkWaSent pindah ke useCadetDuesModals.ts (refactor
+  // region modal); component membaca gabungan — assertion tidak berubah.
+  readFileSync(`${root}/src/components/CadetDuesView.tsx`, 'utf8') +
+  readFileSync(`${root}/src/components/useCadetDuesModals.ts`, 'utf8');
 const spec = readFileSync(`${root}/security_spec.md`, 'utf8');
 
 function paymentBody(): string {

@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { CadetDuesWaModal, WaModalData } from './CadetDuesWaModal';
+import { CadetDuesWaModal } from './CadetDuesWaModal';
 import { CadetDuesRefundModal } from './CadetDuesRefundModal';
 import { CadetDuesDiscountModal } from './CadetDuesDiscountModal';
 import { CadetDuesPaymentCardModal } from './CadetDuesPaymentCardModal';
 import { CadetDuesAddInvoiceModal } from './CadetDuesAddInvoiceModal';
-import { CadetDuesInstallmentModal, type PaymentReceipt } from './CadetDuesInstallmentModal';
+import { CadetDuesInstallmentModal } from './CadetDuesInstallmentModal';
 import { CadetDuesMultiPaymentModal } from './CadetDuesMultiPaymentModal';
 import {
   Award,
@@ -24,15 +24,10 @@ import { useFinance } from '../context/FinanceContext';
 import {
   ArrearsAgingBucket,
   Cadet,
-  Invoice,
   InvoiceStatus,
-  PaymentMethod,
-  ProofStatus,
 } from '../types/finance';
 import { maskPhoneNumber } from '../utils/crypto';
 import {
-  buildWhatsAppBillingMessage,
-  buildWhatsAppReceiptMessage,
   canPerformAction,
   classifyArrearsAging,
   computeArrearsAgingSummary,
@@ -48,13 +43,11 @@ import {
   getInvoiceNetAmount,
   getInvoiceRemaining,
   getTodayISO,
-  planMultiPayment,
   isCadetFeeCategory,
   requiresStampDuty,
-  suggestFundSourceForCategory,
-  validateTransactionProof,
 } from '../utils/financeRules';
-import { compressProofImage } from '../utils/imageProof';
+
+import { useCadetDuesModals } from './useCadetDuesModals';
 const loadPdfReports = () => import('../utils/pdfReports');
 
 export function CadetDuesView() {
@@ -84,87 +77,6 @@ export function CadetDuesView() {
   const [statusFilter, setStatusFilter] = useState<'semua' | InvoiceStatus>('semua');
   const [agingFilter, setAgingFilter] = useState<'semua' | Exclude<ArrearsAgingBucket, 'lancar'>>('semua');
   const [searchQuery, setSearchQuery] = useState('');
-
-  // Modals
-  const [payModalInvoice, setPayModalInvoice] = useState<Invoice | null>(null);
-  const [payAmount, setPayAmount] = useState('');
-  const [payMethod, setPayMethod] = useState<PaymentMethod>('tunai');
-  const [payFundSourceId, setPayFundSourceId] = useState('');
-  const [payNotes, setPayNotes] = useState('');
-  const [payProofStatus, setPayProofStatus] = useState<ProofStatus>('ada_bukti');
-  const [payProofDataUrl, setPayProofDataUrl] = useState('');
-  const [payProofFileName, setPayProofFileName] = useState('');
-  const [payProofReason, setPayProofReason] = useState('');
-  const [payProofUploading, setPayProofUploading] = useState(false);
-  // Satu kunci per pembukaan dialog; retry/klik ganda memakai kunci yang sama
-  // sehingga server tidak mencatat penerimaan kedua.
-  const [payIdempotencyKey, setPayIdempotencyKey] = useState('');
-  const [payError, setPayError] = useState<string | null>(null);
-  const [payReceiptReady, setPayReceiptReady] = useState<PaymentReceipt | null>(null);
-
-  // Multi-Tagihan & Di Muka (Model B + titipan)
-  const [multiOpen, setMultiOpen] = useState(false);
-  const [multiCadetId, setMultiCadetId] = useState('');
-  const [multiCatIds, setMultiCatIds] = useState<string[]>(['cat-spp']);
-  const [multiAmount, setMultiAmount] = useState('');
-  const [multiMethod, setMultiMethod] = useState<PaymentMethod>('tunai');
-  const [multiFundSourceId, setMultiFundSourceId] = useState('');
-  const [multiError, setMultiError] = useState<string | null>(null);
-  const [multiSubmitting, setMultiSubmitting] = useState(false);
-  const multiPlan = useMemo(() => {
-    const amt = Math.round(Number(multiAmount) || 0);
-    if (!multiCadetId || multiCatIds.length === 0 || amt <= 0) return null;
-    return planMultiPayment({ invoices, cadetId: multiCadetId, categoryIds: multiCatIds, totalAmount: amt });
-  }, [multiCadetId, multiCatIds, multiAmount, invoices]);
-  const handleMultiSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setMultiError(null);
-    setMultiSubmitting(true);
-    try {
-      const res = await recordMultiPayment({
-        cadetId: multiCadetId,
-        categoryIds: multiCatIds,
-        amount: Math.round(Number(multiAmount) || 0),
-        paymentMethod: multiMethod,
-        fundSourceId: multiFundSourceId || undefined,
-        idempotencyKey: `multi-${multiCadetId}-${Date.now()}`,
-      });
-      if (!res.ok) {
-        setMultiError(res.error ?? 'Gagal menyimpan pembayaran multi.');
-      } else {
-        setMultiOpen(false);
-        setMultiAmount('');
-      }
-    } finally {
-      setMultiSubmitting(false);
-    }
-  };
-
-  // WhatsApp Modal (billing OR payment receipt)
-  const [waModal, setWaModal] = useState<WaModalData | null>(null);
-  const [copiedWa, setCopiedWa] = useState(false);
-
-  // Scholarship / Discount Modal
-  const [discountModalInvoice, setDiscountModalInvoice] = useState<Invoice | null>(null);
-  const [discAmount, setDiscAmount] = useState('');
-  const [discReason, setDiscReason] = useState('');
-  const [discError, setDiscError] = useState<string | null>(null);
-  const [discSubmitting, setDiscSubmitting] = useState(false);
-
-  // Per-Cadet Payment Card Modal
-  const [paymentCardCadetId, setPaymentCardCadetId] = useState<string | null>(null);
-
-  // Add Invoice Modal
-  const [showInvModal, setShowInvModal] = useState(false);
-  const [iCadetId, setICadetId] = useState('');
-  const [iCatId, setICatId] = useState('');
-  const [iPeriod, setIPeriod] = useState(selectedMonth);
-  const [iAmount, setIAmount] = useState('');
-  const [iDiscountAmount, setIDiscountAmount] = useState('');
-  const [iDiscountReason, setIDiscountReason] = useState('');
-  const [iDueDate, setIDueDate] = useState(`${selectedMonth}-10`);
-  const [iAllowInstallment, setIAllowInstallment] = useState(true);
-  const [iNotes, setINotes] = useState('');
 
   const canManageInvoices = currentUser ? canPerformAction(currentUser.role, 'manage_invoices') : false;
   const canManageMaster = currentUser ? canPerformAction(currentUser.role, 'manage_master_data') : false;
@@ -256,239 +168,120 @@ export function CadetDuesView() {
     [fundSources]
   );
 
-  const openPayModal = (inv: Invoice) => {
-    const remaining = getInvoiceRemaining(inv);
-    setPayModalInvoice(inv);
-    setPayAmount(String(remaining));
-    setPayMethod('tunai');
-    setPayFundSourceId(suggestFundSourceForCategory(inv.categoryId, fundSources));
-    setPayNotes('');
-    setPayProofStatus('ada_bukti');
-    setPayProofDataUrl('');
-    setPayProofFileName('');
-    setPayProofReason('');
-    setPayIdempotencyKey(
-      typeof globalThis.crypto?.randomUUID === 'function'
-        ? globalThis.crypto.randomUUID()
-        : `${Date.now()}-${Math.random().toString(36).slice(2)}`
-    );
-    setPayError(null);
-    setPayReceiptReady(null);
-  };
-
-  const handlePayProofFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setPayError(null);
-    setPayProofUploading(true);
-    try {
-      const result = await compressProofImage(file);
-      setPayProofStatus('ada_bukti');
-      setPayProofDataUrl(result.dataUrl);
-      setPayProofFileName(result.fileName);
-      setPayProofReason('');
-    } catch (err) {
-      setPayError(err instanceof Error ? err.message : 'Gagal memproses foto bukti pembayaran.');
-    } finally {
-      setPayProofUploading(false);
-    }
-  };
-
-  const handlePaySubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!payModalInvoice) return;
-    setPayError(null);
-    const num = Number(payAmount);
-    const proofCheck = validateTransactionProof({
-      paymentMethod: payMethod,
-      proofStatus: payProofStatus,
-      proofDataUrl: payProofDataUrl,
-      proofReason: payProofReason,
-    });
-    if (!proofCheck.valid) {
-      setPayError(proofCheck.error ?? 'Lampiran bukti pembayaran belum dilengkapi.');
-      return;
-    }
-    try {
-      const res = await recordInstallment({
-        invoiceId: payModalInvoice.id,
-        amount: num,
-        paymentMethod: payMethod,
-        fundSourceId: payFundSourceId || undefined,
-        notes: payNotes,
-        proofStatus: payProofStatus,
-        proofDataUrl: payProofStatus === 'ada_bukti' ? payProofDataUrl : '',
-        proofFileName: payProofStatus === 'ada_bukti' ? payProofFileName : '',
-        proofReason: payProofStatus === 'tanpa_bukti' ? payProofReason.trim() : '',
-        idempotencyKey: payIdempotencyKey || undefined,
-      });
-      if (!res.ok) {
-        setPayError(res.error ?? 'Gagal mencatat cicilan.');
-        return;
-      }
-      if (res.updatedInvoice && res.referenceNo) {
-        setPayReceiptReady({
-          invoice: res.updatedInvoice,
-          amount: Math.round(num),
-          referenceNo: res.referenceNo,
-          method: payMethod,
-        });
-      }
-    } catch (err) {
-      setPayError(err instanceof Error ? err.message : 'Gagal mencatat pembayaran.');
-    }
-  };
-
-  const openWhatsAppModal = (
-    cadet: Cadet,
-    mode: 'single_invoice' | 'periodic_arrears',
-    targetInvoice?: Invoice
-  ) => {
-    const phone = cadet.guardianPhonePlain || '';
-    const built = buildWhatsAppBillingMessage({
-      cadet,
-      guardianPhone: phone,
-      invoices,
-      mode,
-      targetInvoice,
-    });
-    setWaModal({
-      cadet,
-      invoice: targetInvoice,
-      mode,
-      phone: built.normalizedPhone,
-      message: built.message,
-    });
-    setCopiedWa(false);
-  };
-
-  const openWhatsAppReceiptModal = (params: {
-    cadet: Cadet;
-    invoice: Invoice;
-    paymentAmount: number;
-    referenceNo: string;
-    paymentMethod: string;
-  }) => {
-    const phone = params.cadet.guardianPhonePlain || '';
-    const built = buildWhatsAppReceiptMessage({
-      cadet: params.cadet,
-      guardianPhone: phone,
-      invoice: params.invoice,
-      paymentAmount: params.paymentAmount,
-      referenceNo: params.referenceNo,
-      paymentMethod: params.paymentMethod,
-      receiverName: currentUser?.displayName ?? 'Bendahara Sekolah',
-    });
-    setWaModal({
-      cadet: params.cadet,
-      invoice: params.invoice,
-      mode: 'receipt',
-      phone: built.normalizedPhone,
-      message: built.message,
-    });
-    setCopiedWa(false);
-  };
-
-  const handlePrintReceipt = async (r: PaymentReceipt) =>
-    (await loadPdfReports()).exportPaymentReceiptPDF({
-      invoice: r.invoice,
-      cadet: cadetMap.get(r.invoice.cadetId),
-      paymentAmount: r.amount,
-      referenceNo: r.referenceNo,
-      paymentMethod: r.method,
-      receiverName: currentUser?.displayName ?? 'Bendahara Sekolah',
-    });
-
-  const handleSendReceiptWa = (r: PaymentReceipt) => {
-    const targetCadet = cadetMap.get(r.invoice.cadetId);
-    if (targetCadet) {
-      openWhatsAppReceiptModal({
-        cadet: targetCadet,
-        invoice: r.invoice,
-        paymentAmount: r.amount,
-        referenceNo: r.referenceNo,
-        paymentMethod: r.method,
-      });
-      setPayModalInvoice(null);
-    }
-  };
-
-  const openDiscountModal = (inv: Invoice) => {
-    setDiscountModalInvoice(inv);
-    setDiscAmount(String(getInvoiceDiscount(inv) || ''));
-    setDiscReason(inv.discountReason || '');
-    setDiscError(null);
-  };
-
-  const handleApplyDiscount = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!discountModalInvoice) return;
-    setDiscError(null);
-    const num = Number(discAmount || 0);
-    if (!Number.isFinite(num) || num < 0) {
-      setDiscError('Nominal keringanan / beasiswa tidak boleh negatif.');
-      return;
-    }
-    if (num > discountModalInvoice.totalAmount) {
-      setDiscError('Nominal keringanan tidak boleh melebihi tagihan pokok.');
-      return;
-    }
-    if (num > 0 && discReason.trim().length < 3) {
-      setDiscError('Masukkan keterangan/alasan beasiswa atau keringanan minimal 3 karakter.');
-      return;
-    }
-    setDiscSubmitting(true);
-    try {
-      const ok = await applyInvoiceDiscount(discountModalInvoice.id, num, discReason.trim());
-      if (ok) {
-        setDiscountModalInvoice(null);
-      }
-    } finally {
-      setDiscSubmitting(false);
-    }
-  };
-
-  const handleCopyWa = async () => {
-    if (!waModal) return;
-    try {
-      await navigator.clipboard.writeText(waModal.message);
-      setCopiedWa(true);
-    } catch {
-      setCopiedWa(false);
-    }
-  };
-
-  const handleMarkWaSent = async () => {
-    if (!waModal) return;
-    const targetInvId =
-      waModal.invoice?.id ??
-      invoices.find((i) => i.cadetId === waModal.cadet.id && getInvoiceRemaining(i) > 0)?.id;
-    if (targetInvId) {
-      await logWhatsAppSent(targetInvId, waModal.cadet.guardianName);
-    }
-  };
-
-  const handleAddInvoice = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const discNum = Number(iDiscountAmount || 0);
-    const ok = await addInvoice({
-      cadetId: iCadetId,
-      categoryId: iCatId,
-      periodMonth: iPeriod,
-      totalAmount: Number(iAmount),
-      discountAmount: Number.isFinite(discNum) && discNum > 0 ? discNum : 0,
-      discountReason: discNum > 0 ? iDiscountReason.trim() : '',
-      dueDate: iDueDate,
-      allowInstallment: iAllowInstallment,
-      notes: iNotes,
-    });
-    if (ok) {
-      setShowInvModal(false);
-      setIDiscountAmount('');
-      setIDiscountReason('');
-      setINotes('');
-    }
-  };
+  const {
+    payModalInvoice,
+    setPayModalInvoice,
+    payAmount,
+    setPayAmount,
+    payMethod,
+    setPayMethod,
+    payFundSourceId,
+    setPayFundSourceId,
+    payNotes,
+    setPayNotes,
+    payProofStatus,
+    setPayProofStatus,
+    payProofDataUrl,
+    setPayProofDataUrl,
+    payProofFileName,
+    setPayProofFileName,
+    payProofReason,
+    setPayProofReason,
+    payProofUploading,
+    payError,
+    payReceiptReady,
+    multiOpen,
+    setMultiOpen,
+    multiCadetId,
+    setMultiCadetId,
+    multiCatIds,
+    setMultiCatIds,
+    multiAmount,
+    setMultiAmount,
+    multiMethod,
+    setMultiMethod,
+    multiFundSourceId,
+    setMultiFundSourceId,
+    multiError,
+    setMultiError,
+    multiSubmitting,
+    multiPlan,
+    handleMultiSubmit,
+    waModal,
+    setWaModal,
+    copiedWa,
+    discountModalInvoice,
+    setDiscountModalInvoice,
+    discAmount,
+    setDiscAmount,
+    discReason,
+    setDiscReason,
+    discError,
+    discSubmitting,
+    paymentCardCadetId,
+    setPaymentCardCadetId,
+    showInvModal,
+    setShowInvModal,
+    iCadetId,
+    setICadetId,
+    iCatId,
+    setICatId,
+    iPeriod,
+    setIPeriod,
+    iAmount,
+    setIAmount,
+    iDiscountAmount,
+    setIDiscountAmount,
+    iDiscountReason,
+    setIDiscountReason,
+    iDueDate,
+    setIDueDate,
+    iAllowInstallment,
+    setIAllowInstallment,
+    iNotes,
+    setINotes,
+    openPayModal,
+    handlePayProofFile,
+    handlePaySubmit,
+    openWhatsAppModal,
+    openWhatsAppReceiptModal,
+    handlePrintReceipt,
+    handleSendReceiptWa,
+    openDiscountModal,
+    handleApplyDiscount,
+    handleCopyWa,
+    handleMarkWaSent,
+    handleAddInvoice,
+    refundCatId,
+    setRefundCatId,
+    refundAmount,
+    setRefundAmount,
+    refundMethod,
+    setRefundMethod,
+    refundFundSourceId,
+    setRefundFundSourceId,
+    refundNotes,
+    setRefundNotes,
+    refundError,
+    setRefundError,
+    refundSubmitting,
+    refundCredit,
+    handleRefundSubmit,
+    handleRefundStart,
+  } = useCadetDuesModals({
+    addInvoice,
+    applyInvoiceDiscount,
+    cadetCredits,
+    cadetMap,
+    currentUser,
+    fundSources,
+    invoices,
+    logWhatsAppSent,
+    recordInstallment,
+    recordMultiPayment,
+    recordTitipanRefund,
+    selectedMonth,
+  });
 
   const paymentCardCadet = paymentCardCadetId ? cadetMap.get(paymentCardCadetId) ?? null : null;
   const paymentCardInvoices = useMemo(() => {
@@ -497,52 +290,6 @@ export function CadetDuesView() {
       .filter((i) => i.cadetId === paymentCardCadetId)
       .sort((a, b) => a.periodMonth.localeCompare(b.periodMonth));
   }, [invoices, paymentCardCadetId]);
-  // Refund Saldo Titipan
-  const [refundCatId, setRefundCatId] = useState<string | null>(null);
-  const [refundAmount, setRefundAmount] = useState('');
-  const [refundMethod, setRefundMethod] = useState<PaymentMethod>('tunai');
-  const [refundFundSourceId, setRefundFundSourceId] = useState('');
-  const [refundNotes, setRefundNotes] = useState('');
-  const [refundError, setRefundError] = useState<string | null>(null);
-  const [refundSubmitting, setRefundSubmitting] = useState(false);
-  const refundCredit = paymentCardCadetId && refundCatId
-    ? (cadetCredits.find((c) => c.cadetId === paymentCardCadetId && c.categoryId === refundCatId) ?? null)
-    : null;
-  const handleRefundSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!paymentCardCadetId || !refundCatId) return;
-    setRefundError(null);
-    setRefundSubmitting(true);
-    try {
-      const res = await recordTitipanRefund({
-        cadetId: paymentCardCadetId,
-        categoryId: refundCatId,
-        amount: Math.round(Number(refundAmount) || 0),
-        paymentMethod: refundMethod,
-        fundSourceId: refundFundSourceId || undefined,
-        notes: refundNotes,
-        idempotencyKey: `refund-${paymentCardCadetId}-${refundCatId}-${Date.now()}`,
-      });
-      if (!res.ok) {
-        setRefundError(res.error ?? 'Gagal menyimpan refund titipan.');
-      } else {
-        setRefundCatId(null);
-        setRefundAmount('');
-        setRefundNotes('');
-      }
-    } finally {
-      setRefundSubmitting(false);
-    }
-  };
-
-  const handleRefundStart = (categoryId: string, balance: number) => {
-    setRefundCatId(categoryId);
-    setRefundAmount(String(balance));
-    setRefundMethod('tunai');
-    setRefundFundSourceId('');
-    setRefundNotes('');
-    setRefundError(null);
-  };
 
   const paymentCardTransactions = useMemo(() => {
     if (!paymentCardCadetId) return [];
