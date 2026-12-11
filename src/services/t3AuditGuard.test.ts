@@ -82,11 +82,13 @@ test('S6: builder audit tunggal menyalin identitas aktor, ringkasan, dan hash', 
 test('S6: build audit diserialkan dan kepala rantai dimajukan sebelum build berikutnya', () => {
   const chain = readFileSync(`${root}/src/context/auditChain.ts`, 'utf8');
   const context = readFileSync(`${root}/src/context/FinanceContext.tsx`, 'utf8');
+  // buildAuditLogEntry dipindah ke auditLogWriter.ts (slice refactor); assertion tidak diubah.
+  const writer = readFileSync(`${root}/src/context/auditLogWriter.ts`, 'utf8');
   assert.match(chain, /let chainQueue: Promise<void> = Promise\.resolve\(\);/);
   assert.match(chain, /chainQueue = run\.then\(/);
-  const start = context.indexOf('async function buildAuditLogEntry');
+  const start = writer.indexOf('async function buildAuditLogEntry');
   assert.notEqual(start, -1);
-  const body = context.slice(start, context.indexOf('\n}', start));
+  const body = writer.slice(start, writer.indexOf('\n}', start));
   assert.match(body, /return withAuditChainLock\(async \(\) => \{/);
   const advance = body.indexOf('setAuditChainHead({ id: entry.logId, hash: entry.integrityHash })');
   assert.ok(advance >= 0, 'kepala rantai harus dimajukan setelah hash dihitung');
