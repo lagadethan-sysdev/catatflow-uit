@@ -23,16 +23,13 @@ import { FUND_KIND_LABELS } from '../types/finance';
 import {
   buildAcademicYearTrend,
   buildSixMonthTrend,
-  canVerifyBankTransfer,
   computeAcademicYearReport,
   computeFundBalances,
   computeMonthlyRecap,
   formatDateID,
   formatIDR,
-  formatMonthLabel,
   getRoutineDueReminders,
   getTodayISO,
-  hasProofAttachment,
 } from '../utils/financeRules';
 import { getLabelInterval, pickTickLabels } from '../utils/chartTicks';
 import type { NavSection } from './Sidebar';
@@ -79,7 +76,6 @@ export function DashboardView({ onNavigate, onBukaLaporanTA }: DashboardViewProp
     cadets,
     invoices,
     cashflows,
-    bankStatements,
     budgets,
     cashAdvances,
     cadetCredits,
@@ -93,13 +89,6 @@ export function DashboardView({ onNavigate, onBukaLaporanTA }: DashboardViewProp
   const [mobileTab, setMobileTab] = useState<'ringkasan' | 'pengingat' | 'transaksi'>('ringkasan');
   const [recentFilter, setRecentFilter] = useState<'semua' | 'pemasukan' | 'pengeluaran'>('semua');
   const [showAllBlocked, setShowAllBlocked] = useState(false);
-  const [alertDismissed, setAlertDismissed] = useState(() => {
-    try {
-      return window.localStorage.getItem('sikeu-dashboard-compliance-dismissed') === getTodayISO();
-    } catch {
-      return false;
-    }
-  });
 
   // Layout mengikuti lebar area konten, bukan lebar layar. Di 1024px sidebar
   // memakan 256px sehingga area konten hanya ~700px; memakai titik putar layar
@@ -263,28 +252,10 @@ export function DashboardView({ onNavigate, onBukaLaporanTA }: DashboardViewProp
     [cadets, clearances]
   );
 
-  const complianceAlert = useMemo(() => {
-    const monthTxs = cashflows.filter((tx) => tx.periodMonth === selectedMonth);
-    const missingProofCount = monthTxs.filter((tx) => !hasProofAttachment(tx)).length;
-    const missingTransferProofCount = monthTxs.filter((tx) => !canVerifyBankTransfer(tx).ok).length;
-    const unmatchedBankStmtCount = bankStatements.filter(
-      (st) => st.periodMonth === selectedMonth && !st.matchedCashflowId
-    ).length;
-    return { missingProofCount, missingTransferProofCount, unmatchedBankStmtCount };
-  }, [cashflows, bankStatements, selectedMonth]);
-
   const isEmptyCloud = mode === 'cloud' && categories.length === 0 && cashflows.length === 0;
   const formatTrendPercent = (value: number | null) => value === null
     ? 'Belum ada pembanding bulan lalu'
     : `${value >= 0 ? 'Naik' : 'Turun'} ${Math.abs(value).toFixed(1)}% vs bulan lalu`;
-  const dismissComplianceAlert = () => {
-    try {
-      window.localStorage.setItem('sikeu-dashboard-compliance-dismissed', todayIso);
-    } catch {
-      // Abaikan jika penyimpanan browser tidak tersedia; banner tetap bisa ditutup sementara.
-    }
-    setAlertDismissed(true);
-  };
 
   return (
     <div className="space-y-8" ref={rootRef}>
@@ -310,42 +281,6 @@ export function DashboardView({ onNavigate, onBukaLaporanTA }: DashboardViewProp
               Muat Master Data Awal
             </button>
           )}
-        </section>
-      )}
-
-      {/* Pemantauan kepatuhan ditempatkan paling atas agar risiko langsung terlihat. */}
-      {(complianceAlert.missingProofCount > 0 || complianceAlert.unmatchedBankStmtCount > 0) && !alertDismissed && (
-        <section
-          aria-label="Status Kelengkapan Bukti SPJ dan Rekonsiliasi Bank"
-          className="bg-amber-50 border border-amber-200 border-l-4 border-l-amber-600 rounded-lg px-4 py-3 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-        >
-          <div className="flex items-start gap-3 min-w-0">
-            <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
-            <div className="text-xs text-slate-800 space-y-0.5 min-w-0">
-              <p className="font-bold text-sm text-slate-900">
-                Pemantauan SPJ &amp; Rekonsiliasi · {formatMonthLabel(selectedMonth)}
-              </p>
-              <p className="leading-relaxed">
-                {complianceAlert.missingProofCount} transaksi tanpa bukti{complianceAlert.missingTransferProofCount > 0 ? ` (${complianceAlert.missingTransferProofCount} transfer menunggu bukti)` : ''} · {complianceAlert.unmatchedBankStmtCount} mutasi belum dicocokkan
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={dismissComplianceAlert}
-              className="inline-flex items-center min-h-[44px] px-2 text-xs font-medium text-slate-600 hover:text-slate-900"
-            >
-              Sembunyikan hari ini
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('cashflow')}
-              className="inline-flex items-center min-h-[44px] px-3.5 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#142F54] rounded-lg whitespace-nowrap"
-            >
-              Perbaiki Sekarang
-            </button>
-          </div>
         </section>
       )}
 
@@ -576,7 +511,7 @@ export function DashboardView({ onNavigate, onBukaLaporanTA }: DashboardViewProp
         }`}>
           <div className="flex items-start justify-between gap-3 mb-3">
             <div className="min-w-0">
-              <h2 className="text-base font-bold text-slate-900 leading-snug">Pengingat Jatuh Tempo</h2>
+              <h2 className="text-base font-bold text-slate-900 leading-snug">Pengingat</h2>
               <p className="text-xs text-slate-500 mt-1">Total nominal {formatIDR(reminderTotal)}</p>
             </div>
             <span className={`text-xs num-amount font-semibold px-2 py-1 rounded-full whitespace-nowrap shrink-0 ${reminders.length > 0 ? 'text-amber-800 bg-amber-100' : 'text-slate-500 bg-slate-100'}`}>
@@ -624,27 +559,6 @@ export function DashboardView({ onNavigate, onBukaLaporanTA }: DashboardViewProp
           )}
         </div>
       </section>
-
-      {/* Saldo Titipan Widget (liabilitas: uang wali belum terpakai) */}
-      {titipanSummary.cadetCount > 0 && (
-        <section className={`bg-amber-50 border border-amber-300 rounded-lg px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${tampilPengingat ? 'flex' : 'hidden'}`}>
-          <div className="text-xs text-amber-950">
-            <p className="font-bold text-sm text-amber-950">
-              Saldo Titipan {formatIDR(titipanSummary.total)}
-            </p>
-            <p className="leading-relaxed">
-              {titipanSummary.cadetCount} taruna · liabilitas sekolah, bukan pemasukan
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('cadets')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] text-xs font-semibold text-amber-950 bg-white hover:bg-amber-100 border border-amber-300 rounded-lg transition-colors whitespace-nowrap shrink-0"
-          >
-            Lihat Saldo Titipan
-          </button>
-        </section>
-      )}
 
       {/* Bottom Split: mutasi arus kas (laporan) dibaca lebih dulu, lalu dampak
           kebijakan kelayakan yang menyertainya. */}

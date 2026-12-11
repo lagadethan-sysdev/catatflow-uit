@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { bukaBagian, masukModePratinjau } from './helpers';
 
 const KPI = /Ringkasan Keuangan Bulanan/;
-const PENGINGAT = 'Pengingat Jatuh Tempo';
+const PENGINGAT = 'Pengingat';
 
 async function jumlahKolom(locator: Locator): Promise<number> {
   const template = await locator.evaluate((el) => getComputedStyle(el).gridTemplateColumns);
@@ -16,7 +16,7 @@ test('mode pratinjau membuka dashboard tanpa galat runtime', async ({ page }) =>
   await masukModePratinjau(page);
 
   await expect(page.getByRole('region', { name: KPI })).toBeVisible();
-  await expect(page.getByText(PENGINGAT)).toBeAttached();
+  await expect(page.getByRole('heading', { name: PENGINGAT, exact: true, includeHidden: true })).toBeAttached();
   expect(galat).toEqual([]);
 });
 
@@ -87,7 +87,7 @@ test('area konten sempit: tab Ringkasan/Pengingat/Transaksi mengganti panel', as
 
   expect(await jumlahKolom(page.getByRole('region', { name: KPI }))).toBe(1);
 
-  const pengingat = page.getByText(PENGINGAT);
+  const pengingat = page.getByRole('heading', { name: PENGINGAT, exact: true });
   await expect(pengingat).toBeHidden();
 
   // Nama aksesibel tombol Pengingat memuat badge "Ada pengingat terlambat", jadi dicocokkan longgar.
