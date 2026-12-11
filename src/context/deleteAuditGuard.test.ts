@@ -24,7 +24,12 @@ import { dirname, join } from 'node:path';
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(join(here, 'FinanceContext.tsx'), 'utf8');
+// Jalur cashflow (add/correct/contra/delete) pindah ke useCashflowMutations.ts
+// (slice refactor); seluruh assertion di bawah berlaku untuk gabungan kedua
+// sumber — cakupan diperluas, tidak dilemahkan.
+const source =
+  readFileSync(join(here, 'FinanceContext.tsx'), 'utf8') +
+  readFileSync(join(here, 'useCashflowMutations.ts'), 'utf8');
 
 interface CallbackBlock {
   name: string;

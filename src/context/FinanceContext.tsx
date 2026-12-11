@@ -1,18 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
+import { signInWithPopup, signOut, User } from 'firebase/auth';
 import {
-  collection,
   doc,
   deleteField,
   getDoc,
-  limit,
-  onSnapshot,
-  orderBy,
-  query,
   runTransaction,
   serverTimestamp,
   updateDoc,
-  where,
   writeBatch,
 } from 'firebase/firestore';
 import {
@@ -20,24 +14,19 @@ import {
   AuditLog,
   BankStatementMutation,
   BillingCycle,
-  BOOTSTRAP_ADMIN_EMAIL,
   Budget,
   Cadet,
   CadetClearance,
-  CadetMajor,
   CadetStatus,
   CalendarDeadline,
-  CalendarDeadlineCategory,
   CashAdvance,
   CashAdvanceStatus,
   Cashflow,
   Category,
   FundSource,
   FundSourceKind,
-  GradeLevel,
   Invoice,
   MonthlyClosing,
-  MonthlyClosingStatus,
   CadetCredit,
   PaymentAllocation,
   PaymentMethod,
@@ -47,7 +36,6 @@ import {
   cadetCohortLabel,
   StaffInvite,
   STANDARD_CADET_FEE_PRESETS,
-  TransactionType,
   UserProfile,
   UserRole,
 } from '../types/finance';
@@ -103,7 +91,6 @@ import {
   statusAfterTitipan,
   titipanForInvoice,
   validateTitipanRefund,
-  reverseInstallmentPayment,
   buildAnnualFeeInvoiceDrafts,
   calculateAdvanceSettlement,
   canPerformAction,
@@ -129,12 +116,10 @@ import {
   AccessBlockInfo,
   AddCadetInput,
   AddCalendarDeadlineInput,
-  AddCashflowInput,
   AddCategoryInput,
   AddFundSourceInput,
   AddInvoiceInput,
   AppMode,
-  CorrectCashflowInput,
   CreateCashAdvanceInput,
   CreateStaffAccountInput,
   FinanceContextValue,
@@ -145,8 +130,11 @@ import {
   UpdateTransactionProofInput,
   UpsertBudgetInput,
 } from './financeContextTypes';
-import { DEMO_STORAGE_ERROR, DEMO_STORAGE_KEY, makeDocId, toIsoString } from './financeContextUtils';
+import { DEMO_STORAGE_ERROR, DEMO_STORAGE_KEY, makeDocId } from './financeContextUtils';
 import { buildAuditLogEntry, fetchAuditChainHead, stageAuditLog } from './auditLogWriter';
+import { useFinanceData } from './useFinanceData';
+import { useAuthBootstrap } from './useAuthBootstrap';
+import { useCashflowMutations } from './useCashflowMutations';
 
 const FinanceContext = createContext<FinanceContextValue | null>(null);
 
@@ -406,650 +394,42 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     [mode, users, currentUser, notify]
   );
 
-  // Check ?autostart=1 for immediate interactive preview / verification
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const shouldAutostart = params.get('autostart') === '1';
-    const requestedRole = params.get('role') as UserRole | null;
-    const validRoles: UserRole[] = ['admin', 'bendahara', 'staf', 'auditor'];
-    const initialDemoRole: UserRole =
-      requestedRole && validRoles.includes(requestedRole) ? requestedRole : 'bendahara';
-
-    const unsub = onAuthStateChanged(auth, async (user) => {
-      setFbUser(user);
-      if (user) {
-        try {
-          setLoadingData(true);
-          const userRef = doc(db, 'users', user.uid);
-          const snap = await getDoc(userRef);
-          const isBootAdmin =
-            user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase() && user.emailVerified;
-
-          if (!snap.exists()) {
-            // --- TEMUAN K-1: TIDAK ADA LAGI PENDAFTARAN MANDIRI ---
-            // Dulu blok ini membuat profil `auditor` aktif untuk siapa pun yang
-            // berhasil login Google, sehingga orang luar bisa membaca seluruh
-            // data keuangan dan PII taruna. Sekarang satu-satunya jalan masuk
-            // adalah undangan yang dibuat Admin Sistem di /staffInvites.
-            let assignedName = (user.displayName || user.email?.split('@')[0] || 'Staf Sekolah').slice(0, 100);
-            let claimedInviteId = '';
-            let invitedRole: UserRole | null = null;
-
-            if (!isBootAdmin && user.email) {
-              const candidateId = emailToInviteId(user.email);
-              try {
-                const inviteSnap = await getDoc(doc(db, 'staffInvites', candidateId));
-                if (inviteSnap.exists()) {
-                  const invData = inviteSnap.data();
-                  if (invData.active === true && invData.claimed === false) {
-                    invitedRole = invData.role as UserRole;
-                    if (typeof invData.displayName === 'string' && invData.displayName.trim().length >= 2) {
-                      assignedName = invData.displayName.trim().slice(0, 100);
-                    }
-                    claimedInviteId = candidateId;
-                  }
-                }
-              } catch {
-                // Undangan tidak terbaca / tidak ada — diperlakukan sebagai belum terdaftar.
-              }
-            }
-
-            const effectiveRole: UserRole | null = isBootAdmin ? 'admin' : invitedRole;
-
-            if (!effectiveRole) {
-              // Login Google sah, tetapi tidak ada undangan yang bisa diklaim.
-              // Jangan menulis apa pun ke Firestore; cukup tampilkan penjelasan.
-              setCurrentUser(null);
-              setAccessBlock({ reason: 'not_registered', email: user.email ?? '' });
-              setMode('unregistered');
-              return;
-            }
-
-            const batch = writeBatch(db);
-            batch.set(userRef, {
-              uid: user.uid,
-              email: user.email ?? '',
-              displayName: assignedName,
-              role: effectiveRole,
-              active: true,
-              inviteId: claimedInviteId,
-              schoolId: SCHOOL_ID,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-            if (claimedInviteId) {
-              batch.update(doc(db, 'staffInvites', claimedInviteId), {
-                claimed: true,
-                claimedByUid: user.uid,
-                updatedAt: serverTimestamp(),
-              });
-            }
-            await batch.commit();
-
-            setCurrentUser({
-              id: user.uid,
-              uid: user.uid,
-              email: user.email ?? '',
-              displayName: assignedName,
-              role: effectiveRole,
-              active: true,
-              inviteId: claimedInviteId,
-              schoolId: SCHOOL_ID,
-              createdAt: new Date().toISOString(),
-              updatedAt: new Date().toISOString(),
-            });
-            setAccessBlock(null);
-            setMode('cloud');
-          } else {
-            const d = snap.data();
-
-            // Profil ada tetapi dinonaktifkan Admin: aturan Firestore menolak
-            // seluruh pembacaan, jadi jangan lanjut ke mode cloud.
-            if (!isBootAdmin && d.active !== true) {
-              setCurrentUser(null);
-              setAccessBlock({ reason: 'inactive', email: String(d.email ?? user.email ?? '') });
-              setMode('unregistered');
-              return;
-            }
-
-            setCurrentUser({
-              id: snap.id,
-              uid: d.uid,
-              email: d.email,
-              displayName: d.displayName,
-              role: isBootAdmin ? 'admin' : (d.role as UserRole),
-              active: Boolean(d.active),
-              inviteId: String(d.inviteId ?? ''),
-              schoolId: d.schoolId,
-              createdAt: toIsoString(d.createdAt),
-              updatedAt: toIsoString(d.updatedAt),
-            });
-            setAccessBlock(null);
-            setMode('cloud');
-          }
-        } catch (err) {
-          handleFirestoreError(err, OperationType.GET, `users/${user.uid}`);
-        } finally {
-          setLoadingData(false);
-          setAuthReady(true);
-        }
-      } else {
-        setAuthReady(true);
-        if (shouldAutostart) {
-          void enterDemoMode(initialDemoRole).catch((err) => {
-            notifyError(
-              `Gagal membuka mode demo: ${err instanceof Error ? err.message : 'data demo rusak'}`
-            );
-          });
-        }
-      }
-    });
-
-    return () => unsub();
-  }, [enterDemoMode, notifyError]);
+  useAuthBootstrap({
+    setFbUser,
+    setLoadingData,
+    setMode,
+    setAuthReady,
+    setAccessBlock,
+    setCurrentUser,
+    enterDemoMode,
+    notifyError,
+  });
 
   // Attach real-time Firestore listeners only when authenticated in cloud mode
-  useEffect(() => {
-    if (mode !== 'cloud' || !fbUser || !currentUser) return;
-
-    const unsubs: Array<() => void> = [];
-
-    const subscribeCol = <T,>(
-      colName: string,
-      mapper: (id: string, data: Record<string, unknown>) => T,
-      setter: (items: T[]) => void
-    ) => {
-      const cfg = LISTENER_WINDOW[colName];
-      const windowSize = cfg ? Math.max(1, windowLimits[colName] ?? cfg.limit) : 0;
-
-      const baseQuery = query(collection(db, colName), where('schoolId', '==', SCHOOL_ID));
-      // Ambil satu dokumen ekstra untuk mendeteksi apakah masih ada data di luar jendela.
-      const q = cfg
-        ? query(baseQuery, orderBy(cfg.orderBy, 'desc'), limit(windowSize + 1))
-        : baseQuery;
-
-      const u = onSnapshot(
-        q,
-        (snap) => {
-          const hasMore = cfg ? snap.docs.length > windowSize : false;
-          const visible = hasMore ? snap.docs.slice(0, windowSize) : snap.docs;
-          setter(visible.map((d) => mapper(d.id, d.data() as Record<string, unknown>)));
-
-          if (cfg) {
-            setTruncatedCols((prev) =>
-              prev[colName] === hasMore ? prev : { ...prev, [colName]: hasMore }
-            );
-            setLoadedCounts((prev) =>
-              prev[colName] === visible.length ? prev : { ...prev, [colName]: visible.length }
-            );
-          }
-        },
-        (err) => {
-          handleFirestoreError(err, OperationType.LIST, colName);
-        }
-      );
-      unsubs.push(u);
-    };
-
-    subscribeCol<SchoolClass>(
-      'classes',
-      (id, d) => ({
-        id,
-        name: String(d.name ?? ''),
-        gradeLevel: (d.gradeLevel as GradeLevel) || 'X',
-        major: d.major as CadetMajor,
-        homeroomTeacher: String(d.homeroomTeacher ?? ''),
-        academicYear: String(d.academicYear ?? '2026/2027'),
-        active: Boolean(d.active),
-        schoolId: String(d.schoolId ?? SCHOOL_ID),
-        createdBy: String(d.createdBy ?? ''),
-        createdAt: toIsoString(d.createdAt),
-        updatedAt: toIsoString(d.updatedAt),
-      }),
-      setClasses
-    );
-
-    subscribeCol<Category>(
-      'categories',
-      (id, d) => ({
-        id,
-        name: String(d.name ?? ''),
-        type: d.type as TransactionType,
-        isRoutine: Boolean(d.isRoutine),
-        billingCycle:
-          d.billingCycle === 'bulanan' ||
-          d.billingCycle === 'tahunan' ||
-          d.billingCycle === 'saat_pkl' ||
-          d.billingCycle === 'insidental'
-            ? (d.billingCycle as BillingCycle)
-            : undefined,
-        dueDay: Number(d.dueDay ?? 0),
-        defaultAmount: Number(d.defaultAmount ?? 0),
-        cohortAmounts: d.cohortAmounts && typeof d.cohortAmounts === 'object' ? d.cohortAmounts as Record<string, number> : undefined,
-        active: Boolean(d.active),
-        description: String(d.description ?? ''),
-        schoolId: String(d.schoolId ?? SCHOOL_ID),
-        createdBy: String(d.createdBy ?? ''),
-        createdAt: toIsoString(d.createdAt),
-        updatedAt: toIsoString(d.updatedAt),
-      }),
-      setCategories
-    );
-
-    subscribeCol<FundSource>(
-      'fundSources',
-      (id, d) => ({
-        id,
-        name: String(d.name ?? ''),
-        kind: (d.kind as FundSourceKind) || 'pos_dana',
-        accountInfo: String(d.accountInfo ?? ''),
-        openingBalance: Number(d.openingBalance ?? 0),
-        active: Boolean(d.active),
-        description: String(d.description ?? ''),
-        schoolId: String(d.schoolId ?? SCHOOL_ID),
-        createdBy: String(d.createdBy ?? ''),
-        createdAt: toIsoString(d.createdAt),
-        updatedAt: toIsoString(d.updatedAt),
-      }),
-      setFundSources
-    );
-
-    // Dua listener (`cadets` & `cadetContacts`) berlomba. Simpan nomor di map
-    // terpisah agar snapshot yang datang lebih dulu tidak menghapus nomor.
-    let guardianPhones = new Map<string, string>();
-    let contactRequestSeq = 0;
-
-    const cadetWindow = windowLimits.cadets ?? LISTENER_WINDOW.cadets.limit;
-    const cadetsQuery = query(
-      collection(db, 'cadets'),
-      where('schoolId', '==', SCHOOL_ID),
-      orderBy(LISTENER_WINDOW.cadets.orderBy),
-      limit(cadetWindow + 1)
-    );
-    unsubs.push(
-      onSnapshot(
-        cadetsQuery,
-        (snap) => {
-          // K-2: dokumen `cadets` tidak lagi memuat nomor wali. Nomor diambil dari
-          // koleksi `cadetContacts` dan hanya untuk peran yang berhak membacanya.
-          const cadetsTruncated = snap.docs.length > cadetWindow;
-          const visibleCadets = cadetsTruncated ? snap.docs.slice(0, cadetWindow) : snap.docs;
-          setTruncatedCols((prev) =>
-            prev.cadets === cadetsTruncated ? prev : { ...prev, cadets: cadetsTruncated }
-          );
-          setLoadedCounts((prev) =>
-            prev.cadets === visibleCadets.length ? prev : { ...prev, cadets: visibleCadets.length }
-          );
-          const decoded = visibleCadets.map((docSnap) => {
-            const d = docSnap.data();
-            return {
-              id: docSnap.id,
-              nis: String(d.nis ?? ''),
-              fullName: String(d.fullName ?? ''),
-              classId: String(d.classId ?? ''),
-              className: String(d.className ?? ''),
-              major: d.major as CadetMajor,
-              guardianName: String(d.guardianName ?? ''),
-              entryYear: Number.isInteger(d.entryYear) && Number(d.entryYear) >= 2000 && Number(d.entryYear) <= 2100 ? Number(d.entryYear) : undefined,
-              status: d.status as CadetStatus,
-              schoolId: String(d.schoolId ?? SCHOOL_ID),
-              createdBy: String(d.createdBy ?? ''),
-              createdAt: toIsoString(d.createdAt),
-              updatedAt: toIsoString(d.updatedAt),
-            } as Cadet;
-          });
-          setCadets((prev) => {
-            const phoneById = new Map(prev.map((c) => [c.id, c.guardianPhonePlain ?? '']));
-            return decoded.map((c) => {
-              const phone = guardianPhones.has(c.id)
-                ? guardianPhones.get(c.id) ?? ''
-                : phoneById.get(c.id) ?? '';
-              return { ...c, guardianPhonePlain: phone };
-            });
-          });
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'cadets')
-      )
-    );
-
-    // K-2/S7: nomor wali hidup di koleksi terpisah yang menolak `auditor`.
-    // Hanya admin yang boleh `list`; peran lain memakai `get` per taruna di
-    // effect terpisah agar tidak bisa mengunduh seluruh nomor dengan satu query.
-    const readerRole = (currentUser?.role as string | undefined) ?? '';
-    if (readerRole === 'admin') {
-      const contactWindow = windowLimits.cadetContacts ?? LISTENER_WINDOW.cadetContacts.limit;
-      const contactsQuery = query(
-        collection(db, CADET_CONTACT_COLLECTION),
-        where('schoolId', '==', SCHOOL_ID),
-        orderBy(LISTENER_WINDOW.cadetContacts.orderBy, 'desc'),
-        limit(contactWindow + 1)
-      );
-      unsubs.push(
-        onSnapshot(
-          contactsQuery,
-          (snap) => {
-            const requestId = ++contactRequestSeq;
-            const contactsTruncated = snap.docs.length > contactWindow;
-            const visibleContacts = contactsTruncated
-              ? snap.docs.slice(0, contactWindow)
-              : snap.docs;
-            setTruncatedCols((prev) =>
-              prev.cadetContacts === contactsTruncated
-                ? prev
-                : { ...prev, cadetContacts: contactsTruncated }
-            );
-            setLoadedCounts((prev) =>
-              prev.cadetContacts === visibleContacts.length
-                ? prev
-                : { ...prev, cadetContacts: visibleContacts.length }
-            );
-            const phoneByCadet = new Map<string, string>();
-            for (const docSnap of visibleContacts) {
-              phoneByCadet.set(docSnap.id, readCadetContactPhone(docSnap.data()));
-            }
-            // Hasil snapshot lama tidak boleh menimpa snapshot yang lebih baru.
-            if (requestId !== contactRequestSeq) return;
-            guardianPhones = phoneByCadet;
-            setCadets((prev) =>
-              prev.map((c) => {
-                const phone = phoneByCadet.get(c.id) ?? '';
-                return phone === (c.guardianPhonePlain ?? '')
-                  ? c
-                  : { ...c, guardianPhonePlain: phone };
-              })
-            );
-          },
-          (err) => handleFirestoreError(err, OperationType.LIST, CADET_CONTACT_COLLECTION)
-        )
-      );
-    }
-
-    subscribeCol<Invoice>(
-      'invoices',
-      (id, d) => ({
-        id,
-        cadetId: String(d.cadetId ?? ''),
-        cadetName: String(d.cadetName ?? ''),
-        cadetNis: String(d.cadetNis ?? ''),
-        className: String(d.className ?? ''),
-        categoryId: String(d.categoryId ?? ''),
-        categoryName: String(d.categoryName ?? ''),
-        periodMonth: String(d.periodMonth ?? ''),
-        totalAmount: Number(d.totalAmount ?? 0),
-        discountAmount: typeof d.discountAmount === 'number' ? d.discountAmount : 0,
-        discountReason: typeof d.discountReason === 'string' ? d.discountReason : '',
-        paidAmount: Number(d.paidAmount ?? 0),
-        dueDate: String(d.dueDate ?? ''),
-        status: d.status as Invoice['status'],
-        allowInstallment: Boolean(d.allowInstallment),
-        waSentCount: Number(d.waSentCount ?? 0),
-        lastWaSentAt: String(d.lastWaSentAt ?? ''),
-        notes: String(d.notes ?? ''),
-        schoolId: String(d.schoolId ?? SCHOOL_ID),
-        createdBy: String(d.createdBy ?? ''),
-        createdAt: toIsoString(d.createdAt),
-        updatedAt: toIsoString(d.updatedAt),
-      }),
-      setInvoices
-    );
-
-    subscribeCol<Cashflow>(
-      'cashflows',
-      (id, d) => ({
-        id,
-        type: d.type as TransactionType,
-        categoryId: String(d.categoryId ?? ''),
-        categoryName: String(d.categoryName ?? ''),
-        amount: Number(d.amount ?? 0),
-        date: String(d.date ?? ''),
-        periodMonth: String(d.periodMonth ?? ''),
-        description: String(d.description ?? ''),
-        referenceNo: String(d.referenceNo ?? ''),
-        paymentMethod: d.paymentMethod as PaymentMethod,
-        fundSourceId: typeof d.fundSourceId === 'string' ? d.fundSourceId : '',
-        fundSourceName: typeof d.fundSourceName === 'string' ? d.fundSourceName : '',
-        proofStatus: (d.proofStatus === 'ada_bukti' || d.proofStatus === 'tanpa_bukti'
-          ? d.proofStatus
-          : undefined) as ProofStatus | undefined,
-        proofDataUrl: typeof d.proofDataUrl === 'string' ? d.proofDataUrl : '',
-        proofRefPath: typeof d.proofRefPath === 'string' ? d.proofRefPath : '',
-        proofFileName: typeof d.proofFileName === 'string' ? d.proofFileName : '',
-        proofReason: typeof d.proofReason === 'string' ? d.proofReason : '',
-        bankReconciled: Boolean(d.bankReconciled),
-        bankStatementRef: typeof d.bankStatementRef === 'string' ? d.bankStatementRef : '',
-        bankReconciledAt: typeof d.bankReconciledAt === 'string' ? d.bankReconciledAt : '',
-        bankReconciledBy: typeof d.bankReconciledBy === 'string' ? d.bankReconciledBy : '',
-        isCorrection: Boolean(d.isCorrection),
-        correctionOfId: typeof d.correctionOfId === 'string' ? d.correctionOfId : '',
-        correctionReason: typeof d.correctionReason === 'string' ? d.correctionReason : '',
-        invoiceId: String(d.invoiceId ?? ''),
-        cadetId: String(d.cadetId ?? ''),
-        recordedBy: String(d.recordedBy ?? ''),
-        recordedByName: String(d.recordedByName ?? ''),
-        integrityHash: String(d.integrityHash ?? ''),
-        hashVersion: Number(d.hashVersion ?? 0),
-        schoolId: String(d.schoolId ?? SCHOOL_ID),
-        createdAt: toIsoString(d.createdAt),
-        updatedAt: toIsoString(d.updatedAt),
-      }),
-      setCashflows
-    );
-
-    subscribeCol<PaymentAllocation>(
-      'paymentAllocations',
-      (id, d) => ({
-        id,
-        cashflowId: String(d.cashflowId ?? ''),
-        invoiceId: String(d.invoiceId ?? ''),
-        cadetId: String(d.cadetId ?? ''),
-        categoryId: String(d.categoryId ?? ''),
-        periodMonth: String(d.periodMonth ?? ''),
-        amount: Number(d.amount ?? 0),
-        source: (d.source === 'titipan' ? 'titipan' : 'tunai') as PaymentAllocation['source'],
-        schoolId: String(d.schoolId ?? SCHOOL_ID),
-        createdBy: String(d.createdBy ?? ''),
-        createdAt: toIsoString(d.createdAt),
-        updatedAt: toIsoString(d.updatedAt),
-      }),
-      setPaymentAllocations
-    );
-
-    subscribeCol<CadetCredit>(
-      'cadetCredits',
-      (id, d) => ({
-        id,
-        cadetId: String(d.cadetId ?? ''),
-        categoryId: String(d.categoryId ?? ''),
-        balance: Number(d.balance ?? 0),
-        schoolId: String(d.schoolId ?? SCHOOL_ID),
-        createdBy: String(d.createdBy ?? ''),
-        createdAt: toIsoString(d.createdAt),
-        updatedAt: toIsoString(d.updatedAt),
-      }),
-      setCadetCredits
-    );
-
-    subscribeCol<BankStatementMutation>(
-      'bankStatements',
-      (id, d) => ({
-        id,
-        date: String(d.date ?? ''),
-        periodMonth: String(d.periodMonth ?? ''),
-        fundSourceId: String(d.fundSourceId ?? ''),
-        fundSourceName: String(d.fundSourceName ?? ''),
-        type: d.type as TransactionType,
-        amount: Number(d.amount ?? 0),
-        description: String(d.description ?? ''),
-        statementRef: String(d.statementRef ?? ''),
-        matchedCashflowId: typeof d.matchedCashflowId === 'string' ? d.matchedCashflowId : '',
-        schoolId: String(d.schoolId ?? SCHOOL_ID),
-        createdBy: String(d.createdBy ?? ''),
-        createdAt: toIsoString(d.createdAt),
-        updatedAt: toIsoString(d.updatedAt),
-      }),
-      setBankStatements
-    );
-
-    subscribeCol<Budget>(
-      'budgets',
-      (id, d) => ({
-        id,
-        periodMonth: String(d.periodMonth ?? ''),
-        categoryId: String(d.categoryId ?? ''),
-        categoryName: String(d.categoryName ?? ''),
-        type: d.type as TransactionType,
-        allocatedAmount: Number(d.allocatedAmount ?? 0),
-        notes: String(d.notes ?? ''),
-        schoolId: String(d.schoolId ?? SCHOOL_ID),
-        createdBy: String(d.createdBy ?? ''),
-        createdAt: toIsoString(d.createdAt),
-        updatedAt: toIsoString(d.updatedAt),
-      }),
-      setBudgets
-    );
-
-    subscribeCol<MonthlyClosing>(
-      'monthlyClosings',
-      (id, d) => ({
-        id,
-        periodMonth: String(d.periodMonth ?? ''),
-        closingDate: String(d.closingDate ?? ''),
-        bookCashBalance: Number(d.bookCashBalance ?? 0),
-        physicalCashCount: Number(d.physicalCashCount ?? 0),
-        cashVariance: Number(d.cashVariance ?? 0),
-        bookBankBalance: Number(d.bookBankBalance ?? 0),
-        bankStatementBalance: Number(d.bankStatementBalance ?? 0),
-        bankVariance: Number(d.bankVariance ?? 0),
-        varianceNotes: String(d.varianceNotes ?? ''),
-        status: (d.status as MonthlyClosingStatus) || 'draft',
-        principalName: String(d.principalName ?? ''),
-        treasurerName: String(d.treasurerName ?? ''),
-        schoolId: String(d.schoolId ?? SCHOOL_ID),
-        createdBy: String(d.createdBy ?? ''),
-        createdAt: toIsoString(d.createdAt),
-        updatedAt: toIsoString(d.updatedAt),
-      }),
-      setMonthlyClosings
-    );
-
-    subscribeCol<CashAdvance>(
-      'cashAdvances',
-      (id, d) => ({
-        id,
-        activityName: String(d.activityName ?? ''),
-        recipientName: String(d.recipientName ?? ''),
-        fundSourceId: String(d.fundSourceId ?? ''),
-        fundSourceName: String(d.fundSourceName ?? ''),
-        categoryId: String(d.categoryId ?? ''),
-        categoryName: String(d.categoryName ?? ''),
-        disbursementDate: String(d.disbursementDate ?? ''),
-        dueDate: String(d.dueDate ?? ''),
-        advanceAmount: Number(d.advanceAmount ?? 0),
-        realizedAmount: Number(d.realizedAmount ?? 0),
-        returnAmount: Number(d.returnAmount ?? 0),
-        reimburseAmount: Number(d.reimburseAmount ?? 0),
-        status: (d.status as CashAdvanceStatus) || 'belum_dipertanggungjawabkan',
-        disbursementTxId: String(d.disbursementTxId ?? ''),
-        settlementTxId: String(d.settlementTxId ?? ''),
-        settlementDate: String(d.settlementDate ?? ''),
-        settlementNotes: String(d.settlementNotes ?? ''),
-        schoolId: String(d.schoolId ?? SCHOOL_ID),
-        createdBy: String(d.createdBy ?? ''),
-        createdAt: toIsoString(d.createdAt),
-        updatedAt: toIsoString(d.updatedAt),
-      }),
-      setCashAdvances
-    );
-
-    subscribeCol<CalendarDeadline>(
-      'calendarDeadlines',
-      (id, d) => ({
-        id,
-        title: String(d.title ?? ''),
-        category: (d.category as CalendarDeadlineCategory) || 'lainnya',
-        dueDate: String(d.dueDate ?? ''),
-        periodMonth: String(d.periodMonth ?? ''),
-        completed: Boolean(d.completed),
-        completedAt: String(d.completedAt ?? ''),
-        notes: String(d.notes ?? ''),
-        schoolId: String(d.schoolId ?? SCHOOL_ID),
-        createdBy: String(d.createdBy ?? ''),
-        createdAt: toIsoString(d.createdAt),
-        updatedAt: toIsoString(d.updatedAt),
-      }),
-      setCalendarDeadlines
-    );
-
-    subscribeCol<AuditLog>(
-      'auditLogs',
-      (id, d) => ({
-        id,
-        actorUid: String(d.actorUid ?? ''),
-        actorEmail: String(d.actorEmail ?? ''),
-        actorName: String(d.actorName ?? ''),
-        actorRole: d.actorRole as UserRole,
-        action: d.action as AuditAction,
-        entityType: String(d.entityType ?? ''),
-        entityId: String(d.entityId ?? ''),
-        summary: String(d.summary ?? ''),
-        amount: Number(d.amount ?? 0),
-        integrityHash: String(d.integrityHash ?? ''),
-        // Entri lama belum punya field rantai; biarkan kosong.
-        prevLogId: String(d.prevLogId ?? ''),
-        prevHash: String(d.prevHash ?? ''),
-        hashVersion: Number(d.hashVersion ?? 0),
-        schoolId: String(d.schoolId ?? SCHOOL_ID),
-        createdAt: toIsoString(d.createdAt),
-      }),
-      setAuditLogs
-    );
-
-    // Users & pre-created staff invites lists are strictly admin-only per PII isolation rules
-    if (currentUser.role === 'admin') {
-      subscribeCol<UserProfile>(
-        'users',
-        (id, d) => ({
-          id,
-          uid: String(d.uid ?? id),
-          email: String(d.email ?? ''),
-          displayName: String(d.displayName ?? ''),
-          role: d.role as UserRole,
-          active: Boolean(d.active),
-          inviteId: String(d.inviteId ?? ''),
-          schoolId: String(d.schoolId ?? SCHOOL_ID),
-          createdAt: toIsoString(d.createdAt),
-          updatedAt: toIsoString(d.updatedAt),
-        }),
-        setUsers
-      );
-      subscribeCol<StaffInvite>(
-        'staffInvites',
-        (id, d) => ({
-          id,
-          email: String(d.email ?? ''),
-          displayName: String(d.displayName ?? ''),
-          role: d.role as UserRole,
-          active: Boolean(d.active),
-          claimed: Boolean(d.claimed),
-          claimedByUid: String(d.claimedByUid ?? ''),
-          schoolId: String(d.schoolId ?? SCHOOL_ID),
-          createdBy: String(d.createdBy ?? ''),
-          createdAt: toIsoString(d.createdAt),
-          updatedAt: toIsoString(d.updatedAt),
-        }),
-        setStaffInvites
-      );
-    } else {
-      setUsers([currentUser]);
-      setStaffInvites([]);
-    }
-
-    return () => {
-      contactRequestSeq++;
-      unsubs.forEach((u) => u());
-    };
-    // windowLimits ikut jadi dependensi: menaikkan batas = langganan ulang dengan limit baru.
-  }, [mode, fbUser, currentUser, windowLimits]);
+  useFinanceData({
+    mode,
+    fbUser,
+    currentUser,
+    windowLimits,
+    setUsers,
+    setStaffInvites,
+    setClasses,
+    setCategories,
+    setFundSources,
+    setCadets,
+    setCashflows,
+    setInvoices,
+    setAuditLogs,
+    setBankStatements,
+    setMonthlyClosings,
+    setCashAdvances,
+    setBudgets,
+    setCalendarDeadlines,
+    setCadetCredits,
+    setPaymentAllocations,
+    setLoadedCounts,
+    setTruncatedCols,
+  });
 
   // S7: peran selain admin hanya boleh `get` kontak per taruna. Ambil sekali
   // saat daftar taruna berubah, bukan lewat query `list` yang bisa memanen semua.
@@ -1225,455 +605,24 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     [currentUser]
   );
 
-  const addCashflow = useCallback(
-    async (input: AddCashflowInput): Promise<boolean> => {
-      if (!currentUser || !canPerformAction(currentUser.role, 'record_cashflow')) {
-        notifyError('Akses ditolak: peran Anda tidak memiliki izin mencatat arus kas umum.');
-        return false;
-      }
-      const cat = categories.find((c) => c.id === input.categoryId);
-      if (!cat) {
-        notifyError('Kategori transaksi tidak ditemukan.');
-        return false;
-      }
-      if (input.type === 'pemasukan' && isCadetFeeCategory(cat.id)) {
-        notifyError(
-          'Iuran taruna dicatat lewat menu Iuran Taruna agar tagihan taruna ikut lunas dan tidak terhitung dua kali.'
-        );
-        return false;
-      }
-      if (!Number.isFinite(input.amount) || input.amount <= 0 || !Number.isSafeInteger(Math.round(input.amount)) || Math.round(input.amount) > 10_000_000_000) {
-        notifyError('Nominal transaksi harus berupa bilangan bulat antara Rp 1 dan Rp 10.000.000.000.');
-        return false;
-      }
-      const desc = input.description.trim().slice(0, 240);
-      if (desc.length < 2) {
-        notifyError('Uraian transaksi wajib diisi (minimal 2 karakter).');
-        return false;
-      }
-
-      const id = makeDocId('tx');
-      const periodMonth = input.date.slice(0, 7);
-      if (isMonthClosed(periodMonth)) {
-        notifyError(
-          `Periode ${periodMonth} sudah ditutup buku (locked). Gunakan tanggal di bulan berjalan yang masih terbuka atau buat Jurnal Koreksi.`
-        );
-        return false;
-      }
-      const refPrefix = input.type === 'pemasukan' ? 'KM' : 'KK';
-      const referenceNo = (
-        input.referenceNo?.trim() ||
-        nextReferenceNo(
-          refPrefix,
-          periodMonth,
-          cashflows.map((c) => c.referenceNo)
-        )
-      ).slice(0, 50);
-
-      const nowIso = new Date().toISOString();
-
-      const proofStatus: ProofStatus = input.proofStatus ?? 'tanpa_bukti';
-      const proofDataUrl = (input.proofDataUrl ?? '').trim();
-      const proofFileName = (input.proofFileName ?? '').trim().slice(0, 120);
-      const proofReason =
-        proofStatus === 'tanpa_bukti'
-          ? (input.proofReason?.trim() || 'Belum melampirkan bukti fisik saat pencatatan').slice(0, 200)
-          : '';
-
-      if (input.proofStatus) {
-        const proofCheck = validateTransactionProof({
-          paymentMethod: input.paymentMethod,
-          proofStatus,
-          proofDataUrl,
-          proofReason: input.proofReason,
-        });
-        if (!proofCheck.valid) {
-          notifyError(proofCheck.error ?? 'Status bukti transaksi tidak valid.');
-          return false;
-        }
-      }
-
-      const resolvedFundId =
-        input.fundSourceId || suggestFundSourceForCategory(cat.id, fundSources);
-      const selectedFund = fundSources.find((f) => f.id === resolvedFundId);
-
-      // K-4: hash dihitung setelah kategori & sumber dana ditentukan, memakai
-      // kanonikalisasi yang sama dengan verifikasi (services/integrity.ts).
-      const integrityHash = await computeCashflowHash({
-        id,
-        type: input.type,
-        amount: Math.round(input.amount),
-        date: input.date,
-        referenceNo,
-        categoryId: cat.id,
-        fundSourceId: selectedFund?.id ?? '',
-      });
-
-      // Di mode cloud, gambar disimpan di dokumen terpisah `proofFiles/{id}`
-      // dan ditulis dalam batch yang sama — jadi transaksi & buktinya selalu
-      // konsisten, tanpa langkah unggah terpisah yang bisa gagal separuh jalan.
-      const storeProofInCloud = mode === 'cloud' && proofStatus === 'ada_bukti' && isDataUrl(proofDataUrl);
-
-      const newTx: Cashflow = {
-        id,
-        type: input.type,
-        categoryId: cat.id,
-        categoryName: cat.name,
-        amount: Math.round(input.amount),
-        date: input.date,
-        periodMonth,
-        description: desc,
-        referenceNo,
-        paymentMethod: input.paymentMethod,
-        fundSourceId: selectedFund?.id ?? '',
-        fundSourceName: selectedFund?.name ?? '',
-        proofStatus,
-        proofDataUrl: proofStatus === 'ada_bukti' && !storeProofInCloud ? proofDataUrl : '',
-        proofRefPath: storeProofInCloud ? proofRefPath(id) : '',
-        proofFileName: proofStatus === 'ada_bukti' ? proofFileName : '',
-        proofReason,
-        bankReconciled: false,
-        bankStatementRef: '',
-        bankReconciledAt: '',
-        bankReconciledBy: '',
-        invoiceId: '',
-        cadetId: '',
-        recordedBy: currentUser.uid,
-        recordedByName: currentUser.displayName,
-        integrityHash,
-        hashVersion: HASH_VERSION,
-        schoolId: SCHOOL_ID,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      };
-
-      const fundLabel = selectedFund ? ` [${selectedFund.name}]` : '';
-
-      if (mode === 'cloud') {
-        try {
-          const batch = writeBatch(db);
-          const { id: _id, ...payload } = newTx;
-          batch.set(doc(db, 'cashflows', id), {
-            ...payload,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          if (storeProofInCloud) {
-            batch.set(doc(db, PROOF_COLLECTION, id), {
-              ...buildProofDoc({
-                dataUrl: proofDataUrl,
-                fileName: proofFileName,
-                uploadedBy: currentUser.uid,
-              }),
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          }
-          const txLog = await buildAuditLogEntry(
-            currentUser,
-            'catat_transaksi',
-            'cashflow',
-            id,
-            `Mencatat ${input.type} ${cat.name}${fundLabel} (${referenceNo}) sebesar ${formatIDR(newTx.amount)}`,
-            newTx.amount
-          );
-          stageAuditLog(batch, txLog);
-          await batch.commit();
-        } catch (err) {
-          // Batch bersifat atomik: bila gagal, transaksi maupun buktinya
-          // sama-sama tidak tersimpan — tidak ada berkas yatim.
-          handleFirestoreError(err, OperationType.CREATE, `cashflows/${id}`);
-        }
-      } else {
-        const nextCashflows = [newTx, ...cashflows];
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'catat_transaksi',
-          'cashflow',
-          id,
-          `Mencatat ${input.type} ${cat.name}${fundLabel} (${referenceNo}) sebesar ${formatIDR(newTx.amount)}`,
-          newTx.amount
-        );
-        setCashflows(nextCashflows);
-        setAuditLogs(nextLogs);
-        persistDemo({ cashflows: nextCashflows, auditLogs: nextLogs });
-      }
-
-      notify(`Transaksi ${referenceNo} sebesar ${formatIDR(newTx.amount)}${fundLabel} berhasil dicatat.`);
-      return true;
-    },
-    [currentUser, categories, fundSources, cashflows, isMonthClosed, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
-  );
-
-  const correctCashflow = useCallback(
-    async (txId: string, input: CorrectCashflowInput): Promise<boolean> => {
-      if (!currentUser || !canPerformAction(currentUser.role, 'record_cashflow')) {
-        notifyError('Hanya Bendahara Sekolah yang berwenang melakukan koreksi transaksi.');
-        return false;
-      }
-      const target = cashflows.find((t) => t.id === txId);
-      if (!target) return false;
-      if (isMonthClosed(target.periodMonth)) {
-        notifyError(
-          `Periode ${target.periodMonth} sudah ditutup buku. Gunakan jalur Jurnal Koreksi / Pembalikan pada bulan aktif agar jejak audit tetap utuh.`
-        );
-        return false;
-      }
-      const desc = input.description.trim().slice(0, 240);
-      const refNo = input.referenceNo.trim().slice(0, 50);
-      const reason = input.correctionReason.trim().slice(0, 240);
-      if (desc.length < 2 || refNo.length < 3) {
-        notifyError('Uraian (min 2 karakter) dan No. Bukti (min 3 karakter) wajib diisi.');
-        return false;
-      }
-      if (reason.length < 5) {
-        notifyError('Alasan koreksi wajib diisi (minimal 5 karakter) demi transparansi audit.');
-        return false;
-      }
-      // T-7: sumber dana TIDAK bisa diubah lewat koreksi — pemindahan uang antar-akun
-      // harus lewat jurnal pembalikan. Target tetap memakai dana sumber aslinya.
-      const fundSourceId = target.fundSourceId ?? '';
-      const integrityHash = await computeCashflowHash({
-        id: target.id,
-        type: target.type,
-        amount: target.amount,
-        date: target.date,
-        referenceNo: refNo,
-        categoryId: target.categoryId,
-        fundSourceId,
-      });
-
-      if (mode === 'cloud') {
-        try {
-          const batch = writeBatch(db);
-          batch.update(doc(db, 'cashflows', txId), {
-            description: desc,
-            paymentMethod: input.paymentMethod,
-            referenceNo: refNo,
-            correctionReason: reason,
-            integrityHash,
-            hashVersion: HASH_VERSION,
-            updatedAt: serverTimestamp(),
-          });
-          const correctionLog = await buildAuditLogEntry(
-            currentUser,
-            'koreksi_transaksi',
-            'cashflow',
-            txId,
-            `Koreksi catatan ${refNo} (${target.categoryName}): ${reason}`,
-            target.amount
-          );
-          stageAuditLog(batch, correctionLog);
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `cashflows/${txId}`);
-        }
-      } else {
-        const nextCashflows = cashflows.map((t) =>
-          t.id === txId
-            ? {
-                ...t,
-                description: desc,
-                paymentMethod: input.paymentMethod,
-                referenceNo: refNo,
-                correctionReason: reason,
-                integrityHash,
-                hashVersion: HASH_VERSION,
-                updatedAt: new Date().toISOString(),
-              }
-            : t
-        );
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'koreksi_transaksi',
-          'cashflow',
-          txId,
-          `Koreksi catatan ${refNo} (${target.categoryName}): ${reason}`,
-          target.amount
-        );
-        setCashflows(nextCashflows);
-        setAuditLogs(nextLogs);
-        persistDemo({ cashflows: nextCashflows, auditLogs: nextLogs });
-      }
-      notify(`Koreksi transaksi ${refNo} berhasil disimpan dan tercatat di audit log.`);
-      return true;
-    },
-    [currentUser, cashflows, fundSources, isMonthClosed, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
-  );
-
-  const createContraCashflow = useCallback(
-    async (txId: string, reason: string, date?: string): Promise<boolean> => {
-      if (!currentUser || !canPerformAction(currentUser.role, 'record_cashflow')) {
-        notifyError('Hanya Bendahara Sekolah yang berwenang membuat jurnal koreksi / pembalikan.');
-        return false;
-      }
-      const target = cashflows.find((t) => t.id === txId);
-      if (!target) return false;
-      const cleanReason = reason.trim().slice(0, 240);
-      if (cleanReason.length < 5) {
-        notifyError('Alasan jurnal koreksi wajib diisi (minimal 5 karakter).');
-        return false;
-      }
-      const txDate = date || getTodayISO();
-      const periodMonth = txDate.slice(0, 7);
-      if (isMonthClosed(periodMonth)) {
-        notifyError(`Periode ${periodMonth} sudah ditutup buku. Pilih tanggal pada bulan yang masih terbuka.`);
-        return false;
-      }
-
-      // Penerimaan cicilan menaikkan paidAmount invoice. Membalik kasnya saja
-      // membuat piutang tetap "lunas"; keduanya harus bergerak bersama.
-      const linkedInvoice =
-        target.type === 'pemasukan' && target.invoiceId
-          ? invoices.find((i) => i.id === target.invoiceId)
-          : undefined;
-      let invoiceReversal: ReturnType<typeof reverseInstallmentPayment> | null = null;
-      if (linkedInvoice) {
-        if (isMonthClosed(linkedInvoice.periodMonth)) {
-          notifyError(
-            `Invoice ${linkedInvoice.cadetName} - ${linkedInvoice.categoryName} berada pada periode ${linkedInvoice.periodMonth} yang sudah ditutup. Pembalikan kas tidak boleh mengubah piutang periode tertutup.`
-          );
-          return false;
-        }
-        invoiceReversal = reverseInstallmentPayment(linkedInvoice, target.amount);
-        if (!invoiceReversal.valid) {
-          notifyError(invoiceReversal.error ?? 'Pembalikan cicilan tidak valid.');
-          return false;
-        }
-      }
-
-      const id = makeDocId('kor');
-      const contraType: TransactionType = target.type === 'pemasukan' ? 'pengeluaran' : 'pemasukan';
-      const referenceNo = nextReferenceNo(
-        'KOR',
-        periodMonth,
-        cashflows.map((c) => c.referenceNo)
-      );
-      const desc = `[JURNAL KOREKSI ${target.referenceNo}] ${target.description}`.slice(0, 240);
-      const nowIso = new Date().toISOString();
-      const integrityHash = await computeCashflowHash({
-        id,
-        type: contraType,
-        amount: target.amount,
-        date: txDate,
-        referenceNo,
-        categoryId: target.categoryId,
-        fundSourceId: target.fundSourceId ?? '',
-      });
-
-      const contraTx: Cashflow = {
-        id,
-        type: contraType,
-        categoryId: target.categoryId,
-        categoryName: target.categoryName,
-        amount: target.amount,
-        date: txDate,
-        periodMonth,
-        description: desc,
-        referenceNo,
-        paymentMethod: target.paymentMethod,
-        fundSourceId: target.fundSourceId ?? '',
-        fundSourceName: target.fundSourceName ?? '',
-        isCorrection: true,
-        correctionOfId: target.id,
-        correctionReason: cleanReason,
-        invoiceId: '',
-        cadetId: target.cadetId ?? '',
-        recordedBy: currentUser.uid,
-        recordedByName: currentUser.displayName,
-        integrityHash,
-        hashVersion: HASH_VERSION,
-        schoolId: SCHOOL_ID,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      };
-
-      if (mode === 'cloud') {
-        try {
-          const batch = writeBatch(db);
-          const { id: _id, ...payload } = contraTx;
-          batch.set(doc(db, 'cashflows', id), {
-            ...payload,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          if (linkedInvoice && invoiceReversal) {
-            batch.update(doc(db, 'invoices', linkedInvoice.id), {
-              paidAmount: invoiceReversal.newPaidAmount,
-              status: invoiceReversal.newStatus,
-              updatedAt: serverTimestamp(),
-            });
-          }
-          const reversalSummary = `Jurnal pembalikan ${referenceNo} terhadap ${target.referenceNo} (${formatIDR(target.amount)}): ${cleanReason}` +
-            (linkedInvoice && invoiceReversal
-              ? ` — invoice ${linkedInvoice.cadetName} ${linkedInvoice.categoryName} kembali ${formatIDR(invoiceReversal.remainingAmount)}`
-              : '');
-          const reversalLog = await buildAuditLogEntry(
-            currentUser,
-            'koreksi_transaksi',
-            'cashflow',
-            id,
-            reversalSummary,
-            target.amount
-          );
-          stageAuditLog(batch, reversalLog);
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.CREATE, `cashflows/${id}`);
-        }
-      } else {
-        const nextCashflows = [contraTx, ...cashflows];
-        const nextInvoices =
-          linkedInvoice && invoiceReversal
-            ? invoices.map((i) =>
-                i.id === linkedInvoice.id
-                  ? {
-                      ...i,
-                      paidAmount: invoiceReversal!.newPaidAmount,
-                      status: invoiceReversal!.newStatus,
-                      updatedAt: new Date().toISOString(),
-                    }
-                  : i
-              )
-            : invoices;
-        const reversalSummary = `Jurnal pembalikan ${referenceNo} terhadap ${target.referenceNo} (${formatIDR(target.amount)}): ${cleanReason}` +
-          (linkedInvoice && invoiceReversal
-            ? ` — invoice ${linkedInvoice.cadetName} ${linkedInvoice.categoryName} kembali ${formatIDR(invoiceReversal.remainingAmount)}`
-            : '');
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'koreksi_transaksi',
-          'cashflow',
-          id,
-          reversalSummary,
-          target.amount
-        );
-        setCashflows(nextCashflows);
-        if (linkedInvoice && invoiceReversal) setInvoices(nextInvoices);
-        setAuditLogs(nextLogs);
-        persistDemo({ cashflows: nextCashflows, invoices: nextInvoices, auditLogs: nextLogs });
-      }
-      notify(`Jurnal koreksi ${referenceNo} berhasil dibukukan (${contraType} ${formatIDR(target.amount)}).`);
-      return true;
-    },
-    [currentUser, cashflows, invoices, isMonthClosed, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
-  );
-
-  /**
-   * Kompatibilitas UI: tombol lama "hapus" kini tidak menghapus dokumen.
-   * Transaksi keuangan bersifat permanen; pembatalan dilakukan dengan
-   * membukukan jurnal pembalikan ber-`isCorrection: true`.
-   */
-  const deleteCashflow = useCallback(
-    async (txId: string): Promise<boolean> => {
-      return createContraCashflow(
-        txId,
-        'Pembalikan dari tombol hapus: transaksi lama tetap disimpan sebagai jejak audit.',
-        getTodayISO()
-      );
-    },
-    [createContraCashflow]
-  );
+  const { addCashflow, correctCashflow, createContraCashflow, deleteCashflow } =
+    useCashflowMutations({
+      mode,
+      currentUser,
+      cashflows,
+      categories,
+      fundSources,
+      invoices,
+      auditLogs,
+      setCashflows,
+      setInvoices,
+      setAuditLogs,
+      isMonthClosed,
+      notify,
+      notifyError,
+      persistDemo,
+      appendDemoAudit,
+    });
 
   const updateStandardCadetCohortAmount = useCallback(
     async (categoryId: string, entryYear: number, amount: number): Promise<boolean> => {
