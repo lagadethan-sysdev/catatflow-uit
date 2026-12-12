@@ -69,12 +69,12 @@ export function CashflowToolbar({
 }: Props) {
   return (
     <>
-    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-200">
-      <div className="flex w-full max-w-full flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+    <div className="flex flex-col gap-3 pb-5 border-b border-slate-200">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-1 p-1 bg-slate-100 rounded-lg">
         <button
           type="button"
           onClick={() => setViewTab('transaksi')}
-          className={`flex-1 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+          className={`w-full text-center text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
             viewTab === 'transaksi' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
@@ -83,7 +83,7 @@ export function CashflowToolbar({
         <button
           type="button"
           onClick={() => setViewTab('bku')}
-          className={`inline-flex flex-1 items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+          className={`inline-flex w-full items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
             viewTab === 'bku' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
@@ -93,7 +93,7 @@ export function CashflowToolbar({
         <button
           type="button"
           onClick={() => setViewTab('bank')}
-          className={`inline-flex flex-1 items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+          className={`inline-flex w-full items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
             viewTab === 'bank' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
@@ -103,7 +103,7 @@ export function CashflowToolbar({
         <button
           type="button"
           onClick={() => setViewTab('tahun_ajaran')}
-          className={`inline-flex flex-1 items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+          className={`inline-flex w-full items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
             viewTab === 'tahun_ajaran'
               ? 'bg-white text-slate-900 shadow-xs'
               : 'text-slate-600 hover:text-slate-900'
@@ -114,7 +114,7 @@ export function CashflowToolbar({
         </button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
         {viewTab === 'transaksi' && (
           <button
             type="button"

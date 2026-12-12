@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { paginate } from '../utils/pagination';
 import { Download, Search, ShieldCheck } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
+import { TableScrollHint } from './TableScrollHint';
 import {
   INTEGRITY_LABELS,
   IntegrityVerdict,
@@ -249,12 +250,12 @@ export function AuditView() {
       </section>
 
       <section className="bg-white border border-slate-200 rounded-xl p-6">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-200">
-          <div className="flex w-full max-w-full flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+        <div className="flex flex-col gap-3 pb-5 border-b border-slate-200">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg">
             <button
               type="button"
               onClick={() => setViewMode('audit')}
-              className={`flex-1 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              className={`w-full px-3 py-2 text-center text-xs font-semibold rounded-md transition-colors ${
                 viewMode === 'audit' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -263,7 +264,7 @@ export function AuditView() {
             <button
               type="button"
               onClick={() => setViewMode('pembayaran')}
-              className={`flex-1 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              className={`w-full px-3 py-2 text-center text-xs font-semibold rounded-md transition-colors ${
                 viewMode === 'pembayaran' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -271,13 +272,13 @@ export function AuditView() {
             </button>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+          <div className="flex flex-col sm:flex-row gap-2">
             {viewMode === 'audit' && (
               <select
                 aria-label="Filter jenis aktivitas audit"
                 value={actionFilter}
                 onChange={(e) => setActionFilter(e.target.value as 'semua' | AuditAction)}
-                className="px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-700"
+                className="flex-1 min-w-0 px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-700"
               >
                 <option value="semua">Semua Aktivitas</option>
                 {Object.entries(ACTION_LABELS).map(([key, label]) => (
@@ -288,7 +289,7 @@ export function AuditView() {
               </select>
             )}
 
-            <div className="relative">
+            <div className="relative flex-[1.3] min-w-0">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
               <input
                 type="search"
@@ -296,7 +297,7 @@ export function AuditView() {
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cari uraian, petugas, hash..."
                 aria-label="Cari catatan audit"
-                className="pl-9 pr-3 py-2 text-xs w-full sm:w-64 bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
+                className="pl-9 pr-3 py-2 text-xs w-full bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
               />
             </div>
 
@@ -305,7 +306,7 @@ export function AuditView() {
                 type="button"
                 onClick={() => void handleExportAnchor()}
                 disabled={exportingAnchor || auditLogs.length === 0}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#142F54] rounded-lg transition-colors whitespace-nowrap disabled:opacity-60"
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#142F54] rounded-lg transition-colors whitespace-nowrap disabled:opacity-60"
               >
                 <Download className="w-4 h-4" aria-hidden="true" />
                 {exportingAnchor ? 'Menyiapkan...' : 'Unduh Bukti Rantai'}
@@ -317,6 +318,7 @@ export function AuditView() {
         {viewMode === 'audit' ? (
           <>
           <div className="hidden sm:block overflow-x-auto mt-4">
+            <TableScrollHint hideFrom="2xl" />
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
@@ -418,6 +420,7 @@ export function AuditView() {
         ) : (
           <>
           <div className="hidden sm:block overflow-x-auto mt-4">
+            <TableScrollHint hideFrom="2xl" />
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">

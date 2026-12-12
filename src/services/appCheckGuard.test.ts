@@ -31,3 +31,8 @@ test('T-5: site key bisa diisi lewat env atau config, dan contohnya tersedia', (
   assert.match(source, /firebaseConfig\.recaptchaSiteKey/);
   assert.match(envExample, /VITE_APPCHECK_SITE_KEY/);
 });
+
+test('T-5: App Check tidak diinisialisasi di build pengembangan', () => {
+  assert.match(source, /import\.meta\.env\.DEV/);
+  assert.match(source, /appCheckEnabled = !import\.meta\.env\.DEV && isAppCheckConfigured/);
+});

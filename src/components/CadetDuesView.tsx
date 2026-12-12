@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { CadetDuesWaModal } from './CadetDuesWaModal';
+import { TableScrollHint } from './TableScrollHint';
 import { CadetDuesRefundModal } from './CadetDuesRefundModal';
 import { CadetDuesDiscountModal } from './CadetDuesDiscountModal';
 import { CadetDuesPaymentCardModal } from './CadetDuesPaymentCardModal';
@@ -28,6 +29,7 @@ import {
 } from '../types/finance';
 import { maskPhoneNumber } from '../utils/crypto';
 import {
+  buildAnnualFeeInvoiceDrafts,
   canPerformAction,
   classifyArrearsAging,
   computeArrearsAgingSummary,
@@ -82,6 +84,36 @@ export function CadetDuesView() {
   const canManageMaster = currentUser ? canPerformAction(currentUser.role, 'manage_master_data') : false;
   const canPay = currentUser ? canPerformAction(currentUser.role, 'record_installment') : false;
   const canSendWa = currentUser ? canPerformAction(currentUser.role, 'send_wa_reminder') : false;
+
+  // Tombol penerbitan massal disembunyikan bila tagihan untuk periode berjalan
+  // sudah ada — aksi generate tidak akan membuat tagihan baru (hasilnya nol).
+  const activeCadets = useMemo(() => cadets.filter((c) => c.status === 'aktif'), [cadets]);
+
+  const sppCategory = useMemo(
+    () =>
+      categories.find((c) => c.id === 'cat-spp' && c.active) ??
+      categories.find((c) => c.type === 'pemasukan' && isCadetFeeCategory(c.id) && getCategoryBillingCycle(c) === 'bulanan' && c.active) ??
+      categories.find((c) => c.type === 'pemasukan' && isCadetFeeCategory(c.id) && c.isRoutine && c.active) ??
+      categories.find((c) => c.type === 'pemasukan' && isCadetFeeCategory(c.id) && c.active) ??
+      null,
+    [categories]
+  );
+
+  const sppAlreadyIssued = useMemo(() => {
+    if (!sppCategory || activeCadets.length === 0) return false;
+    const withInvoice = new Set(
+      invoices
+        .filter((i) => i.periodMonth === selectedMonth && i.categoryId === sppCategory.id)
+        .map((i) => i.cadetId)
+    );
+    return activeCadets.every((c) => withInvoice.has(c.id));
+  }, [sppCategory, activeCadets, invoices, selectedMonth]);
+
+  const annualDrafts = useMemo(
+    () => buildAnnualFeeInvoiceDrafts(cadets, categories, invoices, selectedMonth),
+    [cadets, categories, invoices, selectedMonth]
+  );
+  const annualAlreadyIssued = annualDrafts.length === 0;
 
   const incomeCategories = useMemo(
     () => categories.filter((c) => c.active && c.type === 'pemasukan' && isCadetFeeCategory(c.id)),
@@ -327,7 +359,7 @@ export function CadetDuesView() {
               currentUser?.displayName ?? 'Bendahara Sekolah'
             )
           }
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors whitespace-nowrap shrink-0"
         >
           <FileDown className="w-4 h-4" aria-hidden="true" />
           Cetak Laporan Tunggakan PDF
@@ -453,12 +485,12 @@ export function CadetDuesView() {
       {/* Main Content Container */}
       <section className="min-w-0 bg-white border border-slate-200 rounded-xl p-6">
         {/* Tabs & Action Buttons */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-200">
-          <div className="flex w-full max-w-full flex-col items-stretch gap-1 overflow-hidden p-1 bg-slate-100 rounded-lg sm:w-fit sm:flex-row sm:items-center sm:overflow-x-auto">
+        <div className="flex flex-col gap-3 pb-5 border-b border-slate-200">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg">
             <button
               type="button"
               onClick={() => setSubTab('tagihan')}
-              className={`w-full px-3.5 py-2 text-left text-xs font-semibold rounded-md transition-colors whitespace-nowrap sm:w-auto sm:shrink-0 sm:py-1.5 sm:text-center ${
+              className={`w-full px-2.5 py-2 text-center text-xs font-semibold rounded-md transition-colors ${
                 subTab === 'tagihan' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -467,7 +499,7 @@ export function CadetDuesView() {
             <button
               type="button"
               onClick={() => setSubTab('taruna')}
-              className={`w-full px-3.5 py-2 text-left text-xs font-semibold rounded-md transition-colors whitespace-nowrap sm:w-auto sm:shrink-0 sm:py-1.5 sm:text-center ${
+              className={`w-full px-2.5 py-2 text-center text-xs font-semibold rounded-md transition-colors ${
                 subTab === 'taruna' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -476,29 +508,33 @@ export function CadetDuesView() {
             <button
               type="button"
               onClick={() => setSubTab('titipan')}
-              className={`w-full px-3.5 py-2 text-left text-xs font-semibold rounded-md transition-colors whitespace-nowrap sm:w-auto sm:shrink-0 sm:py-1.5 sm:text-center ${subTab === 'titipan' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
+              className={`w-full px-2.5 py-2 text-center text-xs font-semibold rounded-md transition-colors ${subTab === 'titipan' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}
             >
               Saldo Titipan ({titipanSummary.cadetCount} · {formatIDR(titipanSummary.total)})
             </button>
           </div>
 
-          <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {(canManageInvoices || canPay) && subTab === 'tagihan' && (
               <>
-                <button
-                  type="button"
-                  onClick={() => void generateMonthlySppInvoices(selectedMonth)}
-                  className="px-3 py-2 text-xs font-semibold text-[#0B1F3A] bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
-                >
-                  Terbitkan SPP {formatMonthLabel(selectedMonth)}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void generateAnnualCadetInvoices(selectedMonth)}
-                  className="px-3 py-2 text-xs font-semibold text-[#0F3D73] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
-                >
-                  Terbitkan Iuran Tahunan TA {activeAcademicYearLabel}
-                </button>
+                {!sppAlreadyIssued && (
+                  <button
+                    type="button"
+                    onClick={() => void generateMonthlySppInvoices(selectedMonth)}
+                    className="inline-flex justify-center px-3 py-2 text-xs font-semibold text-[#0B1F3A] bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  >
+                    Terbitkan SPP {formatMonthLabel(selectedMonth)}
+                  </button>
+                )}
+                {!annualAlreadyIssued && (
+                  <button
+                    type="button"
+                    onClick={() => void generateAnnualCadetInvoices(selectedMonth)}
+                    className="inline-flex justify-center px-3 py-2 text-xs font-semibold text-[#0F3D73] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  >
+                    Terbitkan Iuran Tahunan TA {activeAcademicYearLabel}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -510,7 +546,7 @@ export function CadetDuesView() {
                     setMultiError(null);
                     setMultiOpen(true);
                   }}
-                  className="px-3 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex justify-center px-3 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
                   Bayar Multi & Di Muka
                 </button>
@@ -534,7 +570,7 @@ export function CadetDuesView() {
                     setIDueDate(`${selectedMonth}-10`);
                     setShowInvModal(true);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#142F54] rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#142F54] rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
                   <Plus className="w-4 h-4" aria-hidden="true" />
                   Buat Tagihan
@@ -554,7 +590,7 @@ export function CadetDuesView() {
         <div className="flex flex-col gap-2.5 py-4">
           {subTab === 'tagihan' && (
             <div className="flex flex-col gap-2.5">
-              <div className="flex w-full max-w-full items-center gap-1 p-1 bg-slate-100 rounded-lg sm:w-fit">
+              <div className="flex w-full items-center gap-1 p-1 bg-slate-100 rounded-lg">
                 {(
                   [
                     { id: 'semua', label: 'Semua' },
@@ -567,7 +603,7 @@ export function CadetDuesView() {
                     key={tab.id}
                     type="button"
                     onClick={() => setStatusFilter(tab.id)}
-                    className={`flex-1 px-3 py-1.5 text-center text-xs font-medium rounded-md transition-colors whitespace-nowrap sm:flex-none ${
+                    className={`flex-1 px-3 py-1.5 text-center text-xs font-medium rounded-md transition-colors ${
                       statusFilter === tab.id
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
@@ -603,7 +639,7 @@ export function CadetDuesView() {
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari nama taruna, NIS, kelas..."
               aria-label="Cari taruna atau tagihan"
-              className="pl-9 pr-3 py-2 text-xs w-full bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F3D73] lg:w-64"
+              className="pl-9 pr-3 py-2 text-xs w-full bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
             />
           </div>
         </div>
@@ -611,6 +647,7 @@ export function CadetDuesView() {
         {/* TAB 1: Tagihan & Cicilan */}
         {subTab === 'tagihan' && (
           <div className="hidden sm:block overflow-x-auto">
+            <TableScrollHint hideFrom="2xl" />
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
@@ -909,6 +946,7 @@ export function CadetDuesView() {
             ) : (
               <>
               <div className="hidden sm:block overflow-x-auto border border-slate-200 rounded-lg">
+                <TableScrollHint hideFrom="2xl" />
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
@@ -1009,6 +1047,7 @@ export function CadetDuesView() {
 
         {subTab === 'taruna' && (
           <div className="hidden lg:block overflow-x-auto">
+            <TableScrollHint hideFrom="2xl" />
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">

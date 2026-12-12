@@ -89,15 +89,17 @@ export function AcademicYearReportTab() {
   return (
     <div className="mt-5 space-y-6">
       {/* Academic Year Selector & Policy Banner */}
-      <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex items-start gap-3">
+      {/* Tumpuk sampai 1280px: di 1024px konten cuma ~704px, jadi baris berdampingan
+          membuat teks pecah-pecah di kolom sempit. Di xl baru baris penuh. */}
+      <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+        <div className="flex items-start gap-3 min-w-0">
           <CalendarRange className="w-5 h-5 text-[#0F3D73] shrink-0 mt-0.5" aria-hidden="true" />
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">
+          <div className="min-w-0">
+            <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
               Laporan Keuangan Tahun Ajaran {report.range.label} (Juli {report.range.startYear} – Juni{' '}
               {report.range.endYear})
             </h3>
-            <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+            <p className="text-xs text-slate-600 mt-1 leading-relaxed max-w-2xl">
               Periode pelaporan mengikuti kalender Tahun Ajaran sekolah (<strong>1 Juli – 30 Juni</strong>).
               Saldo akhir 30 Juni tahun ajaran sebelumnya terbawa menjadi{' '}
               <strong>Saldo Awal 1 Juli {report.range.startYear}</strong>.
@@ -105,7 +107,7 @@ export function AcademicYearReportTab() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0 sm:w-auto w-full">
           <label htmlFor="ay-report-select" className="text-xs font-semibold text-slate-600">
             Tahun Ajaran:
           </label>
@@ -113,7 +115,7 @@ export function AcademicYearReportTab() {
             id="ay-report-select"
             value={selectedAY}
             onChange={(e) => setSelectedAY(e.target.value)}
-            className="px-3 py-1.5 text-xs font-mono font-semibold text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
+            className="flex-1 min-w-[180px] xl:flex-none xl:min-w-0 px-3 py-1.5 text-xs font-mono font-semibold text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
           >
             {availableYears.map((ay) => {
               const [sy, ey] = ay.split('/');

@@ -92,9 +92,11 @@ export function CashflowTransaksiTab({
         </div>
       )}
 
-      {/* Filter Bar */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 py-4">
-        <div className="flex w-full max-w-full flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+      {/* Filter Bar: type pills dan dropdown memenuhi lebar satu baris penuh,
+          supaya filter bisa dipindai sebagai satu kelompok, bukan kolom yang
+          mengambang kanan. */}
+      <div className="flex flex-col gap-2.5 py-4">
+        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
           {(['semua', 'pemasukan', 'pengeluaran'] as const).map((t) => (
             <button
               key={t}
@@ -111,12 +113,12 @@ export function CashflowTransaksiTab({
           ))}
         </div>
 
-        <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2">
+        <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
           <select
             aria-label="Filter kelengkapan bukti SPJ"
             value={proofFilter}
             onChange={(e) => onProofFilterChange(e.target.value as 'semua' | ProofStatus)}
-            className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
+            className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
           >
             <option value="semua">Semua Bukti SPJ</option>
             <option value="ada_bukti">Ada Bukti Foto</option>
@@ -127,7 +129,7 @@ export function CashflowTransaksiTab({
             aria-label="Filter sumber dana arus kas"
             value={fundFilter}
             onChange={(e) => onFundFilterChange(e.target.value)}
-            className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0F3D73] max-w-[175px]"
+            className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
           >
             <option value="semua">Semua Sumber Dana</option>
             {fundSources.map((fund) => (
@@ -141,7 +143,7 @@ export function CashflowTransaksiTab({
             aria-label="Filter kategori arus kas"
             value={categoryFilter}
             onChange={(e) => onCategoryFilterChange(e.target.value)}
-            className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0F3D73] max-w-[175px]"
+            className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
           >
             <option value="semua">Semua Kategori</option>
             {categories.map((cat) => (
@@ -151,7 +153,7 @@ export function CashflowTransaksiTab({
             ))}
           </select>
 
-          <div className="relative">
+          <div className="relative flex-[1.3] min-w-0">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
             <input
               type="search"
@@ -159,7 +161,7 @@ export function CashflowTransaksiTab({
               onChange={(e) => onSearchQueryChange(e.target.value)}
               placeholder="Cari uraian / ref..."
               aria-label="Cari transaksi arus kas"
-              className="pl-8 pr-2.5 py-1.5 text-xs w-full sm:w-40 bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
+              className="pl-8 pr-2.5 py-1.5 text-xs w-full bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
             />
           </div>
         </div>

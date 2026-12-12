@@ -4,7 +4,8 @@ import { expect, type Locator, type Page } from '@playwright/test';
 export async function masukModePratinjau(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: /Buka Mode Pratinjau/i }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Dashboard Keuangan' })).toBeVisible();
+  // Pada lebar < sm judul tampil ringkas ("Dashboard"), di desktop penuh.
+  await expect(page.getByRole('heading', { level: 1, name: /Dashboard/ })).toBeVisible();
   // Bagian dashboard dimuat terpisah; tunggu KPI-nya muncul supaya pengukuran
   // lebar area konten tidak tertangkap saat masih memuat.
   await expect(page.getByRole('region', { name: 'Ringkasan Keuangan Bulanan' })).toBeVisible();

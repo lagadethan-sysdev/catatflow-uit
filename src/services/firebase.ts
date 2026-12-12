@@ -27,6 +27,12 @@ export const firebaseApp = initializeApp(firebaseConfig);
  * tidak ada provider dengan site key palsu yang bisa menggagalkan boot.
  * Enforcement Firestore juga HARUS ditekan manual di konsol setelah metrik
  * menunjukkan semua klien sah mengirim token; kode tidak bisa melakukan itu.
+ *
+ * Local development: App Check sengaja TIDAK diinisialisasi. Site key produksi
+ * terdaftar hanya untuk domain produksi (sikeu-maritim-kupang.web.app), jadi
+ * attestation gagal di localhost dan semua request Firestore dicatat sebagai
+ * "Unverified: invalid requests". Di build produksi App Check tetap aktif;
+ * enforcement tetap dijaga manual di konsol.
  */
 const appCheckSiteKey = String(
   import.meta.env.VITE_APPCHECK_SITE_KEY ?? firebaseConfig.recaptchaSiteKey ?? ''
@@ -34,7 +40,9 @@ const appCheckSiteKey = String(
 
 export const isAppCheckConfigured = appCheckSiteKey.length > 0;
 
-export const appCheck = isAppCheckConfigured
+export const appCheckEnabled = !import.meta.env.DEV && isAppCheckConfigured;
+
+export const appCheck = appCheckEnabled
   ? initializeAppCheck(firebaseApp, {
       provider: new ReCaptchaEnterpriseProvider(appCheckSiteKey),
       isTokenAutoRefreshEnabled: true,

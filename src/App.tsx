@@ -38,16 +38,16 @@ import { SCHOOL_NAME } from './types/finance';
 import { describeTruncation } from './services/listenerWindow';
 import { getAcademicYearRange } from './utils/financeRules';
 
-const SECTION_META: Record<NavSection, { title: string; breadcrumb: string }> = {
-  dashboard: { title: 'Dashboard Keuangan', breadcrumb: 'Ikhtisar Real-Time' },
-  cashflow: { title: 'Arus Kas & Buku Kas Umum', breadcrumb: 'BKU, Buku Bank & Koreksi · Bendahara' },
-  closing: { title: 'Tutup Buku & Rekonsiliasi Bank', breadcrumb: 'Opname Kas & Berita Acara · Bendahara' },
-  cadets: { title: 'Iuran & Kelayakan Taruna', breadcrumb: 'Umur Tunggakan, Keringanan, Kuitansi WA & Kartu Bayar' },
-  advances: { title: 'Panjar Kegiatan & Kalender Tenggat', breadcrumb: 'Uang Muka & Jadwal Bulanan · Bendahara' },
-  budgets: { title: 'Pelaporan Anggaran', breadcrumb: 'Pagu & Realisasi · Bendahara' },
-  audit: { title: 'Histori & Audit Internal', breadcrumb: 'Jejak SHA-256' },
-  master: { title: 'Master Data Taruna & Kelas', breadcrumb: 'Pengelolaan Admin Sistem' },
-  settings: { title: 'Akun Pengguna & Kategori', breadcrumb: 'Peran RBAC & Pos Keuangan' },
+const SECTION_META: Record<NavSection, { title: string; titleSingkat: string; breadcrumb: string }> = {
+  dashboard: { title: 'Dashboard Keuangan', titleSingkat: 'Dashboard', breadcrumb: 'Ikhtisar Real-Time' },
+  cashflow: { title: 'Arus Kas & Buku Kas Umum', titleSingkat: 'Arus Kas', breadcrumb: 'BKU, Buku Bank & Koreksi · Bendahara' },
+  closing: { title: 'Tutup Buku & Rekonsiliasi Bank', titleSingkat: 'Tutup Buku', breadcrumb: 'Opname Kas & Berita Acara · Bendahara' },
+  cadets: { title: 'Iuran & Kelayakan Taruna', titleSingkat: 'Iuran Taruna', breadcrumb: 'Umur Tunggakan, Keringanan, Kuitansi WA & Kartu Bayar' },
+  advances: { title: 'Panjar Kegiatan & Kalender Tenggat', titleSingkat: 'Panjar', breadcrumb: 'Uang Muka & Jadwal Bulanan · Bendahara' },
+  budgets: { title: 'Pelaporan Anggaran', titleSingkat: 'Anggaran', breadcrumb: 'Pagu & Realisasi · Bendahara' },
+  audit: { title: 'Histori & Audit Internal', titleSingkat: 'Audit', breadcrumb: 'Jejak SHA-256' },
+  master: { title: 'Master Data Taruna & Kelas', titleSingkat: 'Master Data', breadcrumb: 'Pengelolaan Admin Sistem' },
+  settings: { title: 'Akun Pengguna & Kategori', titleSingkat: 'Pengaturan', breadcrumb: 'Peran RBAC & Pos Keuangan' },
 };
 
 function WorkspaceShell() {
@@ -128,7 +128,8 @@ function WorkspaceShell() {
                 </p>
               )}
               <h1 className="text-base sm:text-lg font-bold text-slate-900 truncate">
-                {meta.title}
+                <span className="sm:hidden">{meta.titleSingkat}</span>
+                <span className="hidden sm:inline">{meta.title}</span>
               </h1>
             </div>
           </div>

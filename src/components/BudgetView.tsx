@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { CurrencyInput } from './CurrencyInput';
 import { FileDown, Plus, X } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
+import { TableScrollHint } from './TableScrollHint';
 import {
   canPerformAction,
   computeMonthlyRecap,
@@ -89,14 +90,11 @@ export function BudgetView() {
 
       {/* Budget Realization Table */}
       <section className="bg-white border border-slate-200 rounded-xl p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-200">
-          <div>
-            <h2 className="text-base font-bold text-slate-900">
-              Pelaporan Realisasi Anggaran — {formatMonthLabel(selectedMonth)}
-            </h2>
-
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col gap-3 pb-5 border-b border-slate-200">
+          <h2 className="text-base font-bold text-slate-900">
+            Pelaporan Realisasi Anggaran — {formatMonthLabel(selectedMonth)}
+          </h2>
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <button
               type="button"
               onClick={async () =>
@@ -131,6 +129,7 @@ export function BudgetView() {
         )}
 
         <div className="hidden sm:block overflow-x-auto mt-4">
+          <TableScrollHint hideFrom="2xl" />
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
