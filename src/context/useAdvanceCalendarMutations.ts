@@ -34,6 +34,7 @@ import {
   getTodayISO,
   nextReferenceNo,
 } from '../utils/financeRules';
+import { claimReferenceNo } from '../services/referenceCounter';
 import { SeedBundle } from '../data/seedData';
 import {
   AddCalendarDeadlineInput,
@@ -42,7 +43,7 @@ import {
   SettleCashAdvanceInput,
 } from './financeContextTypes';
 import { makeDocId } from './financeContextUtils';
-import { buildAuditLogEntry, stageAuditLog } from './auditLogWriter';
+import { buildAuditLogEntry, rollbackAuditChainHead, stageAuditLog } from './auditLogWriter';
 
 import type { Dispatch, SetStateAction } from 'react';
 
@@ -133,11 +134,9 @@ export function useAdvanceCalendarMutations({
 
       const advId = makeDocId('adv');
       const txId = makeDocId('tx');
-      const referenceNo = nextReferenceNo(
-        'PJR',
-        periodMonth,
-        cashflows.map((c) => c.referenceNo)
-      );
+      const referenceNo = mode === 'cloud'
+        ? await claimReferenceNo('PJR', periodMonth)
+        : nextReferenceNo('PJR', periodMonth, cashflows.map((c) => c.referenceNo));
       const nowIso = new Date().toISOString();
       const integrityHash = await computeCashflowHash({
         id: txId,
@@ -232,6 +231,7 @@ export function useAdvanceCalendarMutations({
           stageAuditLog(batch, advanceLog);
           await batch.commit();
         } catch (err) {
+          rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.CREATE, `cashAdvances/${advId}`);
         }
       } else {
@@ -289,11 +289,9 @@ export function useAdvanceCalendarMutations({
         const txId = makeDocId('tx');
         const isReturn = calc.returnAmount > 0;
         const adjAmount = isReturn ? calc.returnAmount : calc.reimburseAmount;
-        const refNo = nextReferenceNo(
-          'LPJ',
-          periodMonth,
-          cashflows.map((c) => c.referenceNo)
-        );
+        const refNo = mode === 'cloud'
+          ? await claimReferenceNo('LPJ', periodMonth)
+          : nextReferenceNo('LPJ', periodMonth, cashflows.map((c) => c.referenceNo));
         const hash = await computeCashflowHash({
           id: txId,
           type: isReturn ? 'pemasukan' : 'pengeluaran',
@@ -369,6 +367,7 @@ export function useAdvanceCalendarMutations({
           stageAuditLog(batch, settlementLog);
           await batch.commit();
         } catch (err) {
+          rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.UPDATE, `cashAdvances/${advanceId}`);
         }
       } else {
@@ -455,6 +454,7 @@ export function useAdvanceCalendarMutations({
           stageAuditLog(batch, deadlineLog);
           await batch.commit();
         } catch (err) {
+          rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.CREATE, `calendarDeadlines/${id}`);
         }
       } else {
@@ -509,6 +509,7 @@ export function useAdvanceCalendarMutations({
           stageAuditLog(batch, entry);
           await batch.commit();
         } catch (err) {
+          rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.UPDATE, `calendarDeadlines/${deadlineId}`);
         }
       } else {
@@ -559,6 +560,7 @@ export function useAdvanceCalendarMutations({
           stageAuditLog(batch, entry);
           await batch.commit();
         } catch (err) {
+          rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.DELETE, `calendarDeadlines/${deadlineId}`);
         }
       } else {

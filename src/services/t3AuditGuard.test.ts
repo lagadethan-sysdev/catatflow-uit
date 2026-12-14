@@ -93,5 +93,5 @@ test('S6: build audit diserialkan dan kepala rantai dimajukan sebelum build beri
   const advance = body.indexOf('setAuditChainHead({ id: entry.logId, hash: entry.integrityHash })');
   assert.ok(advance >= 0, 'kepala rantai harus dimajukan setelah hash dihitung');
   assert.ok(body.indexOf('return {', advance) > advance, 'kepala dimajukan sebelum entry dikembalikan');
-  assert.match(context, /resetAuditChainHead\(\);/, 'kegagalan commit harus mereset kepala rantai');
+  assert.match(context, /await batch\.commit\(\);[\s\S]*?\} catch \(err\) \{[\s\S]*?rollbackAuditChainHead\(\)/, 'kegagalan commit harus mereset kepala rantai');
 });

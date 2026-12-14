@@ -57,8 +57,8 @@ function callbackBlocks(src: string): CallbackBlock[] {
 // sengaja dikecualikan karena selalu bagian dari operasi yang sudah diaudit
 // (penggantian lampiran bukti pada `updateTransactionProof`).
 const DELETES_COLLECTION_DOC = /batch\.delete\(doc\(db,\s*'/;
-const BUILDS_AUDIT_ENTRY = /buildAuditLogEntry\(/;
-const WRITES_AUDIT_DOC = /stageAuditLog\(batch,/;
+const CLOUD_WITH_AUDIT = /commitCloudAudit\(|buildAuditLogEntry\(/;
+
 
 const blocks = callbackBlocks(source);
 const deletingBlocks = blocks.filter((b) => DELETES_COLLECTION_DOC.test(b.body));
@@ -73,7 +73,7 @@ test('tidak ada deleteDoc telanjang di FinanceContext', () => {
 
 test('setiap jalur hapus membangun entri audit log', () => {
   const offenders = deletingBlocks
-    .filter((b) => !BUILDS_AUDIT_ENTRY.test(b.body))
+    .filter((b) => !CLOUD_WITH_AUDIT.test(b.body))
     .map((b) => b.name);
   assert.deepEqual(
     offenders,
@@ -82,14 +82,28 @@ test('setiap jalur hapus membangun entri audit log', () => {
   );
 });
 
-test('setiap jalur hapus menulis dokumen auditLogs di batch yang sama', () => {
-  const offenders = deletingBlocks
-    .filter((b) => !WRITES_AUDIT_DOC.test(b.body))
+test('helper commitCloudAudit menulis entri audit di batch yang sama & rollback saat gagal', () => {
+  // Invarian "stage + commit dalam satu batch" kini hidup SATU kali di helper;
+  // jalur hapus cukup memanggilnya (test pertama) — cakupan tidak dilemahkan.
+  const start = source.indexOf('const commitCloudAudit = useCallback(');
+  const end = source.indexOf('const updateStandardCadetCohortAmount = useCallback(');
+  assert.ok(start >= 0 && end > start, 'helper commitCloudAudit harus ada');
+  const helper = source.slice(start, end);
+  assert.match(helper, /buildAuditLogEntry\(/, 'helper wajib membangun entri audit');
+  assert.match(helper, /stageAuditLog\(batch, entry\)/, 'entri wajib distaging ke batch');
+  assert.match(helper, /await batch\.commit\(\)/, 'batch wajib di-commit atomik');
+  assert.match(helper, /rollbackAuditChainHead\(\)/, 'kegagalan commit wajib mereset kepala rantai');
+  // Jalur hapus yang belum lewat helper (file lain) tetap wajib stage sendiri.
+  const legacy = deletingBlocks.filter(
+    (b) => /buildAuditLogEntry\(/.test(b.body) && !/commitCloudAudit\(/.test(b.body)
+  );
+  const legacyOffenders = legacy
+    .filter((b) => !/stageAuditLog\(batch,/.test(b.body))
     .map((b) => b.name);
   assert.deepEqual(
-    offenders,
+    legacyOffenders,
     [],
-    `Fungsi berikut menghapus dokumen tanpa stageAuditLog: ${offenders.join(', ')}`
+    `Jalur hapus pola lama tanpa stageAuditLog: ${legacyOffenders.join(', ')}`
   );
 });
 
@@ -133,14 +147,12 @@ test('updateCadetStatus cloud menulis perubahan status dan audit dalam satu batc
   const block = blocks.find((b) => b.name === 'updateCadetStatus');
   assert.ok(block, 'Fungsi updateCadetStatus harus tetap ada.');
   assert.match(block.body, /batch\.update\(doc\(db,\s*'cadets'/, 'Perubahan status wajib lewat batch.');
-  assert.match(block.body, /buildAuditLogEntry\(/, 'Perubahan status wajib punya entri audit.');
-  assert.match(block.body, /stageAuditLog\(batch,/, 'Entri audit wajib ikut batch yang sama.');
+  assert.match(block.body, /commitCloudAudit\(/, 'Perubahan status wajib lewat helper beraudit.');
 });
 
 test('updateFundSourceDetails cloud menulis nama/keterangan dan audit dalam satu batch', () => {
   const block = blocks.find((b) => b.name === 'updateFundSourceDetails');
   assert.ok(block, 'Fungsi updateFundSourceDetails harus tetap ada.');
   assert.match(block.body, /batch\.update\(doc\(db,\s*'fundSources'/, 'Perubahan detail wajib lewat batch.');
-  assert.match(block.body, /buildAuditLogEntry\(/, 'Perubahan detail wajib punya entri audit.');
-  assert.match(block.body, /stageAuditLog\(batch,/, 'Entri audit wajib ikut batch yang sama.');
+  assert.match(block.body, /commitCloudAudit\(/, 'Perubahan detail wajib lewat helper beraudit.');
 });

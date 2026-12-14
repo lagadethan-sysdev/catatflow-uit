@@ -7,6 +7,7 @@ import {
   updateDoc,
   writeBatch,
 } from 'firebase/firestore';
+import type { WriteBatch } from 'firebase/firestore';
 import {
   AuditAction,
   AuditLog,
@@ -55,7 +56,7 @@ import {
   UpdateCadetInput,
 } from './financeContextTypes';
 import { makeDocId } from './financeContextUtils';
-import { buildAuditLogEntry, stageAuditLog } from './auditLogWriter';
+import { buildAuditLogEntry, rollbackAuditChainHead, stageAuditLog } from './auditLogWriter';
 
 import type { Dispatch, SetStateAction } from 'react';
 
@@ -95,6 +96,21 @@ type Props = {
   ) => Promise<AuditLog[]>;
 };
 
+/** Field audit bersama untuk jalur cloud dan demo (disebut sekali, dipakai dua). */
+type MasterAuditSpec = {
+  action: AuditAction;
+  entityType: string;
+  entityId: string;
+  summary: string;
+  amount: number;
+};
+
+type CloudAuditSpec = MasterAuditSpec & {
+  actor: UserProfile;
+  operation: OperationType;
+  errorPath: string;
+  writes: (batch: WriteBatch) => void;
+};
 export function useMasterDataMutations({
   mode,
   currentUser,
@@ -117,6 +133,57 @@ export function useMasterDataMutations({
   persistDemo,
   appendDemoAudit,
 }: Props) {
+  /**
+   * Pintu tulis cloud beraudit di hook ini — menggantikan 16 salinan skeleton
+   * `try { batch + buildAuditLogEntry + stageAuditLog + commit } catch {
+   * rollbackAuditChainHead + handleFirestoreError }` yang identik.
+   * Gagal di tahap mana pun: reset kepala rantai optimistis lalu LEMPAR
+   * (`handleFirestoreError` selalu melempar) — sama persis dengan pola lama,
+   * sehingga pemanggil menolak (bukan `return false` yang tak terjangkau).
+   */
+  const commitCloudAudit = useCallback(async (spec: CloudAuditSpec): Promise<void> => {
+    try {
+      const batch = writeBatch(db);
+      spec.writes(batch);
+      const entry = await buildAuditLogEntry(
+        spec.actor,
+        spec.action,
+        spec.entityType,
+        spec.entityId,
+        spec.summary,
+        spec.amount
+      );
+      stageAuditLog(batch, entry);
+      await batch.commit();
+    } catch (err) {
+      rollbackAuditChainHead();
+      handleFirestoreError(err, spec.operation, spec.errorPath);
+    }
+  }, []);
+
+  /**
+   * Ekor demo: entri audit lokal + set state + simpan ke localStorage.
+   * Menggantikan 20 salinan `appendDemoAudit + setX + setAuditLogs +
+   * persistDemo`. `persist` hanya berisi field berubah — `persistDemo` meng-
+   * merge dengan state saat ini, jadi hasil tersimpan identik dengan pola lama.
+   */
+  const commitDemoAudit = useCallback(
+    async (spec: MasterAuditSpec & { persist: Partial<SeedBundle>; apply: () => void }): Promise<void> => {
+      const nextLogs = await appendDemoAudit(
+        auditLogs,
+        spec.action,
+        spec.entityType,
+        spec.entityId,
+        spec.summary,
+        spec.amount
+      );
+      spec.apply();
+      setAuditLogs(nextLogs);
+      persistDemo({ ...spec.persist, auditLogs: nextLogs });
+    },
+    [auditLogs, appendDemoAudit, setAuditLogs, persistDemo]
+  );
+
   const updateStandardCadetCohortAmount = useCallback(
     async (categoryId: string, entryYear: number, amount: number): Promise<boolean> => {
       if (!currentUser || !canPerformAction(currentUser.role, 'manage_categories')) {
@@ -140,28 +207,36 @@ export function useMasterDataMutations({
         return false;
       }
       const updatedAt = new Date().toISOString();
+      const auditSpec: MasterAuditSpec = {
+        action: 'kelola_kategori',
+        entityType: 'category',
+        entityId: categoryId,
+        summary: `Mengubah tarif ${category.name} untuk ${cadetCohortLabel(entryYear)} (${entryYear}) menjadi ${formatIDR(amount)}. Invoice lama tidak diubah.`,
+        amount,
+      };
       if (mode === 'cloud') {
-        try {
-          const batch = writeBatch(db);
-          batch.update(doc(db, 'categories', categoryId), { cohortAmounts, updatedAt: serverTimestamp() });
-          const log = await buildAuditLogEntry(currentUser, 'kelola_kategori', 'category', categoryId, `Mengubah tarif ${category.name} untuk ${cadetCohortLabel(entryYear)} (${entryYear}) menjadi ${formatIDR(amount)}. Invoice lama tidak diubah.`, amount);
-          stageAuditLog(batch, log);
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `categories/${categoryId}`);
-          return false;
-        }
+        await commitCloudAudit({
+          actor: currentUser,
+          operation: OperationType.UPDATE,
+          errorPath: `categories/${categoryId}`,
+          ...auditSpec,
+          writes: (batch) => {
+            batch.update(doc(db, 'categories', categoryId), { cohortAmounts, updatedAt: serverTimestamp() });
+          },
+        });
       } else {
         const nextCategories = categories.map((item) => item.id === categoryId ? { ...item, cohortAmounts, updatedAt } : item);
-        const nextLogs = await appendDemoAudit(auditLogs, 'kelola_kategori', 'category', categoryId, `Mengubah tarif ${category.name} untuk ${cadetCohortLabel(entryYear)} (${entryYear}) menjadi ${formatIDR(amount)}. Invoice lama tidak diubah.`, amount);
-        setCategories(nextCategories);
-        setAuditLogs(nextLogs);
-        persistDemo({ categories: nextCategories, auditLogs: nextLogs });
+        await commitDemoAudit({
+          ...auditSpec,
+          persist: { categories: nextCategories },
+          apply: () => setCategories(nextCategories),
+        });
       }
+
       notify(`Tarif ${category.name} untuk ${cadetCohortLabel(entryYear)} diperbarui.`);
       return true;
     },
-    [currentUser, categories, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, categories, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
   const addCategory = useCallback(
@@ -196,47 +271,41 @@ export function useMasterDataMutations({
         updatedAt: nowIso,
       };
 
+      const auditSpec: MasterAuditSpec = {
+        action: 'kelola_kategori',
+        entityType: 'category',
+        entityId: id,
+        summary: `Menambahkan kategori ${input.type} baru: ${name}`,
+        amount: newCat.defaultAmount,
+      };
       if (mode === 'cloud') {
-        try {
-          const batch = writeBatch(db);
-          const { id: _id, ...payload } = newCat;
-          batch.set(doc(db, 'categories', id), {
-            ...payload,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          const catLog = await buildAuditLogEntry(
-            currentUser,
-            'kelola_kategori',
-            'category',
-            id,
-            `Menambahkan kategori ${input.type} baru: ${name}`,
-            newCat.defaultAmount
-          );
-          stageAuditLog(batch, catLog);
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.CREATE, `categories/${id}`);
-        }
+        await commitCloudAudit({
+          actor: currentUser,
+          operation: OperationType.CREATE,
+          errorPath: `categories/${id}`,
+          ...auditSpec,
+          writes: (batch) => {
+            const { id: _id, ...payload } = newCat;
+            batch.set(doc(db, 'categories', id), {
+              ...payload,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          },
+        });
       } else {
         const nextCategories = [...categories, newCat];
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'kelola_kategori',
-          'category',
-          id,
-          `Menambahkan kategori ${input.type} baru: ${name}`,
-          newCat.defaultAmount
-        );
-        setCategories(nextCategories);
-        setAuditLogs(nextLogs);
-        persistDemo({ users, categories: nextCategories, cadets, invoices, cashflows, budgets, auditLogs: nextLogs });
+        await commitDemoAudit({
+          ...auditSpec,
+          persist: { categories: nextCategories },
+          apply: () => setCategories(nextCategories),
+        });
       }
 
       notify(`Kategori "${name}" berhasil ditambahkan.`);
       return true;
     },
-    [currentUser, mode, categories, auditLogs, users, cadets, invoices, cashflows, budgets, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, mode, categories, users, cadets, invoices, cashflows, budgets, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
   const updateCategory = useCallback(
@@ -273,32 +342,32 @@ export function useMasterDataMutations({
         300
       );
 
+      const auditSpec: MasterAuditSpec = {
+        action: 'kelola_kategori',
+        entityType: 'category',
+        entityId: categoryId,
+        summary: summaryText,
+        amount: defaultAmount,
+      };
       if (mode === 'cloud') {
-        try {
-          const batch = writeBatch(db);
-          batch.update(doc(db, 'categories', categoryId), {
-            name,
-            type: input.type,
-            isRoutine: resolvedRoutine,
-            billingCycle: resolvedCycle,
-            dueDay,
-            defaultAmount,
-            description,
-            updatedAt: serverTimestamp(),
-          });
-          const catLog = await buildAuditLogEntry(
-            currentUser,
-            'kelola_kategori',
-            'category',
-            categoryId,
-            summaryText,
-            defaultAmount
-          );
-          stageAuditLog(batch, catLog);
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `categories/${categoryId}`);
-        }
+        await commitCloudAudit({
+          actor: currentUser,
+          operation: OperationType.UPDATE,
+          errorPath: `categories/${categoryId}`,
+          ...auditSpec,
+          writes: (batch) => {
+            batch.update(doc(db, 'categories', categoryId), {
+              name,
+              type: input.type,
+              isRoutine: resolvedRoutine,
+              billingCycle: resolvedCycle,
+              dueDay,
+              defaultAmount,
+              description,
+              updatedAt: serverTimestamp(),
+            });
+          },
+        });
       } else {
         const nextCategories = categories.map((c) =>
           c.id === categoryId
@@ -315,23 +384,17 @@ export function useMasterDataMutations({
               }
             : c
         );
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'kelola_kategori',
-          'category',
-          categoryId,
-          summaryText,
-          defaultAmount
-        );
-        setCategories(nextCategories);
-        setAuditLogs(nextLogs);
-        persistDemo({ users, categories: nextCategories, cadets, invoices, cashflows, budgets, auditLogs: nextLogs });
+        await commitDemoAudit({
+          ...auditSpec,
+          persist: { categories: nextCategories },
+          apply: () => setCategories(nextCategories),
+        });
       }
 
       notify(`Kategori "${name}" berhasil diperbarui.`);
       return true;
     },
-    [currentUser, mode, categories, auditLogs, users, cadets, invoices, cashflows, budgets, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, mode, categories, users, cadets, invoices, cashflows, budgets, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
   const toggleCategoryActive = useCallback(
@@ -344,6 +407,13 @@ export function useMasterDataMutations({
       if (!target) return false;
       const nextActive = !target.active;
 
+      const auditSpec: MasterAuditSpec = {
+        action: 'kelola_kategori',
+        entityType: 'category',
+        entityId: categoryId,
+        summary: `${nextActive ? 'Mengaktifkan' : 'Menonaktifkan'} kategori ${target.name}`,
+        amount: 0,
+      };
       if (mode === 'cloud') {
         try {
           await updateDoc(doc(db, 'categories', categoryId), {
@@ -357,22 +427,17 @@ export function useMasterDataMutations({
         const nextCategories = categories.map((c) =>
           c.id === categoryId ? { ...c, active: nextActive, updatedAt: new Date().toISOString() } : c
         );
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'kelola_kategori',
-          'category',
-          categoryId,
-          `${nextActive ? 'Mengaktifkan' : 'Menonaktifkan'} kategori ${target.name}`,
-          0
-        );
-        setCategories(nextCategories);
-        setAuditLogs(nextLogs);
-        persistDemo({ users, categories: nextCategories, cadets, invoices, cashflows, budgets, auditLogs: nextLogs });
+        await commitDemoAudit({
+          ...auditSpec,
+          persist: { categories: nextCategories },
+          apply: () => setCategories(nextCategories),
+        });
       }
+
       notify(`Kategori "${target.name}" ${nextActive ? 'diaktifkan' : 'dinonaktifkan'}.`);
       return true;
     },
-    [currentUser, categories, mode, auditLogs, users, cadets, invoices, cashflows, budgets, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, categories, mode, users, cadets, invoices, cashflows, budgets, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
   const deleteCategory = useCallback(
@@ -384,41 +449,36 @@ export function useMasterDataMutations({
       const target = categories.find((c) => c.id === categoryId);
       if (!target) return false;
 
+      const auditSpec: MasterAuditSpec = {
+        action: 'kelola_kategori',
+        entityType: 'category',
+        entityId: categoryId,
+        summary: `Menghapus kategori ${target.type}: ${target.name}`,
+        amount: 0,
+      };
       if (mode === 'cloud') {
-        try {
-          const entry = await buildAuditLogEntry(
-            currentUser,
-            'kelola_kategori',
-            'category',
-            categoryId,
-            `Menghapus kategori ${target.type}: ${target.name}`,
-            0
-          );
-          const batch = writeBatch(db);
-          batch.delete(doc(db, 'categories', categoryId));
-          stageAuditLog(batch, entry);
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.DELETE, `categories/${categoryId}`);
-        }
+        await commitCloudAudit({
+          actor: currentUser,
+          operation: OperationType.DELETE,
+          errorPath: `categories/${categoryId}`,
+          ...auditSpec,
+          writes: (batch) => {
+            batch.delete(doc(db, 'categories', categoryId));
+          },
+        });
       } else {
         const nextCategories = categories.filter((c) => c.id !== categoryId);
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'kelola_kategori',
-          'category',
-          categoryId,
-          `Menghapus kategori ${target.type}: ${target.name}`,
-          0
-        );
-        setCategories(nextCategories);
-        setAuditLogs(nextLogs);
-        persistDemo({ users, categories: nextCategories, cadets, invoices, cashflows, budgets, auditLogs: nextLogs });
+        await commitDemoAudit({
+          ...auditSpec,
+          persist: { categories: nextCategories },
+          apply: () => setCategories(nextCategories),
+        });
       }
+
       notify(`Kategori "${target.name}" berhasil dihapus.`);
       return true;
     },
-    [currentUser, categories, mode, auditLogs, users, cadets, invoices, cashflows, budgets, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, categories, mode, users, cadets, invoices, cashflows, budgets, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
   const syncStandardCadetFeeCategories = useCallback(async (): Promise<boolean> => {
@@ -450,66 +510,59 @@ export function useMasterDataMutations({
       };
     });
 
+    const auditSpec: MasterAuditSpec = {
+      action: 'kelola_kategori',
+      entityType: 'category',
+      entityId: 'tarif-standar-taruna',
+      summary: 'Menerapkan 5 tarif resmi pemasukan taruna (SPP 250rb, Sarpras 450rb, Komite 300rb, OSIS 100rb, Asuransi PKL 75rb).',
+      amount: 1175000,
+    };
     if (mode === 'cloud') {
-      try {
-        const batch = writeBatch(db);
-        for (const cat of upsertedList) {
-          const prev = existingById.get(cat.id);
-          const { id, ...payload } = cat;
-          if (prev) {
-            batch.update(doc(db, 'categories', id), {
-              name: payload.name,
-              isRoutine: payload.isRoutine,
-              billingCycle: payload.billingCycle,
-              dueDay: payload.dueDay,
-              defaultAmount: payload.defaultAmount,
-              ...(payload.cohortAmounts ? { cohortAmounts: payload.cohortAmounts } : { cohortAmounts: deleteField() }),
-              active: true,
-              description: payload.description,
-              updatedAt: serverTimestamp(),
-            });
-          } else {
-            batch.set(doc(db, 'categories', id), {
-              ...payload,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
+      await commitCloudAudit({
+        actor: currentUser,
+        operation: OperationType.WRITE,
+        errorPath: 'categories/tarif-standar-taruna',
+        ...auditSpec,
+        writes: (batch) => {
+          for (const cat of upsertedList) {
+            const prev = existingById.get(cat.id);
+            const { id, ...payload } = cat;
+            if (prev) {
+              batch.update(doc(db, 'categories', id), {
+                name: payload.name,
+                isRoutine: payload.isRoutine,
+                billingCycle: payload.billingCycle,
+                dueDay: payload.dueDay,
+                defaultAmount: payload.defaultAmount,
+                ...(payload.cohortAmounts ? { cohortAmounts: payload.cohortAmounts } : { cohortAmounts: deleteField() }),
+                active: true,
+                description: payload.description,
+                updatedAt: serverTimestamp(),
+              });
+            } else {
+              batch.set(doc(db, 'categories', id), {
+                ...payload,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            }
           }
-        }
-        const presetLog = await buildAuditLogEntry(
-          currentUser,
-          'kelola_kategori',
-          'category',
-          'tarif-standar-taruna',
-          'Menerapkan 5 tarif resmi pemasukan taruna (SPP 250rb, Sarpras 450rb, Komite 300rb, OSIS 100rb, Asuransi PKL 75rb).',
-          1175000
-        );
-        stageAuditLog(batch, presetLog);
-        await batch.commit();
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, 'categories/tarif-standar-taruna');
-        return false;
-      }
+        },
+      });
     } else {
       const presetIds = new Set(upsertedList.map((c) => c.id));
       const others = categories.filter((c) => !presetIds.has(c.id));
       const nextCategories = [...upsertedList, ...others];
-      const nextLogs = await appendDemoAudit(
-        auditLogs,
-        'kelola_kategori',
-        'category',
-        'tarif-standar-taruna',
-        'Menerapkan 5 tarif resmi pemasukan taruna (SPP 250rb, Sarpras 450rb, Komite 300rb, OSIS 100rb, Asuransi PKL 75rb).',
-        1175000
-      );
-      setCategories(nextCategories);
-      setAuditLogs(nextLogs);
-      persistDemo({ categories: nextCategories, auditLogs: nextLogs });
+      await commitDemoAudit({
+        ...auditSpec,
+        persist: { categories: nextCategories },
+        apply: () => setCategories(nextCategories),
+      });
     }
 
     notify('Tarif standar taruna (SPP Rp 250rb, Sarpras Rp 450rb, Komite Rp 300rb, OSIS Rp 100rb, Asuransi PKL Rp 75rb) berhasil diterapkan.');
     return true;
-  }, [currentUser, categories, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]);
+  }, [currentUser, categories, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]);
 
   const addFundSource = useCallback(
     async (input: AddFundSourceInput): Promise<boolean> => {
@@ -543,46 +596,41 @@ export function useMasterDataMutations({
         updatedAt: nowIso,
       };
 
+      const auditSpec: MasterAuditSpec = {
+        action: 'kelola_sumber_dana',
+        entityType: 'fundSource',
+        entityId: id,
+        summary: `Menambahkan sumber dana baru: ${name} (Saldo awal ${formatIDR(openingBalance)})`,
+        amount: openingBalance,
+      };
       if (mode === 'cloud') {
-        try {
-          const batch = writeBatch(db);
-          const { id: _id, ...payload } = newFund;
-          batch.set(doc(db, 'fundSources', id), {
-            ...payload,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          const fundLog = await buildAuditLogEntry(
-            currentUser,
-            'kelola_sumber_dana',
-            'fundSource',
-            id,
-            `Menambahkan sumber dana baru: ${name} (Saldo awal ${formatIDR(openingBalance)})`,
-            openingBalance
-          );
-          stageAuditLog(batch, fundLog);
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.CREATE, `fundSources/${id}`);
-        }
+        await commitCloudAudit({
+          actor: currentUser,
+          operation: OperationType.CREATE,
+          errorPath: `fundSources/${id}`,
+          ...auditSpec,
+          writes: (batch) => {
+            const { id: _id, ...payload } = newFund;
+            batch.set(doc(db, 'fundSources', id), {
+              ...payload,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          },
+        });
       } else {
         const nextFunds = [...fundSources, newFund];
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'kelola_sumber_dana',
-          'fundSource',
-          id,
-          `Menambahkan sumber dana baru: ${name} (Saldo awal ${formatIDR(openingBalance)})`,
-          openingBalance
-        );
-        setFundSources(nextFunds);
-        setAuditLogs(nextLogs);
-        persistDemo({ fundSources: nextFunds, auditLogs: nextLogs });
+        await commitDemoAudit({
+          ...auditSpec,
+          persist: { fundSources: nextFunds },
+          apply: () => setFundSources(nextFunds),
+        });
       }
+
       notify(`Sumber dana "${name}" berhasil ditambahkan.`);
       return true;
     },
-    [currentUser, fundSources, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, fundSources, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
   const updateFundSourceDetails = useCallback(
@@ -630,29 +678,29 @@ export function useMasterDataMutations({
           : `Mengubah nama sumber dana ${target.name} menjadi ${name}`;
       const safeSummary = summaryText.slice(0, 300);
 
+      const auditSpec: MasterAuditSpec = {
+        action: 'kelola_sumber_dana',
+        entityType: 'fundSource',
+        entityId: fundId,
+        summary: safeSummary,
+        amount: 0,
+      };
       if (mode === 'cloud') {
-        try {
-          const batch = writeBatch(db);
-          batch.update(doc(db, 'fundSources', fundId), {
-            name,
-            description,
-            kind: input.kind,
-            accountInfo,
-            updatedAt: serverTimestamp(),
-          });
-          const fundUpdateLog = await buildAuditLogEntry(
-            currentUser,
-            'kelola_sumber_dana',
-            'fundSource',
-            fundId,
-            safeSummary,
-            0
-          );
-          stageAuditLog(batch, fundUpdateLog);
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `fundSources/${fundId}`);
-        }
+        await commitCloudAudit({
+          actor: currentUser,
+          operation: OperationType.UPDATE,
+          errorPath: `fundSources/${fundId}`,
+          ...auditSpec,
+          writes: (batch) => {
+            batch.update(doc(db, 'fundSources', fundId), {
+              name,
+              description,
+              kind: input.kind,
+              accountInfo,
+              updatedAt: serverTimestamp(),
+            });
+          },
+        });
       } else {
         const nextFunds = fundSources.map((f) =>
           f.id === fundId
@@ -666,22 +714,17 @@ export function useMasterDataMutations({
               }
             : f
         );
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'kelola_sumber_dana',
-          'fundSource',
-          fundId,
-          safeSummary,
-          0
-        );
-        setFundSources(nextFunds);
-        setAuditLogs(nextLogs);
-        persistDemo({ fundSources: nextFunds, auditLogs: nextLogs });
+        await commitDemoAudit({
+          ...auditSpec,
+          persist: { fundSources: nextFunds },
+          apply: () => setFundSources(nextFunds),
+        });
       }
+
       notify(`Sumber dana "${target.name}" berhasil diperbarui.`);
       return true;
     },
-    [currentUser, fundSources, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, fundSources, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
   const updateFundSourceOpeningBalance = useCallback(
@@ -706,46 +749,41 @@ export function useMasterDataMutations({
         300
       );
 
+      const auditSpec: MasterAuditSpec = {
+        action: 'kelola_sumber_dana',
+        entityType: 'fundSource',
+        entityId: fundId,
+        summary: summaryText,
+        amount: openingBalance,
+      };
       if (mode === 'cloud') {
-        try {
-          const batch = writeBatch(db);
-          batch.update(doc(db, 'fundSources', fundId), {
-            openingBalance,
-            updatedAt: serverTimestamp(),
-          });
-          const fundUpdateLog = await buildAuditLogEntry(
-            currentUser,
-            'kelola_sumber_dana',
-            'fundSource',
-            fundId,
-            summaryText,
-            openingBalance
-          );
-          stageAuditLog(batch, fundUpdateLog);
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `fundSources/${fundId}`);
-        }
+        await commitCloudAudit({
+          actor: currentUser,
+          operation: OperationType.UPDATE,
+          errorPath: `fundSources/${fundId}`,
+          ...auditSpec,
+          writes: (batch) => {
+            batch.update(doc(db, 'fundSources', fundId), {
+              openingBalance,
+              updatedAt: serverTimestamp(),
+            });
+          },
+        });
       } else {
         const nextFunds = fundSources.map((f) =>
           f.id === fundId ? { ...f, openingBalance, updatedAt: new Date().toISOString() } : f
         );
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'kelola_sumber_dana',
-          'fundSource',
-          fundId,
-          summaryText,
-          openingBalance
-        );
-        setFundSources(nextFunds);
-        setAuditLogs(nextLogs);
-        persistDemo({ fundSources: nextFunds, auditLogs: nextLogs });
+        await commitDemoAudit({
+          ...auditSpec,
+          persist: { fundSources: nextFunds },
+          apply: () => setFundSources(nextFunds),
+        });
       }
+
       notify(`Saldo awal "${target.name}" berhasil diperbarui menjadi ${formatIDR(openingBalance)}.`);
       return true;
     },
-    [currentUser, fundSources, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, fundSources, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
   const toggleFundSourceActive = useCallback(
@@ -758,6 +796,13 @@ export function useMasterDataMutations({
       if (!target) return false;
       const nextActive = !target.active;
 
+      const auditSpec: MasterAuditSpec = {
+        action: 'kelola_sumber_dana',
+        entityType: 'fundSource',
+        entityId: fundId,
+        summary: `${nextActive ? 'Mengaktifkan' : 'Menonaktifkan'} sumber dana ${target.name}`,
+        amount: 0,
+      };
       if (mode === 'cloud') {
         try {
           await updateDoc(doc(db, 'fundSources', fundId), {
@@ -771,22 +816,17 @@ export function useMasterDataMutations({
         const nextFunds = fundSources.map((f) =>
           f.id === fundId ? { ...f, active: nextActive, updatedAt: new Date().toISOString() } : f
         );
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'kelola_sumber_dana',
-          'fundSource',
-          fundId,
-          `${nextActive ? 'Mengaktifkan' : 'Menonaktifkan'} sumber dana ${target.name}`,
-          0
-        );
-        setFundSources(nextFunds);
-        setAuditLogs(nextLogs);
-        persistDemo({ fundSources: nextFunds, auditLogs: nextLogs });
+        await commitDemoAudit({
+          ...auditSpec,
+          persist: { fundSources: nextFunds },
+          apply: () => setFundSources(nextFunds),
+        });
       }
+
       notify(`Sumber dana "${target.name}" ${nextActive ? 'diaktifkan' : 'dinonaktifkan'}.`);
       return true;
     },
-    [currentUser, fundSources, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, fundSources, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
   const deleteFundSource = useCallback(
@@ -805,41 +845,36 @@ export function useMasterDataMutations({
         return false;
       }
 
+      const auditSpec: MasterAuditSpec = {
+        action: 'kelola_sumber_dana',
+        entityType: 'fundSource',
+        entityId: fundId,
+        summary: `Menghapus sumber dana ${target.name}`,
+        amount: 0,
+      };
       if (mode === 'cloud') {
-        try {
-          const entry = await buildAuditLogEntry(
-            currentUser,
-            'kelola_sumber_dana',
-            'fundSource',
-            fundId,
-            `Menghapus sumber dana ${target.name}`,
-            0
-          );
-          const batch = writeBatch(db);
-          batch.delete(doc(db, 'fundSources', fundId));
-          stageAuditLog(batch, entry);
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.DELETE, `fundSources/${fundId}`);
-        }
+        await commitCloudAudit({
+          actor: currentUser,
+          operation: OperationType.DELETE,
+          errorPath: `fundSources/${fundId}`,
+          ...auditSpec,
+          writes: (batch) => {
+            batch.delete(doc(db, 'fundSources', fundId));
+          },
+        });
       } else {
         const nextFunds = fundSources.filter((f) => f.id !== fundId);
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'kelola_sumber_dana',
-          'fundSource',
-          fundId,
-          `Menghapus sumber dana ${target.name}`,
-          0
-        );
-        setFundSources(nextFunds);
-        setAuditLogs(nextLogs);
-        persistDemo({ fundSources: nextFunds, auditLogs: nextLogs });
+        await commitDemoAudit({
+          ...auditSpec,
+          persist: { fundSources: nextFunds },
+          apply: () => setFundSources(nextFunds),
+        });
       }
+
       notify(`Sumber dana "${target.name}" berhasil dihapus.`);
       return true;
     },
-    [currentUser, fundSources, cashflows, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, fundSources, cashflows, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
   const addClass = useCallback(
@@ -876,46 +911,41 @@ export function useMasterDataMutations({
         updatedAt: nowIso,
       };
 
+      const auditSpec: MasterAuditSpec = {
+        action: 'kelola_kelas',
+        entityType: 'class',
+        entityId: id,
+        summary: `Menambahkan master kelas ${name} (${input.major}, TA ${academicYear})`,
+        amount: 0,
+      };
       if (mode === 'cloud') {
-        try {
-          const batch = writeBatch(db);
-          const { id: _id, ...payload } = newClass;
-          batch.set(doc(db, 'classes', id), {
-            ...payload,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          const classLog = await buildAuditLogEntry(
-            currentUser,
-            'kelola_kelas',
-            'class',
-            id,
-            `Menambahkan master kelas ${name} (${input.major}, TA ${academicYear})`,
-            0
-          );
-          stageAuditLog(batch, classLog);
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.CREATE, `classes/${id}`);
-        }
+        await commitCloudAudit({
+          actor: currentUser,
+          operation: OperationType.CREATE,
+          errorPath: `classes/${id}`,
+          ...auditSpec,
+          writes: (batch) => {
+            const { id: _id, ...payload } = newClass;
+            batch.set(doc(db, 'classes', id), {
+              ...payload,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          },
+        });
       } else {
         const nextClasses = [newClass, ...classes];
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'kelola_kelas',
-          'class',
-          id,
-          `Menambahkan master kelas ${name} (${input.major}, TA ${academicYear})`,
-          0
-        );
-        setClasses(nextClasses);
-        setAuditLogs(nextLogs);
-        persistDemo({ classes: nextClasses, auditLogs: nextLogs });
+        await commitDemoAudit({
+          ...auditSpec,
+          persist: { classes: nextClasses },
+          apply: () => setClasses(nextClasses),
+        });
       }
+
       notify(`Master kelas "${name}" berhasil ditambahkan.`);
       return true;
     },
-    [currentUser, classes, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, classes, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
   const updateClass = useCallback(
@@ -934,6 +964,13 @@ export function useMasterDataMutations({
         return false;
       }
 
+      const auditSpec: MasterAuditSpec = {
+        action: 'kelola_kelas',
+        entityType: 'class',
+        entityId: classId,
+        summary: `Memperbarui master kelas ${name} (Wali Kelas: ${homeroomTeacher || '-'})`,
+        amount: 0,
+      };
       if (mode === 'cloud') {
         try {
           await updateDoc(doc(db, 'classes', classId), {
@@ -961,22 +998,17 @@ export function useMasterDataMutations({
               }
             : c
         );
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'kelola_kelas',
-          'class',
-          classId,
-          `Memperbarui master kelas ${name} (Wali Kelas: ${homeroomTeacher || '-'})`,
-          0
-        );
-        setClasses(nextClasses);
-        setAuditLogs(nextLogs);
-        persistDemo({ classes: nextClasses, auditLogs: nextLogs });
+        await commitDemoAudit({
+          ...auditSpec,
+          persist: { classes: nextClasses },
+          apply: () => setClasses(nextClasses),
+        });
       }
+
       notify(`Master kelas "${name}" berhasil diperbarui.`);
       return true;
     },
-    [currentUser, classes, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, classes, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
   const toggleClassActive = useCallback(
@@ -989,6 +1021,13 @@ export function useMasterDataMutations({
       if (!target) return false;
       const nextActive = !target.active;
 
+      const auditSpec: MasterAuditSpec = {
+        action: 'kelola_kelas',
+        entityType: 'class',
+        entityId: classId,
+        summary: `${nextActive ? 'Mengaktifkan' : 'Menonaktifkan'} kelas ${target.name}`,
+        amount: 0,
+      };
       if (mode === 'cloud') {
         try {
           await updateDoc(doc(db, 'classes', classId), {
@@ -1002,22 +1041,17 @@ export function useMasterDataMutations({
         const nextClasses = classes.map((c) =>
           c.id === classId ? { ...c, active: nextActive, updatedAt: new Date().toISOString() } : c
         );
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'kelola_kelas',
-          'class',
-          classId,
-          `${nextActive ? 'Mengaktifkan' : 'Menonaktifkan'} kelas ${target.name}`,
-          0
-        );
-        setClasses(nextClasses);
-        setAuditLogs(nextLogs);
-        persistDemo({ classes: nextClasses, auditLogs: nextLogs });
+        await commitDemoAudit({
+          ...auditSpec,
+          persist: { classes: nextClasses },
+          apply: () => setClasses(nextClasses),
+        });
       }
+
       notify(`Kelas "${target.name}" ${nextActive ? 'diaktifkan' : 'dinonaktifkan'}.`);
       return true;
     },
-    [currentUser, classes, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, classes, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
   const deleteClass = useCallback(
@@ -1034,41 +1068,36 @@ export function useMasterDataMutations({
         return false;
       }
 
+      const auditSpec: MasterAuditSpec = {
+        action: 'kelola_kelas',
+        entityType: 'class',
+        entityId: classId,
+        summary: `Menghapus master kelas ${target.name}`,
+        amount: 0,
+      };
       if (mode === 'cloud') {
-        try {
-          const entry = await buildAuditLogEntry(
-            currentUser,
-            'kelola_kelas',
-            'class',
-            classId,
-            `Menghapus master kelas ${target.name}`,
-            0
-          );
-          const batch = writeBatch(db);
-          batch.delete(doc(db, 'classes', classId));
-          stageAuditLog(batch, entry);
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.DELETE, `classes/${classId}`);
-        }
+        await commitCloudAudit({
+          actor: currentUser,
+          operation: OperationType.DELETE,
+          errorPath: `classes/${classId}`,
+          ...auditSpec,
+          writes: (batch) => {
+            batch.delete(doc(db, 'classes', classId));
+          },
+        });
       } else {
         const nextClasses = classes.filter((c) => c.id !== classId);
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'kelola_kelas',
-          'class',
-          classId,
-          `Menghapus master kelas ${target.name}`,
-          0
-        );
-        setClasses(nextClasses);
-        setAuditLogs(nextLogs);
-        persistDemo({ classes: nextClasses, auditLogs: nextLogs });
+        await commitDemoAudit({
+          ...auditSpec,
+          persist: { classes: nextClasses },
+          apply: () => setClasses(nextClasses),
+        });
       }
+
       notify(`Master kelas "${target.name}" berhasil dihapus.`);
       return true;
     },
-    [currentUser, classes, cadets, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, classes, cadets, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
   const renameMajor = useCallback(
@@ -1090,40 +1119,33 @@ export function useMasterDataMutations({
         return false;
       }
 
+      const auditSpec: MasterAuditSpec = {
+        action: 'kelola_kelas',
+        entityType: 'class',
+        entityId: `kompetensi-${from}`,
+        summary: `Mengganti nama kompetensi keahlian "${from}" menjadi "${to}" pada ${classes.filter((c) => c.major === from).length} kelas dan ${cadets.filter((c) => c.major === from).length} taruna.`,
+        amount: 0,
+      };
       if (mode === 'cloud') {
         // Pakai data yang sudah dimuat; tidak perlu query list yang bisa gagal
         // karena satu dokumen lama di luar cakupan aturan.
         const classTargets = classes.filter((c) => c.major === from);
         const cadetTargets = cadets.filter((c) => c.major === from);
         // shortcut: satu batch; cukup untuk skala sekolah. Pecah bila data > 500 dokumen.
-        const batch = writeBatch(db);
-        classTargets.forEach((c) =>
-          batch.update(doc(db, 'classes', c.id), { major: to, updatedAt: serverTimestamp() })
-        );
-        cadetTargets.forEach((c) =>
-          batch.update(doc(db, 'cadets', c.id), { major: to, updatedAt: serverTimestamp() })
-        );
-        let entry;
-        try {
-          entry = await buildAuditLogEntry(
-            currentUser,
-            'kelola_kelas',
-            'class',
-            `kompetensi-${from}`,
-            `Mengganti nama kompetensi keahlian "${from}" menjadi "${to}" pada ${classTargets.length} kelas dan ${cadetTargets.length} taruna.`,
-            0
-          );
-        } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, 'auditLogs (kompetensi keahlian)');
-          return false;
-        }
-        stageAuditLog(batch, entry);
-        try {
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, 'classes/cadets (kompetensi keahlian)');
-          return false;
-        }
+        await commitCloudAudit({
+          actor: currentUser,
+          operation: OperationType.UPDATE,
+          errorPath: 'classes/cadets (kompetensi keahlian)',
+          ...auditSpec,
+          writes: (batch) => {
+            classTargets.forEach((c) =>
+              batch.update(doc(db, 'classes', c.id), { major: to, updatedAt: serverTimestamp() })
+            );
+            cadetTargets.forEach((c) =>
+              batch.update(doc(db, 'cadets', c.id), { major: to, updatedAt: serverTimestamp() })
+            );
+          },
+        });
       } else {
         const nowIso = new Date().toISOString();
         const nextClasses = classes.map((c) =>
@@ -1132,23 +1154,18 @@ export function useMasterDataMutations({
         const nextCadets = cadets.map((c) =>
           c.major === from ? { ...c, major: to, updatedAt: nowIso } : c
         );
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'kelola_kelas',
-          'class',
-          `kompetensi-${from}`,
-          `Mengganti nama kompetensi keahlian "${from}" menjadi "${to}".`,
-          0
-        );
-        setClasses(nextClasses);
-        setCadets(nextCadets);
-        setAuditLogs(nextLogs);
-        persistDemo({ classes: nextClasses, cadets: nextCadets, auditLogs: nextLogs });
+        await commitDemoAudit({
+          ...auditSpec,
+          summary: `Mengganti nama kompetensi keahlian "${from}" menjadi "${to}".`,
+          persist: { classes: nextClasses, cadets: nextCadets },
+          apply: () => { setClasses(nextClasses); setCadets(nextCadets); },
+        });
       }
+
       notify(`Kompetensi keahlian "${from}" diubah menjadi "${to}".`);
       return true;
     },
-    [currentUser, classes, cadets, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, classes, cadets, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
   const addCadet = useCallback(
@@ -1193,51 +1210,47 @@ export function useMasterDataMutations({
         updatedAt: nowIso,
       };
 
+      const auditSpec: MasterAuditSpec = {
+        action: 'kelola_taruna',
+        entityType: 'cadet',
+        entityId: id,
+        summary: `Mendaftarkan Taruna ${fullName} (NIS ${nis}, Kelas ${className}); kontak wali disimpan terpisah di cadetContacts`,
+        amount: 0,
+      };
       if (mode === 'cloud') {
-        try {
-          const batch = writeBatch(db);
-          const { id: _id, guardianPhonePlain: _plain, ...payload } = newCadet;
-          batch.set(doc(db, 'cadets', id), {
-            ...payload,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          // K-2: nomor wali disimpan di koleksi terpisah yang menolak peran `auditor`.
-          batch.set(doc(db, CADET_CONTACT_COLLECTION, id), {
-            ...buildCadetContactDoc(normalizedPhone, currentUser.uid),
-            updatedAt: serverTimestamp(),
-          });
-          const cadetLog = await buildAuditLogEntry(
-            currentUser,
-            'kelola_taruna',
-            'cadet',
-            id,
-            `Mendaftarkan Taruna ${fullName} (NIS ${nis}, Kelas ${className}); kontak wali disimpan terpisah di cadetContacts`,
-            0
-          );
-          stageAuditLog(batch, cadetLog);
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.CREATE, `cadets/${id}`);
-        }
+        await commitCloudAudit({
+          actor: currentUser,
+          operation: OperationType.CREATE,
+          errorPath: `cadets/${id}`,
+          ...auditSpec,
+          writes: (batch) => {
+            const { id: _id, guardianPhonePlain: _plain, ...payload } = newCadet;
+            batch.set(doc(db, 'cadets', id), {
+              ...payload,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            // K-2: nomor wali disimpan di koleksi terpisah yang menolak peran `auditor`.
+            batch.set(doc(db, CADET_CONTACT_COLLECTION, id), {
+              ...buildCadetContactDoc(normalizedPhone, currentUser.uid),
+              updatedAt: serverTimestamp(),
+            });
+          },
+        });
       } else {
         const nextCadets = [newCadet, ...cadets];
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'kelola_taruna',
-          'cadet',
-          id,
-          `Mendaftarkan Taruna ${fullName} (NIS ${nis}, Kelas ${className}); kontak wali disimpan di koleksi terpisah`,
-          0
-        );
-        setCadets(nextCadets);
-        setAuditLogs(nextLogs);
-        persistDemo({ cadets: nextCadets, auditLogs: nextLogs });
+        await commitDemoAudit({
+          ...auditSpec,
+          summary: `Mendaftarkan Taruna ${fullName} (NIS ${nis}, Kelas ${className}); kontak wali disimpan di koleksi terpisah`,
+          persist: { cadets: nextCadets },
+          apply: () => setCadets(nextCadets),
+        });
       }
+
       notify(`Master Taruna ${fullName} (${className}) berhasil disimpan.`);
       return true;
     },
-    [currentUser, classes, mode, cadets, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, classes, mode, cadets, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
   const updateCadet = useCallback(
@@ -1287,44 +1300,44 @@ export function useMasterDataMutations({
         ? buildCadetContactDoc(guardianPhonePlain, currentUser.uid)
         : null;
 
+      const auditSpec: MasterAuditSpec = {
+        action: 'kelola_taruna',
+        entityType: 'cadet',
+        entityId: cadetId,
+        summary: `Memperbarui master data Taruna ${fullName} (NIS ${nis}, Kelas ${className})`,
+        amount: 0,
+      };
       if (mode === 'cloud') {
-        try {
-          const batch = writeBatch(db);
-          batch.update(doc(db, 'cadets', cadetId), {
-            nis,
-            fullName,
-            classId,
-            className,
-            major,
-            guardianName,
-            entryYear,
-            status: input.status,
-            updatedAt: serverTimestamp(),
-          });
-          // K-2: nomor wali diperbarui di koleksi terpisah, bukan di dokumen `cadets`.
-          if (contactPatch) {
-            batch.set(
-              doc(db, CADET_CONTACT_COLLECTION, cadetId),
-              {
-                ...contactPatch,
-                updatedAt: serverTimestamp(),
-              },
-              { merge: true }
-            );
-          }
-          const cadetUpdateLog = await buildAuditLogEntry(
-            currentUser,
-            'kelola_taruna',
-            'cadet',
-            cadetId,
-            `Memperbarui master data Taruna ${fullName} (NIS ${nis}, Kelas ${className})`,
-            0
-          );
-          stageAuditLog(batch, cadetUpdateLog);
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `cadets/${cadetId}`);
-        }
+        await commitCloudAudit({
+          actor: currentUser,
+          operation: OperationType.UPDATE,
+          errorPath: `cadets/${cadetId}`,
+          ...auditSpec,
+          writes: (batch) => {
+            batch.update(doc(db, 'cadets', cadetId), {
+              nis,
+              fullName,
+              classId,
+              className,
+              major,
+              guardianName,
+              entryYear,
+              status: input.status,
+              updatedAt: serverTimestamp(),
+            });
+            // K-2: nomor wali diperbarui di koleksi terpisah, bukan di dokumen `cadets`.
+            if (contactPatch) {
+              batch.set(
+                doc(db, CADET_CONTACT_COLLECTION, cadetId),
+                {
+                  ...contactPatch,
+                  updatedAt: serverTimestamp(),
+                },
+                { merge: true }
+              );
+            }
+          },
+        });
       } else {
         const nextCadets = cadets.map((c) =>
           c.id === cadetId
@@ -1343,22 +1356,17 @@ export function useMasterDataMutations({
               }
             : c
         );
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'kelola_taruna',
-          'cadet',
-          cadetId,
-          `Memperbarui master data Taruna ${fullName} (NIS ${nis}, Kelas ${className})`,
-          0
-        );
-        setCadets(nextCadets);
-        setAuditLogs(nextLogs);
-        persistDemo({ cadets: nextCadets, auditLogs: nextLogs });
+        await commitDemoAudit({
+          ...auditSpec,
+          persist: { cadets: nextCadets },
+          apply: () => setCadets(nextCadets),
+        });
       }
+
       notify(`Data Taruna ${fullName} berhasil diperbarui.`);
       return true;
     },
-    [currentUser, cadets, classes, invoices, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, cadets, classes, invoices, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
   const deleteCadet = useCallback(
@@ -1376,43 +1384,38 @@ export function useMasterDataMutations({
         return false;
       }
 
+      const auditSpec: MasterAuditSpec = {
+        action: 'kelola_taruna',
+        entityType: 'cadet',
+        entityId: cadetId,
+        summary: `Menghapus master data Taruna ${target.fullName} (NIS ${target.nis})`,
+        amount: 0,
+      };
       if (mode === 'cloud') {
-        try {
-          const entry = await buildAuditLogEntry(
-            currentUser,
-            'kelola_taruna',
-            'cadet',
-            cadetId,
-            `Menghapus master data Taruna ${target.fullName} (NIS ${target.nis})`,
-            0
-          );
-          const batch = writeBatch(db);
-          batch.delete(doc(db, 'cadets', cadetId));
-          // K-2: hapus juga dokumen kontak wali agar PII tidak tertinggal yatim.
-          batch.delete(doc(db, CADET_CONTACT_COLLECTION, cadetId));
-          stageAuditLog(batch, entry);
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.DELETE, `cadets/${cadetId}`);
-        }
+        await commitCloudAudit({
+          actor: currentUser,
+          operation: OperationType.DELETE,
+          errorPath: `cadets/${cadetId}`,
+          ...auditSpec,
+          writes: (batch) => {
+            batch.delete(doc(db, 'cadets', cadetId));
+            // K-2: hapus juga dokumen kontak wali agar PII tidak tertinggal yatim.
+            batch.delete(doc(db, CADET_CONTACT_COLLECTION, cadetId));
+          },
+        });
       } else {
         const nextCadets = cadets.filter((c) => c.id !== cadetId);
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'kelola_taruna',
-          'cadet',
-          cadetId,
-          `Menghapus master data Taruna ${target.fullName} (NIS ${target.nis})`,
-          0
-        );
-        setCadets(nextCadets);
-        setAuditLogs(nextLogs);
-        persistDemo({ cadets: nextCadets, auditLogs: nextLogs });
+        await commitDemoAudit({
+          ...auditSpec,
+          persist: { cadets: nextCadets },
+          apply: () => setCadets(nextCadets),
+        });
       }
+
       notify(`Data Taruna ${target.fullName} berhasil dihapus.`);
       return true;
     },
-    [currentUser, cadets, invoices, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, cadets, invoices, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
   const updateCadetStatus = useCallback(
@@ -1435,43 +1438,38 @@ export function useMasterDataMutations({
         }
       }
 
+      const auditSpec: MasterAuditSpec = {
+        action: 'kelola_taruna',
+        entityType: 'cadet',
+        entityId: cadetId,
+        summary: `Memperbarui status akademik ${cadet.fullName} menjadi ${status}`,
+        amount: 0,
+      };
       if (mode === 'cloud') {
-        try {
-          const batch = writeBatch(db);
-          batch.update(doc(db, 'cadets', cadetId), { status, updatedAt: serverTimestamp() });
-          const statusLog = await buildAuditLogEntry(
-            currentUser,
-            'kelola_taruna',
-            'cadet',
-            cadetId,
-            `Memperbarui status akademik ${cadet.fullName} menjadi ${status}`,
-            0
-          );
-          stageAuditLog(batch, statusLog);
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `cadets/${cadetId}`);
-        }
+        await commitCloudAudit({
+          actor: currentUser,
+          operation: OperationType.UPDATE,
+          errorPath: `cadets/${cadetId}`,
+          ...auditSpec,
+          writes: (batch) => {
+            batch.update(doc(db, 'cadets', cadetId), { status, updatedAt: serverTimestamp() });
+          },
+        });
       } else {
         const nextCadets = cadets.map((c) =>
           c.id === cadetId ? { ...c, status, updatedAt: new Date().toISOString() } : c
         );
-        const nextLogs = await appendDemoAudit(
-          auditLogs,
-          'kelola_taruna',
-          'cadet',
-          cadetId,
-          `Memperbarui status akademik ${cadet.fullName} menjadi ${status}`,
-          0
-        );
-        setCadets(nextCadets);
-        setAuditLogs(nextLogs);
-        persistDemo({ cadets: nextCadets, auditLogs: nextLogs });
+        await commitDemoAudit({
+          ...auditSpec,
+          persist: { cadets: nextCadets },
+          apply: () => setCadets(nextCadets),
+        });
       }
+
       notify(`Status Taruna ${cadet.fullName} diperbarui menjadi ${status.replace('_', ' ').toUpperCase()}.`);
       return true;
     },
-    [currentUser, cadets, invoices, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, cadets, invoices, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
   return { updateStandardCadetCohortAmount, addCategory, updateCategory, toggleCategoryActive, deleteCategory, syncStandardCadetFeeCategories, addFundSource, updateFundSourceDetails, updateFundSourceOpeningBalance, toggleFundSourceActive, deleteFundSource, addClass, updateClass, toggleClassActive, deleteClass, renameMajor, addCadet, updateCadet, deleteCadet, updateCadetStatus };

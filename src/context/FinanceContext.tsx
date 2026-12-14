@@ -71,7 +71,7 @@ import {
   FinanceContextValue,
 } from './financeContextTypes';
 import { DEMO_STORAGE_ERROR, DEMO_STORAGE_KEY, makeDocId } from './financeContextUtils';
-import { buildAuditLogEntry, stageAuditLog } from './auditLogWriter';
+import { buildAuditLogEntry, rollbackAuditChainHead, stageAuditLog } from './auditLogWriter';
 import { useFinanceData } from './useFinanceData';
 import { useAuthBootstrap } from './useAuthBootstrap';
 import { useCashflowMutations } from './useCashflowMutations';
@@ -517,6 +517,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       await batch.commit();
       notify('Master data awal (kelas, kategori, sumber dana, dan taruna) berhasil dimuat ke Cloud Firestore. Bendahara kini siap mencatat transaksi.');
     } catch (err) {
+      rollbackAuditChainHead();
       handleFirestoreError(err, OperationType.WRITE, 'seedCloudData');
     } finally {
       setLoadingData(false);

@@ -39,7 +39,7 @@ import {
   SaveMonthlyClosingInput,
 } from './financeContextTypes';
 import { makeDocId } from './financeContextUtils';
-import { fetchAuditChainHead, stageAuditLog } from './auditLogWriter';
+import { fetchAuditChainHead, rollbackAuditChainHead, stageAuditLog } from './auditLogWriter';
 
 import type { Dispatch, SetStateAction } from 'react';
 
@@ -228,6 +228,7 @@ export function useClosingMutations({
           });
           await batch.commit();
         } catch (err) {
+          rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.WRITE, `monthlyClosings/${id}`);
         }
       } else {

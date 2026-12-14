@@ -59,9 +59,11 @@ export function useAuthBootstrap({
   notifyError,
 }: Props) {
   // Check ?autostart=1 for immediate interactive preview / verification
+  // Hanya dev: di build produksi parameter ini tidak dikenali, sehingga tidak
+  // ada jalur melewati halaman login. e2e memakai tombol tampak "Buka Mode Pratinjau".
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const shouldAutostart = params.get('autostart') === '1';
+    const shouldAutostart = import.meta.env.DEV && params.get('autostart') === '1';
     const requestedRole = params.get('role') as UserRole | null;
     const validRoles: UserRole[] = ['admin', 'bendahara', 'staf', 'auditor'];
     const initialDemoRole: UserRole =

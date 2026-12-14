@@ -16,6 +16,7 @@ import { isVerifiableHash } from '../services/integrity';
 import {
   createAuditEntry,
   getAuditChainHead,
+  resetAuditChainHead,
   setAuditChainHead,
   withAuditChainLock,
 } from './auditChain';
@@ -101,9 +102,26 @@ export async function buildAuditLogEntry(
 }
 
 /**
+ * Kepala rantai optimistis yang dibangun buildAuditLogEntry hanya benar bila
+ * commit batch berhasil. Jalur tulis wajib memanggil ini di catch commit gagal:
+ * kepala direset agar build berikutnya membaca kepala dari server, bukan dari
+ * entri yang tidak pernah tersimpan.
+ */
+export function rollbackAuditChainHead(): void {
+  resetAuditChainHead();
+}
+
+/**
  * Satu-satunya pintu penulisan `auditLogs` di jalur cloud. Dipisahkan agar
  * test penjaga bisa memastikan tidak ada batch yang menulis audit langsung
  * tanpa hash/rantai dari `buildAuditLogEntry`.
+ *
+ * Batas jujur: jika dua peramban menulis bersamaan, kedua batch dapat lolos
+ * aturan (masing-masing membaca kepala yang sama) dan rantai bercabang.
+ * Peramban yang terlambat commit akan menghasilkan entri bercabang, dan
+ * tampilan Integritas (verifyAuditChain) akan melaporkannya dengan status
+ * "bercabang". Pencegahan nyata membutuhkan transaksi server-side penuh —
+ * sengaja ditunda agar perubahan tidak meledak menjadi lintas semua jalur tulis.
  */
 export function stageAuditLog(writer: WriteBatch, entry: AuditLogEntry): void;
 export function stageAuditLog(writer: Transaction, entry: AuditLogEntry): void;

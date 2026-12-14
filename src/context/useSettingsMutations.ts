@@ -30,7 +30,7 @@ import {
   CreateStaffAccountInput,
 } from './financeContextTypes';
 
-import { buildAuditLogEntry, stageAuditLog } from './auditLogWriter';
+import { buildAuditLogEntry, rollbackAuditChainHead, stageAuditLog } from './auditLogWriter';
 
 import type { Dispatch, SetStateAction } from 'react';
 
@@ -129,6 +129,7 @@ export function useSettingsMutations({
           stageAuditLog(batch, inviteLog);
           await batch.commit();
         } catch (err) {
+          rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.CREATE, `staffInvites/${inviteId}`);
         }
       } else {
@@ -216,6 +217,7 @@ export function useSettingsMutations({
           stageAuditLog(batch, entry);
           await batch.commit();
         } catch (err) {
+          rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.DELETE, `staffInvites/${inviteId}`);
         }
       } else {
@@ -266,6 +268,7 @@ export function useSettingsMutations({
           stageAuditLog(batch, roleLog);
           await batch.commit();
         } catch (err) {
+          rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.UPDATE, `users/${targetUid}`);
         }
       } else {

@@ -42,7 +42,7 @@ import {
   UpdateTransactionProofInput,
 } from './financeContextTypes';
 import { makeDocId } from './financeContextUtils';
-import { buildAuditLogEntry, stageAuditLog } from './auditLogWriter';
+import { buildAuditLogEntry, rollbackAuditChainHead, stageAuditLog } from './auditLogWriter';
 
 import type { Dispatch, SetStateAction } from 'react';
 
@@ -184,6 +184,7 @@ export function useProofBankMutations({
           stageAuditLog(batch, proofLog);
           await batch.commit();
         } catch (err) {
+          rollbackAuditChainHead();
           // Batch atomik: dokumen transaksi dan dokumen bukti tersimpan
           // atau gagal bersama-sama, tidak ada keadaan setengah jadi.
           handleFirestoreError(err, OperationType.UPDATE, `cashflows/${txId}`);
@@ -274,6 +275,7 @@ export function useProofBankMutations({
           stageAuditLog(batch, reconLog);
           await batch.commit();
         } catch (err) {
+          rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.UPDATE, `cashflows/${txId}`);
         }
       } else {
@@ -363,6 +365,7 @@ export function useProofBankMutations({
           stageAuditLog(batch, importLog);
           await batch.commit();
         } catch (err) {
+          rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.CREATE, 'bankStatements');
         }
       } else {
@@ -438,6 +441,7 @@ export function useProofBankMutations({
           stageAuditLog(batch, matchLog);
           await batch.commit();
         } catch (err) {
+          rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.UPDATE, `bankStatements/${statementId}`);
         }
       } else {
@@ -545,6 +549,7 @@ export function useProofBankMutations({
           }
           await batch.commit();
         } catch (err) {
+          rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.UPDATE, 'bankStatements');
           return 0;
         }
@@ -631,6 +636,7 @@ export function useProofBankMutations({
           stageAuditLog(batch, unmatchLog);
           await batch.commit();
         } catch (err) {
+          rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.UPDATE, `bankStatements/${statementId}`);
         }
       } else {
@@ -708,6 +714,7 @@ export function useProofBankMutations({
           stageAuditLog(batch, entry);
           await batch.commit();
         } catch (err) {
+          rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.DELETE, `bankStatements/${statementId}`);
         }
       } else {

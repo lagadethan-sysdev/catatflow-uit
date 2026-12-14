@@ -2202,3 +2202,58 @@ test('Wakil Bendahara (staf): titipan boleh NAIK, DITOLAK turun (refund eksklusi
     })
   );
 });
+
+test('Counters: bendahara DITERIMA mengubah counter nomor referensi (seq >= 1)', async () => {
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
+  await assertSucceeds(
+    setDoc(doc(db, 'counters', 'ref-KM-202611'), {
+      prefix: 'KM',
+      periodMonth: '2026-11',
+      seq: 1,
+      schoolId: SCHOOL_ID,
+      updatedAt: serverTimestamp(),
+    })
+  );
+});
+
+test('Counters: DITOLAK dengan seq <= 0', async () => {
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
+  await assertFails(
+    setDoc(doc(db, 'counters', 'ref-KM-202611'), {
+      prefix: 'KM',
+      periodMonth: '2026-11',
+      seq: 0,
+      schoolId: SCHOOL_ID,
+      updatedAt: serverTimestamp(),
+    })
+  );
+});
+
+test('Counters: staf DITERIMA menulis counter (staf merekam pembayaran)', async () => {
+  await seedUser(stafUid, stafEmail, 'staf', 'Staf Uji');
+  const db = verified(stafUid, stafEmail).firestore();
+  await assertSucceeds(
+    setDoc(doc(db, 'counters', 'ref-KM-202611'), {
+      prefix: 'KM',
+      periodMonth: '2026-11',
+      seq: 1,
+      schoolId: SCHOOL_ID,
+      updatedAt: serverTimestamp(),
+    })
+  );
+});
+
+test('Counters: staf luar (tanpa profil) DITOLAK menulis counter', async () => {
+  const db = verified(outsiderUid, outsiderEmail).firestore();
+  await assertFails(
+    setDoc(doc(db, 'counters', 'ref-KM-202611'), {
+      prefix: 'KM',
+      periodMonth: '2026-11',
+      seq: 1,
+      schoolId: SCHOOL_ID,
+      updatedAt: serverTimestamp(),
+    })
+  );
+});

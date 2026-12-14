@@ -101,10 +101,31 @@ export function formatIDR(amount: number): string {
 }
 
 /**
+ * Id dokumen counter nomor referensi per prefix + bulan di koleksi `counters`.
+ */
+export function referenceCounterId(prefix: string, periodMonth: string): string {
+  return `ref-${prefix}-${periodMonth.replace('-', '')}`;
+}
+
+/**
+ * Format nomor referensi akhir dari prefix + bulan + nomor urut (3 digit).
+ */
+export function formatReferenceNo(
+  prefix: string,
+  periodMonth: string,
+  seq: number
+): string {
+  const head = `${prefix}-${periodMonth.replace('-', '')}-`;
+  return `${head}${String(seq).padStart(3, '0')}`;
+}
+
+/**
  * Nomor referensi berurutan per prefix + bulan, dihitung dari nomor yang sudah
  * ada (bukan jumlah baris), sehingga penghapusan tidak memakai ulang nomor lama.
- * shortcut: snapshot klien; dua penulisan simultan masih bisa bentrok, pindah ke
- * counter dokumen transaksi bila nomor kuitansi wajib unik mutlak.
+ *
+ * Hanya dipakai jalur demo (snapshot klien). Jalur cloud memakai
+ * `claimReferenceNo` (dokumen counter server, atomic) agar dua penulisan
+ * simultan tak pernah memakai nomor identik.
  */
 export function nextReferenceNo(
   prefix: string,
@@ -118,7 +139,7 @@ export function nextReferenceNo(
     const seq = Number(ref.slice(head.length));
     if (Number.isInteger(seq) && seq > max) max = seq;
   }
-  return `${head}${String(max + 1).padStart(3, '0')}`;
+  return formatReferenceNo(prefix, periodMonth, max + 1);
 }
 
 export function formatMonthLabel(periodMonth: string): string {

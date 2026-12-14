@@ -46,7 +46,10 @@ test('pembayaran: kunci idempotensi membuat retry tidak dobel', () => {
   assert.ok(readTx >= 0, 'dokumen kas hasil pembayaran wajib diperiksa');
   assert.ok(writeTx > readTx, 'pemeriksaan idempotensi harus sebelum tulis');
   assert.match(body, /existing\.exists\(\)/);
-  assert.match(body, /data\.invoiceId !== inv\.id \|\| data\.amount !== payAmt/);
+  // Kebijakan keputusannya (cocok → replay, beda → conflict) diuji perilaku
+  // di idempotency.test.ts; guard ini cukup memastikan alur memang memakainya.
+  assert.match(body,
+    /decideIdempotentReplay\(data, \{ invoiceId: inv\.id, amount: payAmt \}\)/);
   assert.match(component, /idempotencyKey: payIdempotencyKey/);
   assert.match(spec, /idempotency key/i);
 });

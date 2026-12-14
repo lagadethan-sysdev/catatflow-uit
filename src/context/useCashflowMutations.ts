@@ -44,6 +44,7 @@ import {
   suggestFundSourceForCategory,
   validateTransactionProof,
 } from '../utils/financeRules';
+import { claimReferenceNo } from '../services/referenceCounter';
 import { SeedBundle } from '../data/seedData';
 import {
   AddCashflowInput,
@@ -51,7 +52,7 @@ import {
   CorrectCashflowInput,
 } from './financeContextTypes';
 import { makeDocId } from './financeContextUtils';
-import { buildAuditLogEntry, stageAuditLog } from './auditLogWriter';
+import { buildAuditLogEntry, rollbackAuditChainHead, stageAuditLog } from './auditLogWriter';
 
 import type { Dispatch, SetStateAction } from 'react';
 
@@ -140,11 +141,9 @@ export function useCashflowMutations({
       const refPrefix = input.type === 'pemasukan' ? 'KM' : 'KK';
       const referenceNo = (
         input.referenceNo?.trim() ||
-        nextReferenceNo(
-          refPrefix,
-          periodMonth,
-          cashflows.map((c) => c.referenceNo)
-        )
+        (mode === 'cloud'
+          ? await claimReferenceNo(refPrefix, periodMonth)
+          : nextReferenceNo(refPrefix, periodMonth, cashflows.map((c) => c.referenceNo)))
       ).slice(0, 50);
 
       const nowIso = new Date().toISOString();
@@ -257,6 +256,7 @@ export function useCashflowMutations({
           stageAuditLog(batch, txLog);
           await batch.commit();
         } catch (err) {
+          rollbackAuditChainHead();
           // Batch bersifat atomik: bila gagal, transaksi maupun buktinya
           // sama-sama tidak tersimpan — tidak ada berkas yatim.
           handleFirestoreError(err, OperationType.CREATE, `cashflows/${id}`);
@@ -343,6 +343,7 @@ export function useCashflowMutations({
           stageAuditLog(batch, correctionLog);
           await batch.commit();
         } catch (err) {
+          rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.UPDATE, `cashflows/${txId}`);
         }
       } else {
@@ -421,11 +422,9 @@ export function useCashflowMutations({
 
       const id = makeDocId('kor');
       const contraType: TransactionType = target.type === 'pemasukan' ? 'pengeluaran' : 'pemasukan';
-      const referenceNo = nextReferenceNo(
-        'KOR',
-        periodMonth,
-        cashflows.map((c) => c.referenceNo)
-      );
+      const referenceNo = mode === 'cloud'
+        ? await claimReferenceNo('KOR', periodMonth)
+        : nextReferenceNo('KOR', periodMonth, cashflows.map((c) => c.referenceNo));
       const desc = `[JURNAL KOREKSI ${target.referenceNo}] ${target.description}`.slice(0, 240);
       const nowIso = new Date().toISOString();
       const integrityHash = await computeCashflowHash({
@@ -496,6 +495,7 @@ export function useCashflowMutations({
           stageAuditLog(batch, reversalLog);
           await batch.commit();
         } catch (err) {
+          rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.CREATE, `cashflows/${id}`);
         }
       } else {

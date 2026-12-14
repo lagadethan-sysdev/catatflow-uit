@@ -65,13 +65,15 @@ import {
   suggestFundSourceForCategory,
   validateTransactionProof,
 } from '../utils/financeRules';
+import { claimReferenceNo } from '../services/referenceCounter';
+import { decideIdempotentReplay, deriveIdempotencyKey } from '../services/idempotency';
 import { SeedBundle } from '../data/seedData';
 import {
   AddInvoiceInput,
   AppMode,
 } from './financeContextTypes';
 import { makeDocId } from './financeContextUtils';
-import { buildAuditLogEntry, fetchAuditChainHead, stageAuditLog } from './auditLogWriter';
+import { buildAuditLogEntry, fetchAuditChainHead, rollbackAuditChainHead, stageAuditLog } from './auditLogWriter';
 
 import type { Dispatch, SetStateAction } from 'react';
 
@@ -313,6 +315,7 @@ export function useInvoiceMutations({
           stageAuditLog(batch, invoiceLog);
           await batch.commit();
         } catch (err) {
+          rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.CREATE, `invoices/${id}`);
         }
       } else {
@@ -384,6 +387,7 @@ export function useInvoiceMutations({
           stageAuditLog(batch, discountLog);
           await batch.commit();
         } catch (err) {
+          rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.UPDATE, `invoices/${invoiceId}`);
         }
       } else {
@@ -514,6 +518,7 @@ export function useInvoiceMutations({
           stageAuditLog(batch, bulkLog);
           await batch.commit();
         } catch (err) {
+          rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.CREATE, 'invoices/bulk');
         }
       } else {
@@ -624,6 +629,7 @@ export function useInvoiceMutations({
           stageAuditLog(batch, annualLog);
           await batch.commit();
         } catch (err) {
+          rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.CREATE, 'invoices/bulk-annual');
           return 0;
         }
@@ -718,21 +724,17 @@ export function useInvoiceMutations({
       // ganda atau retry tidak membuat dua penerimaan. Bila pemanggil tidak
       // mengirim kunci, kunci diturunkan dari tagihan + saldo saat ini (berubah
       // setelah pembayaran tercatat, sehingga cicilan berikutnya tetap unik).
-      const idempotencyKey = (
-        params.idempotencyKey?.trim() ||
+      const idempotencyKey = deriveIdempotencyKey(
+        params.idempotencyKey,
         `${inv.id}-${inv.paidAmount}-${payAmt}-${params.paymentMethod}-${today}`
-      )
-        .replace(/[^a-zA-Z0-9_-]/g, '')
-        .slice(0, 100);
+      );
       const txId = `tx-${idempotencyKey || makeDocId('pay')}`;
       // Satu id log per pembayaran agar retry transaksi menulis dokumen audit
       // yang sama, bukan cabang rantai baru.
       const logId = `log-${txId}`.slice(0, 128);
-      const referenceNo = nextReferenceNo(
-        'KWT',
-        periodMonth,
-        cashflows.map((c) => c.referenceNo)
-      );
+      const referenceNo = mode === 'cloud'
+        ? await claimReferenceNo('KWT', periodMonth)
+        : nextReferenceNo('KWT', periodMonth, cashflows.map((c) => c.referenceNo));
 
       const resolvedFundId =
         params.fundSourceId ||
@@ -863,7 +865,9 @@ export function useInvoiceMutations({
               const existing = await transaction.get(txRef);
               if (existing.exists()) {
                 const data = existing.data();
-                if (data.invoiceId !== inv.id || data.amount !== payAmt) {
+                if (
+                  decideIdempotentReplay(data, { invoiceId: inv.id, amount: payAmt }) !== 'replay'
+                ) {
                   throw new Error(
                     'Kunci idempotensi bentrok dengan pembayaran lain. Muat ulang data lalu coba lagi.'
                   );
@@ -1029,19 +1033,15 @@ export function useInvoiceMutations({
       const today = getTodayISO();
       const periodMonth = today.slice(0, 7);
       const nowIso = new Date().toISOString();
-      const idempotencyKey = (
-        params.idempotencyKey?.trim() ||
+      const idempotencyKey = deriveIdempotencyKey(
+        params.idempotencyKey,
         `multi-${cadet.id}-${totalAmt}-${params.paymentMethod}-${today}-${categoryIds.join('_')}`
-      )
-        .replace(/[^a-zA-Z0-9_-]/g, '')
-        .slice(0, 100);
+      );
       const txId = `tx-${idempotencyKey || makeDocId('pay')}`;
       const logId = `log-${txId}`.slice(0, 128);
-      const referenceNo = nextReferenceNo(
-        'KWT',
-        periodMonth,
-        cashflows.map((c) => c.referenceNo)
-      );
+      const referenceNo = mode === 'cloud'
+        ? await claimReferenceNo('KWT', periodMonth)
+        : nextReferenceNo('KWT', periodMonth, cashflows.map((c) => c.referenceNo));
       const primaryCategoryId = plan.titipanCategoryId || categoryIds[0];
       const primaryCategory = categories.find((c) => c.id === primaryCategoryId);
       const primaryInvoiceId = plan.allocations[0]?.invoiceId ?? '';
@@ -1178,7 +1178,7 @@ export function useInvoiceMutations({
               const existing = await transaction.get(txRef);
               if (existing.exists()) {
                 const data = existing.data();
-                if (data.cadetId !== cadet.id || data.amount !== totalAmt) {
+                if (decideIdempotentReplay(data, { cadetId: cadet.id, amount: totalAmt }) !== 'replay') {
                   throw new Error('Kunci idempotensi bentrok dengan pembayaran lain. Muat ulang data lalu coba lagi.');
                 }
                 return { replay: true, referenceNo: String(data.referenceNo ?? referenceNo) };
@@ -1345,19 +1345,15 @@ export function useInvoiceMutations({
       const today = getTodayISO();
       const periodMonth = today.slice(0, 7);
       const nowIso = new Date().toISOString();
-      const idempotencyKey = (
-        params.idempotencyKey?.trim() ||
+      const idempotencyKey = deriveIdempotencyKey(
+        params.idempotencyKey,
         `refund-${cadet.id}-${params.categoryId}-${amount}-${today}-${notes.slice(0, 40)}`
-      )
-        .replace(/[^a-zA-Z0-9_-]/g, '')
-        .slice(0, 100);
+      );
       const txId = `tx-${idempotencyKey || makeDocId('refund')}`;
       const logId = `log-${txId}`.slice(0, 128);
-      const referenceNo = nextReferenceNo(
-        'KWT',
-        periodMonth,
-        cashflows.map((c) => c.referenceNo)
-      );
+      const referenceNo = mode === 'cloud'
+        ? await claimReferenceNo('KWT', periodMonth)
+        : nextReferenceNo('KWT', periodMonth, cashflows.map((c) => c.referenceNo));
       const resolvedFundId =
         params.fundSourceId ||
         (params.paymentMethod === 'tunai'
@@ -1434,7 +1430,7 @@ export function useInvoiceMutations({
               const existing = await transaction.get(txRef);
               if (existing.exists()) {
                 const data = existing.data();
-                if (data.cadetId !== cadet.id || data.amount !== amount || data.type !== 'pengeluaran') {
+                if (decideIdempotentReplay(data, { cadetId: cadet.id, amount, type: 'pengeluaran' }) !== 'replay') {
                   throw new Error('Kunci idempotensi bentrok dengan transaksi lain. Muat ulang data lalu coba lagi.');
                 }
                 return { replay: true, referenceNo: String(data.referenceNo ?? referenceNo), newBalance };
@@ -1532,6 +1528,7 @@ export function useInvoiceMutations({
           stageAuditLog(batch, waLog);
           await batch.commit();
         } catch (err) {
+          rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.UPDATE, `invoices/${inv.id}`);
         }
       } else {

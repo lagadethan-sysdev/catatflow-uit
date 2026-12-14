@@ -47,7 +47,23 @@ export function setAuditChainHead(head: AuditChainHead | null): void {
   chainHead = head;
 }
 
+/**
+ * Sinkronkan kepala rantai dengan data terbaru dari listener.
+ *
+ * Jangan menimpa kepala optimistis yang entri-nya belum terlihat di listener
+ * (commit masih in-flight): snapshot lama bisa datang setelah build memajukan
+ * kepala, dan menimpanya membuat mutasi berikutnya bercabang dari entri yang
+ * sudah lewat. Kepala yang SUDAH terlihat di data tetap dihitung ulang agar
+ * tulisan lintas-tab (tab lain yang lebih baru) ikut terkejar.
+ *
+ * Kepala null (belum pernah build) tetap bootstrap dari server seperti biasa;
+ * kepala yang gagal commit sudah direset oleh rollbackAuditChainHead().
+ */
 export function syncAuditChainHead(logs: AuditLog[]): void {
+  const current = chainHead;
+  if (current && !logs.some((log) => log.id === current.id)) {
+    return;
+  }
   chainHead = headOf(logs);
 }
 
