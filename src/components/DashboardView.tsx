@@ -266,7 +266,15 @@ export function DashboardView({ onNavigate }: DashboardViewProps) {
             <button
               type="button"
               disabled={loadingData}
-              onClick={() => void seedCloudData()}
+              onClick={() => {
+                const confirmed = window.confirm(
+                  'Muat master data awal ke Cloud Firestore?\n\n' +
+                    'Ini menulis kelas, kategori, sumber dana, dan DAFTAR TARUNA CONTOH ke basis data produksi. ' +
+                    'Jalankan hanya saat database benar-benar masih kosong — mengulanginya menumpuk data dummy di atas data nyata. ' +
+                    'Tindakan ini tidak dapat dibatalkan.'
+                );
+                if (confirmed) void seedCloudData();
+              }}
               className="inline-flex items-center min-h-[44px] px-4 py-2.5 text-sm font-semibold text-white bg-[#0B1F3A] hover:bg-[#142F54] rounded-lg transition-colors whitespace-nowrap shrink-0 focus-ring"
             >
               Muat Master Data Awal
