@@ -180,6 +180,7 @@ test('K-4: seluruh penulis hash memakai kanonikalisasi tunggal', () => {
     'useCashflowMutations',
     'useMasterDataMutations',
     'useInvoiceMutations',
+    'usePaymentMutations',
     'useAdvanceCalendarMutations',
     'useClosingMutations',
     'useSettingsMutations',

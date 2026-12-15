@@ -1,4 +1,5 @@
 import type {
+  AuditAction,
   AuditLog,
   BankStatementMutation,
   BillingCycle,
@@ -28,6 +29,8 @@ import type {
   UserRole,
 } from '../types/finance';
 import type { DataWindowState } from '../services/listenerWindow';
+import type { SeedBundle } from '../data/seedData';
+import type { Dispatch, SetStateAction } from 'react';
 import type { ParsedBankStatementDraft } from '../utils/financeRules';
 
 /**
@@ -319,3 +322,39 @@ export interface FinanceContextValue {
   deleteStaffInvite: (inviteId: string) => Promise<boolean>;
   updateUserRole: (targetUid: string, role: UserRole, active: boolean) => Promise<boolean>;
 }
+
+/**
+ * Props bersama hook mutasi tagihan: alur tagihan/penerbitan dan alur
+ * pembayaran dipisah ke dua berkas, tetapi kontrak inputnya satu — sehingga
+ * FinanceContext tidak perlu berubah saat alur dipindah.
+ */
+export type InvoiceMutationsProps = {
+  mode: AppMode;
+  currentUser: UserProfile | null;
+  users: UserProfile[];
+  cadets: Cadet[];
+  categories: Category[];
+  fundSources: FundSource[];
+  cashflows: Cashflow[];
+  invoices: Invoice[];
+  cadetCredits: CadetCredit[];
+  paymentAllocations: PaymentAllocation[];
+  budgets: Budget[];
+  auditLogs: AuditLog[];
+  setInvoices: Dispatch<SetStateAction<Invoice[]>>;
+  setCashflows: Dispatch<SetStateAction<Cashflow[]>>;
+  setCadetCredits: Dispatch<SetStateAction<CadetCredit[]>>;
+  setPaymentAllocations: Dispatch<SetStateAction<PaymentAllocation[]>>;
+  setAuditLogs: Dispatch<SetStateAction<AuditLog[]>>;
+  notify: (msg: string) => void;
+  notifyError: (msg: string) => void;
+  persistDemo: (partial: Partial<SeedBundle>) => void;
+  appendDemoAudit: (
+    prevLogs: AuditLog[],
+    action: AuditAction,
+    entityType: string,
+    entityId: string,
+    summary: string,
+    amount: number
+  ) => Promise<AuditLog[]>;
+};

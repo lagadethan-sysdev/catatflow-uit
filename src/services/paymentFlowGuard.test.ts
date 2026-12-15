@@ -5,11 +5,12 @@ import { fileURLToPath } from 'node:url';
 
 const here = fileURLToPath(import.meta.url);
 const root = here.replace(/[\\/]src[\\/]services[\\/]paymentFlowGuard\.test\.ts$/, '');
-// recordInstallment…logWhatsAppSent pindah ke useInvoiceMutations.ts (slice
-// refactor); paymentBody membaca gabungan — batas & assertion tidak berubah.
+// recordInstallment…recordTitipanRefund pindah ke usePaymentMutations.ts
+// (split berkas audit); paymentBody membaca berkas itu — assertion tidak
+// berubah, hanya sumbernya.
 const context =
   readFileSync(`${root}/src/context/FinanceContext.tsx`, 'utf8') +
-  readFileSync(`${root}/src/context/useInvoiceMutations.ts`, 'utf8');
+  readFileSync(`${root}/src/context/usePaymentMutations.ts`, 'utf8');
 const component =
   // handlePaySubmit…handleMarkWaSent pindah ke useCadetDuesModals.ts (refactor
   // region modal); component membaca gabungan — assertion tidak berubah.
@@ -20,9 +21,8 @@ const spec = readFileSync(`${root}/security_spec.md`, 'utf8');
 function paymentBody(): string {
   const start = context.indexOf('const recordInstallment = useCallback');
   assert.notEqual(start, -1, 'recordInstallment harus ada');
-  const end = context.indexOf('const logWhatsAppSent', start);
-  assert.notEqual(end, -1, 'batas recordInstallment harus ketemu');
-  return context.slice(start, end);
+  // Berkas pembayaran berisi tepat tiga alur; batas akhirnya akhir berkas.
+  return context.slice(start);
 }
 
 test('pembayaran: satu transaksi membaca tagihan sebelum menulis saldo', () => {

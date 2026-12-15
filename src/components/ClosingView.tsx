@@ -302,6 +302,18 @@ export function ClosingView() {
     [monthlyClosings]
   );
 
+  // Saldo kas per periode dihitung sekali per perubahan data, bukan setiap
+  // tombol Cetak diklik per baris (temuan audit ponytail: recompute inline).
+  const fundBalancesByMonth = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof computeFundBalances>>();
+    for (const c of monthlyClosings) {
+      if (!map.has(c.periodMonth)) {
+        map.set(c.periodMonth, computeFundBalances(fundSources, cashflows, c.periodMonth));
+      }
+    }
+    return map;
+  }, [monthlyClosings, fundSources, cashflows]);
+
   return (
     <div className="space-y-6">
       {/* Top Status Banner */}
@@ -860,7 +872,7 @@ export function ClosingView() {
                         onClick={async () =>
                           (await loadPdfReports()).exportCashInspectionMinutesPDF(
                             item,
-                            computeFundBalances(fundSources, cashflows, item.periodMonth),
+                            fundBalancesByMonth.get(item.periodMonth) ?? [],
                             item.treasurerName || currentUser?.displayName || 'Bendahara Sekolah'
                           )
                         }
@@ -926,7 +938,7 @@ export function ClosingView() {
                   onClick={async () =>
                     (await loadPdfReports()).exportCashInspectionMinutesPDF(
                       item,
-                      computeFundBalances(fundSources, cashflows, item.periodMonth),
+                      fundBalancesByMonth.get(item.periodMonth) ?? [],
                       item.treasurerName || currentUser?.displayName || 'Bendahara Sekolah'
                     )
                   }
