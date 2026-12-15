@@ -15,9 +15,12 @@ function blockOf(startMarker: string) {
   return rules.slice(start, end);
 }
 
-test('S9: counters terlindungi aturan — hanya staf, tidak bisa dihapus', () => {
+test('S9: counters terlindungi aturan — tulis hanya peran operasional, naik tepat satu, tidak bisa dihapus', () => {
   const block = blockOf('match /counters/{counterId}');
-  assert.match(block, /isAuthorizedStaff/);
+  assert.match(block, /allow get, list: if isAuthorizedStaff\(\)/);
+  assert.match(block, /allow create: if isOperationalActor\(\)[\s\S]*?incoming\(\)\.seq == 1;/);
+  assert.match(block, /allow update: if isOperationalActor\(\)[\s\S]*?incoming\(\)\.seq == existing\(\)\.seq \+ 1;/);
+  assert.doesNotMatch(block, /allow (create|update)[^;]*isAuthorizedStaff/);
   assert.match(block, /allow delete: if false/);
   assert.match(rules, /function isValidCounter/);
   assert.match(rules, /data\.seq is int && data\.seq >= 1/);

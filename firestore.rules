@@ -1190,9 +1190,11 @@ service cloud.firestore {
 
     // 15. Counters — dokumen counter nomor referensi per prefix + bulan.
     // Pengambilan nomor baru harus lewat transaksi; nomor yang terpakai tidak
-    // bisa diklaim dua kali.
-    function isValidCounter(data) {
-      return data.keys().hasAll(['prefix', 'periodMonth', 'seq', 'schoolId', 'updatedAt']) &&
+    // bisa diklaim dua kali. Id dokumen wajib cocok dengan prefix + bulan di
+    // isinya, agar counter satu prefix/bulan tidak bisa ditulisi data lain.
+    function isValidCounter(counterId, data) {
+      return counterId == 'ref-' + data.prefix + '-' + data.periodMonth.replace('-', '') &&
+        data.keys().hasAll(['prefix', 'periodMonth', 'seq', 'schoolId', 'updatedAt']) &&
         data.keys().hasOnly(['prefix', 'periodMonth', 'seq', 'schoolId', 'updatedAt']) &&
         data.prefix is string && data.prefix.size() >= 1 && data.prefix.size() <= 10 &&
         data.prefix.matches('^[A-Za-z]+$') &&
@@ -1204,9 +1206,16 @@ service cloud.firestore {
 
     match /counters/{counterId} {
       allow get, list: if isAuthorizedStaff() && isSameSchool(resource.data);
-      allow create, update: if isAuthorizedStaff() &&
+      // Tulis hanya peran operasional (auditor read-only). seq wajib mulai
+      // dari 1 dan naik tepat satu per klaim: tanpa ini counter bisa direset
+      // ke 1 sehingga nomor kuitansi lama terbit ulang (nomor dobel).
+      allow create: if isOperationalActor() &&
         isValidId(counterId) &&
-        isValidCounter(incoming());
+        isValidCounter(counterId, incoming()) &&
+        incoming().seq == 1;
+      allow update: if isOperationalActor() &&
+        isValidCounter(counterId, incoming()) &&
+        incoming().seq == existing().seq + 1;
       allow delete: if false;
     }
 

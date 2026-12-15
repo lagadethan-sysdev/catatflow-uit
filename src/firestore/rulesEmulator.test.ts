@@ -2245,6 +2245,47 @@ test('Counters: staf DITERIMA menulis counter (staf merekam pembayaran)', async 
   );
 });
 
+function counterDoc(seq: number, prefix = 'KM', periodMonth = '2026-11') {
+  return { prefix, periodMonth, seq, schoolId: SCHOOL_ID, updatedAt: serverTimestamp() };
+}
+
+async function seedCounter(seq: number) {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'counters', 'ref-KM-202611'), counterDoc(seq));
+  });
+}
+
+test('Counters: auditor boleh MEMBACA tetapi DITOLAK menulis counter', async () => {
+  const auditorUid = 'auditor_uid';
+  const auditorEmail = 'auditor@smkmaritimkupang.sch.id';
+  await seedUser(auditorUid, auditorEmail, 'auditor', 'Auditor Uji');
+  await seedCounter(4);
+  const db = verified(auditorUid, auditorEmail).firestore();
+  await assertSucceeds(getDoc(doc(db, 'counters', 'ref-KM-202611')));
+  await assertFails(setDoc(doc(db, 'counters', 'ref-KM-202611'), counterDoc(5)));
+  await assertFails(setDoc(doc(db, 'counters', 'ref-KK-202611'), counterDoc(1, 'KK')));
+});
+
+test('Counters: update DITERIMA hanya naik tepat satu; reset/lompat/mundur DITOLAK', async () => {
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+  await seedCounter(4);
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
+  const ref = doc(db, 'counters', 'ref-KM-202611');
+  // Reset ke 1 = nomor kuitansi lama terbit ulang (nomor dobel).
+  await assertFails(setDoc(ref, counterDoc(1)));
+  await assertFails(setDoc(ref, counterDoc(3)));
+  await assertFails(setDoc(ref, counterDoc(7)));
+  await assertSucceeds(setDoc(ref, counterDoc(5)));
+});
+
+test('Counters: create DITOLAK bila seq bukan 1 atau id tidak cocok dengan prefix + bulan', async () => {
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
+  await assertFails(setDoc(doc(db, 'counters', 'ref-KM-202611'), counterDoc(50)));
+  await assertFails(setDoc(doc(db, 'counters', 'ref-KM-202611'), counterDoc(1, 'KK')));
+  await assertFails(setDoc(doc(db, 'counters', 'ref-KM-202611'), counterDoc(1, 'KM', '2026-12')));
+});
+
 test('Counters: staf luar (tanpa profil) DITOLAK menulis counter', async () => {
   const db = verified(outsiderUid, outsiderEmail).firestore();
   await assertFails(
