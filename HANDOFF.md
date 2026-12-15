@@ -1,14 +1,16 @@
 # HANDOFF — SiKeu Maritim (audit-catatflow)
 
-Terakhir diperbarui: sesi setelah commit `7c27212`.
+Terakhir diperbarui: sesi setelah commit `d1d9b8b` (review ulang + fix rules counter).
 
 ## Status rilis
 
 - **Live**: `https://sikeu-maritim-kupang.web.app` — stamp `f8118e1-1797240653587`
   (Firestore rules sudah termasuk blok `/counters`).
-- **Commit `7c27212` (refactor pisah alur pembayaran) BELUM di-deploy** —
-  deploy perlu izin eksplisit pengguna.
-- Git: `main` ahead `origin/main` 67 commit (tidak pernah push di sesi ini).
+- **Commit `7c27212` (refactor pisah alur pembayaran) dan `d1d9b8b` (fix
+  rules counter) BELUM di-deploy** — deploy perlu izin eksplisit pengguna.
+  Selama belum deploy, rules `/counters` produksi masih versi lama yang
+  bolong (lihat Review ulang #1).
+- Git: `main` ahead `origin/main` 69 commit (tidak pernah push).
 - **Database produksi: KOSONG kecuali `users`** (wipe berizin "hapus semua
   kecuali users" sudah dijalankan & diverifikasi via REST). `auditLogs` dan
   `counters` kosong → rantai audit bootstrapped dari genesis, counter mulai
@@ -26,6 +28,14 @@ Terakhir diperbarui: sesi setelah commit `7c27212`.
 | Should #4 split `useInvoiceMutations` (4 alur keuangan jadi 1 file) | ✅ `7c27212` |
 | Should #5 `ClosingView` recompute saldo per klik | ✅ `7c27212` (`fundBalancesByMonth`) |
 | Nomor referensi atomic (`claimReferenceNo`) | ✅ `d6aa384` + rules `/counters` |
+
+## Review ulang (ponytail-review `8fd4f79..e90aa72`)
+
+| # | Temuan | Status |
+|---|---|---|
+| 1 | Must: rules `/counters` — auditor bisa menulis (`isAuthorizedStaff` meloloskan auditor) & `seq` bisa diset sembarang (reset ke 1 → nomor kuitansi dobel) | ✅ `d1d9b8b`: tulis `isOperationalActor()`, create `seq == 1`, update `seq == lama + 1`, id wajib = `ref-{prefix}-{yyyymm}`; +3 tes emulator, guard `counterGuard` diperketat |
+| 2 | Should: `await claimReferenceNo(...)` berada DI LUAR `try` di 7 situs (cashflow L145/L426, advance L138/L293, payment L167/L474/L786) → gagal offline/permission tanpa `notifyError`, fungsi tak mengembalikan nilai gagal | ❌ BELUM — pindahkan claim ke dalam `try` yang ada atau bungkus try/catch + `notifyError` + return gagal |
+| 3 | Should: alur cicilan (`usePaymentMutations` ~L279-L311) cek freshness tagihan SEBELUM cek replay idempotensi → retry setelah commit sukses selalu error "Tagihan berubah" (cabang replay mati). Alur multi (L609) & refund (L861) sudah benar | ❌ BELUM — pindahkan `transaction.get(txRef)` + `decideIdempotentReplay` ke atas cek freshness |
 
 ### Nice-to-have BELUM dikerjakan (keterbatasan jujur, jangan dilupakan)
 
@@ -69,7 +79,7 @@ npm run lint                 # tsc --noEmit + eslint
 npm test                     # 138 unit (tsx --test)
 npx playwright test          # 26 passed + 4 skipped bawaan
 npm run build                # bundle check + stamp versi
-npm run test:rules:emulator  # 118 (butuh Java 21:
+npm run test:rules:emulator  # 121 (butuh Java 21:
   # /c/Program Files/Eclipse Adoptium/jdk-21.0.13.10002-hotspot/bin/java)
 ```
 
@@ -78,10 +88,11 @@ hosting,firestore:rules` — stempel build harus berubah ke commit terbaru.
 
 ## Langkah berikutnya yang masuk akal
 
-1. **Deploy `7c27212`** bila user mengizinkan (bila tidak, semua perubahan
-   sesi ini hanya ada lokal).
-2. Nice-to-have #8 (signOut gagal tak terlihat) — kecil, berdampak nyata.
-3. Seed data awal via tombol "Muat Master Data Awal" (kini ada dialog
+1. **Deploy `d1d9b8b`** (hosting + rules) bila user mengizinkan — fix rules
+   counter baru efektif setelah deploy.
+2. Review ulang #2 dan #3 (kecil, sudah jelas perbaikannya).
+3. Nice-to-have #8 (signOut gagal tak terlihat) — kecil, berdampak nyata.
+4. Seed data awal via tombol "Muat Master Data Awal" (kini ada dialog
    konfirmasi) — produksi masih kosong.
-4. Jangan sentuh enforcement rantai audit server-side tanpa persetujuan
+5. Jangan sentuh enforcement rantai audit server-side tanpa persetujuan
    eksplisit; jalur pengganti yang disepakati adalah transaksi server penuh.
