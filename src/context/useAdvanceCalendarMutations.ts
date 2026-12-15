@@ -134,9 +134,18 @@ export function useAdvanceCalendarMutations({
 
       const advId = makeDocId('adv');
       const txId = makeDocId('tx');
-      const referenceNo = mode === 'cloud'
-        ? await claimReferenceNo('PJR', periodMonth)
-        : nextReferenceNo('PJR', periodMonth, cashflows.map((c) => c.referenceNo));
+      // Claim nomor di dalam try: gagal offline/permission harus memberi
+      // tahu pengguna dan mengembalikan false, bukan meledak tanpa pesan.
+      let referenceNo: string;
+      try {
+        referenceNo = mode === 'cloud'
+          ? await claimReferenceNo('PJR', periodMonth)
+          : nextReferenceNo('PJR', periodMonth, cashflows.map((c) => c.referenceNo));
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        notifyError(`Gagal mengambil nomor referensi: ${detail}`);
+        return false;
+      }
       const nowIso = new Date().toISOString();
       const integrityHash = await computeCashflowHash({
         id: txId,
@@ -289,9 +298,18 @@ export function useAdvanceCalendarMutations({
         const txId = makeDocId('tx');
         const isReturn = calc.returnAmount > 0;
         const adjAmount = isReturn ? calc.returnAmount : calc.reimburseAmount;
-        const refNo = mode === 'cloud'
-          ? await claimReferenceNo('LPJ', periodMonth)
-          : nextReferenceNo('LPJ', periodMonth, cashflows.map((c) => c.referenceNo));
+        // Claim nomor di dalam try: gagal offline/permission harus memberi
+        // tahu pengguna dan mengembalikan false, bukan meledak tanpa pesan.
+        let refNo: string;
+        try {
+          refNo = mode === 'cloud'
+            ? await claimReferenceNo('LPJ', periodMonth)
+            : nextReferenceNo('LPJ', periodMonth, cashflows.map((c) => c.referenceNo));
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : String(err);
+          notifyError(`Gagal mengambil nomor referensi: ${detail}`);
+          return false;
+        }
         const hash = await computeCashflowHash({
           id: txId,
           type: isReturn ? 'pemasukan' : 'pengeluaran',

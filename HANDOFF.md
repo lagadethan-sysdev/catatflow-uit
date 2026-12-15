@@ -1,16 +1,21 @@
 # HANDOFF — SiKeu Maritim (audit-catatflow)
 
-Terakhir diperbarui: sesi setelah commit `d1d9b8b` (review ulang + fix rules counter).
+Terakhir diperbarui: sesi setelah `d1d9b8b`, dilanjutkan sesi guard
+(fix review ulang #2 + #3, guard test `mutationFlowGuard`, evidence rules di
+`AGENTS.md`) — commit sesi guard ini belum di-deploy.
 
 ## Status rilis
 
 - **Live**: `https://sikeu-maritim-kupang.web.app` — stamp `f8118e1-1797240653587`
   (Firestore rules sudah termasuk blok `/counters`).
-- **Commit `7c27212` (refactor pisah alur pembayaran) dan `d1d9b8b` (fix
-  rules counter) BELUM di-deploy** — deploy perlu izin eksplisit pengguna.
+- **Commit `7c27212` (refactor pisah alur pembayaran), `d1d9b8b` (fix
+  rules counter), dan commit sesi guard berikutnya BELUM di-deploy** —
+  deploy perlu izin eksplisit pengguna.
   Selama belum deploy, rules `/counters` produksi masih versi lama yang
   bolong (lihat Review ulang #1).
-- Git: `main` ahead `origin/main` 69 commit (tidak pernah push).
+- Git: `main` belum pernah push. Jumlah ahead sengaja tidak ditulis di sini
+  (angka itu basi oleh commit docs itu sendiri) — hitung via
+  `git rev-list --count origin/main..HEAD`.
 - **Database produksi: KOSONG kecuali `users`** (wipe berizin "hapus semua
   kecuali users" sudah dijalankan & diverifikasi via REST). `auditLogs` dan
   `counters` kosong → rantai audit bootstrapped dari genesis, counter mulai
@@ -34,8 +39,8 @@ Terakhir diperbarui: sesi setelah commit `d1d9b8b` (review ulang + fix rules cou
 | # | Temuan | Status |
 |---|---|---|
 | 1 | Must: rules `/counters` — auditor bisa menulis (`isAuthorizedStaff` meloloskan auditor) & `seq` bisa diset sembarang (reset ke 1 → nomor kuitansi dobel) | ✅ `d1d9b8b`: tulis `isOperationalActor()`, create `seq == 1`, update `seq == lama + 1`, id wajib = `ref-{prefix}-{yyyymm}`; +3 tes emulator, guard `counterGuard` diperketat |
-| 2 | Should: `await claimReferenceNo(...)` berada DI LUAR `try` di 7 situs (cashflow L145/L426, advance L138/L293, payment L167/L474/L786) → gagal offline/permission tanpa `notifyError`, fungsi tak mengembalikan nilai gagal | ❌ BELUM — pindahkan claim ke dalam `try` yang ada atau bungkus try/catch + `notifyError` + return gagal |
-| 3 | Should: alur cicilan (`usePaymentMutations` ~L279-L311) cek freshness tagihan SEBELUM cek replay idempotensi → retry setelah commit sukses selalu error "Tagihan berubah" (cabang replay mati). Alur multi (L609) & refund (L861) sudah benar | ❌ BELUM — pindahkan `transaction.get(txRef)` + `decideIdempotentReplay` ke atas cek freshness |
+| 2 | Should: `await claimReferenceNo(...)` berada DI LUAR `try` di 7 situs (cashflow, advance, payment) → gagal offline/permission tanpa `notifyError`, fungsi tak mengembalikan nilai gagal | ✅ sesi guard: ketujuh claim dibungkus `try`/`catch` di tempat + `notifyError` + return gagal (`false` / `{ ok: false, error }`); dikunci guard AST `mutationFlowGuard` (tes gagal bila ada claim di luar `try`, harus tepat 7 situs) |
+| 3 | Should: alur cicilan cek freshness tagihan SEBELUM cek replay idempotensi → retry setelah commit sukses selalu error "Tagihan berubah" (cabang replay mati). Alur multi & refund sudah benar | ✅ sesi guard: di cicilan, `transaction.get(txRef)` + `decideIdempotentReplay` kini SEBELUM cek freshness (tagihan segar tetap dibaca lebih dulu untuk `updatedInvoice` jalur replay); dikunci guard urutan di `mutationFlowGuard` untuk ketiga transaksi payment |
 
 ### Nice-to-have BELUM dikerjakan (keterbatasan jujur, jangan dilupakan)
 
@@ -64,9 +69,10 @@ Terakhir diperbarui: sesi setelah commit `d1d9b8b` (review ulang + fix rules cou
   berkas, perbarui jalur baca di guard — `paymentFlowGuard` (FinanceContext +
   `usePaymentMutations`), `integrity.test` (daftar semua `use*Mutations`).
   Jangan sekadar menghapus assertion.
-- **Empat berkas tes kecil buatan sesi ini** (ikut `npm test`):
+- **Berkas tes kecil buatan sesi audit/guard** (ikut `npm test`):
   `counterGuard`, `idempotency`, `referenceCounter`, `auditChain` — plus
-  `deleteAuditGuard` yang menuntut `stageAuditLog(` tetap muncul.
+  `deleteAuditGuard` yang menuntut `stageAuditLog(` tetap muncul, dan
+  `mutationFlowGuard` (AST: claim di dalam `try`; urutan replay vs freshness).
 - **`firestore.rules`**: jangan tambah `exists()` pada dokumen batch yang
   sama; jangan tulis blok >1000 ekspresi.
 - CRLF wajib; tanpa formatter; tanpa `any`/`console.log`; komentar alasan
@@ -76,7 +82,7 @@ Terakhir diperbarui: sesi setelah commit `d1d9b8b` (review ulang + fix rules cou
 
 ```bash
 npm run lint                 # tsc --noEmit + eslint
-npm test                     # 138 unit (tsx --test)
+npm test                     # 140 unit (tsx --test) — 138 lama + 2 guard mutationFlowGuard
 npx playwright test          # 26 passed + 4 skipped bawaan
 npm run build                # bundle check + stamp versi
 npm run test:rules:emulator  # 121 (butuh Java 21:
@@ -88,11 +94,11 @@ hosting,firestore:rules` — stempel build harus berubah ke commit terbaru.
 
 ## Langkah berikutnya yang masuk akal
 
-1. **Deploy `d1d9b8b`** (hosting + rules) bila user mengizinkan — fix rules
-   counter baru efektif setelah deploy.
-2. Review ulang #2 dan #3 (kecil, sudah jelas perbaikannya).
-3. Nice-to-have #8 (signOut gagal tak terlihat) — kecil, berdampak nyata.
-4. Seed data awal via tombol "Muat Master Data Awal" (kini ada dialog
+1. **Deploy commit terbaru** (hosting + rules) bila user mengizinkan — fix
+   rules counter (`d1d9b8b`) dan fix mutasi sesi guard baru efektif setelah
+   deploy. Pastikan stamp build berubah ke commit terbaru.
+2. Nice-to-have #8 (signOut gagal tak terlihat) — kecil, berdampak nyata.
+3. Seed data awal via tombol "Muat Master Data Awal" (kini ada dialog
    konfirmasi) — produksi masih kosong.
-5. Jangan sentuh enforcement rantai audit server-side tanpa persetujuan
+4. Jangan sentuh enforcement rantai audit server-side tanpa persetujuan
    eksplisit; jalur pengganti yang disepakati adalah transaksi server penuh.

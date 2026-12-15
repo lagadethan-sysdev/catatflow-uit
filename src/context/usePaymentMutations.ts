@@ -163,9 +163,19 @@ export function usePaymentMutations({
       // Satu id log per pembayaran agar retry transaksi menulis dokumen audit
       // yang sama, bukan cabang rantai baru.
       const logId = `log-${txId}`.slice(0, 128);
-      const referenceNo = mode === 'cloud'
-        ? await claimReferenceNo('KWT', periodMonth)
-        : nextReferenceNo('KWT', periodMonth, cashflows.map((c) => c.referenceNo));
+      // Claim nomor di dalam try: gagal offline/permission harus memberi
+      // tahu pengguna dan mengembalikan { ok: false }, bukan meledak diam-diam.
+      let referenceNo: string;
+      try {
+        referenceNo = mode === 'cloud'
+          ? await claimReferenceNo('KWT', periodMonth)
+          : nextReferenceNo('KWT', periodMonth, cashflows.map((c) => c.referenceNo));
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        const message = `Gagal mengambil nomor referensi: ${detail}`;
+        notifyError(message);
+        return { ok: false, error: message };
+      }
 
       const resolvedFundId =
         params.fundSourceId ||
@@ -276,23 +286,12 @@ export function usePaymentMutations({
                 throw new Error('Tagihan tidak ditemukan atau sudah dihapus.');
               }
               const fresh = freshSnap.data() as Invoice;
-              if (
-                fresh.paidAmount !== inv.paidAmount ||
-                fresh.status !== inv.status ||
-                fresh.totalAmount !== inv.totalAmount ||
-                (fresh.discountAmount ?? 0) !== (inv.discountAmount ?? 0)
-              ) {
-                throw new Error(
-                  'Tagihan berubah sejak dialog dibuka. Muat ulang data lalu coba lagi.'
-                );
-              }
-              const freshCalc = applyInstallmentPayment(fresh, payAmt);
-              if (!freshCalc.valid) {
-                throw new Error(freshCalc.error ?? 'Pembayaran tidak valid.');
-              }
 
-              // Replay idempotensi: dokumen kas sudah ada berarti transaksi
-              // sebelumnya sudah commit utuh (invoice + kas + audit).
+              // Replay idempotensi SEBELUM cek freshness: dokumen kas sudah
+              // ada berarti transaksi sebelumnya sudah commit utuh (invoice +
+              // kas + audit), jadi tagihan segar memang sudah berubah dari
+              // snapshot dialog. Cek freshness lebih dulu akan selalu menolak
+              // retry yang sah dan membuat cabang replay ini tidak tercapai.
               const existing = await transaction.get(txRef);
               if (existing.exists()) {
                 const data = existing.data();
@@ -308,6 +307,21 @@ export function usePaymentMutations({
                   referenceNo: String(data.referenceNo ?? referenceNo),
                   updatedInvoice: { ...fresh, id: inv.id },
                 };
+              }
+
+              if (
+                fresh.paidAmount !== inv.paidAmount ||
+                fresh.status !== inv.status ||
+                fresh.totalAmount !== inv.totalAmount ||
+                (fresh.discountAmount ?? 0) !== (inv.discountAmount ?? 0)
+              ) {
+                throw new Error(
+                  'Tagihan berubah sejak dialog dibuka. Muat ulang data lalu coba lagi.'
+                );
+              }
+              const freshCalc = applyInstallmentPayment(fresh, payAmt);
+              if (!freshCalc.valid) {
+                throw new Error(freshCalc.error ?? 'Pembayaran tidak valid.');
               }
 
               transaction.update(invoiceRef, {
@@ -470,9 +484,19 @@ export function usePaymentMutations({
       );
       const txId = `tx-${idempotencyKey || makeDocId('pay')}`;
       const logId = `log-${txId}`.slice(0, 128);
-      const referenceNo = mode === 'cloud'
-        ? await claimReferenceNo('KWT', periodMonth)
-        : nextReferenceNo('KWT', periodMonth, cashflows.map((c) => c.referenceNo));
+      // Claim nomor di dalam try: gagal offline/permission harus memberi
+      // tahu pengguna dan mengembalikan { ok: false }, bukan meledak diam-diam.
+      let referenceNo: string;
+      try {
+        referenceNo = mode === 'cloud'
+          ? await claimReferenceNo('KWT', periodMonth)
+          : nextReferenceNo('KWT', periodMonth, cashflows.map((c) => c.referenceNo));
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        const message = `Gagal mengambil nomor referensi: ${detail}`;
+        notifyError(message);
+        return { ok: false, error: message };
+      }
       const primaryCategoryId = plan.titipanCategoryId || categoryIds[0];
       const primaryCategory = categories.find((c) => c.id === primaryCategoryId);
       const primaryInvoiceId = plan.allocations[0]?.invoiceId ?? '';
@@ -782,9 +806,19 @@ export function usePaymentMutations({
       );
       const txId = `tx-${idempotencyKey || makeDocId('refund')}`;
       const logId = `log-${txId}`.slice(0, 128);
-      const referenceNo = mode === 'cloud'
-        ? await claimReferenceNo('KWT', periodMonth)
-        : nextReferenceNo('KWT', periodMonth, cashflows.map((c) => c.referenceNo));
+      // Claim nomor di dalam try: gagal offline/permission harus memberi
+      // tahu pengguna dan mengembalikan { ok: false }, bukan meledak diam-diam.
+      let referenceNo: string;
+      try {
+        referenceNo = mode === 'cloud'
+          ? await claimReferenceNo('KWT', periodMonth)
+          : nextReferenceNo('KWT', periodMonth, cashflows.map((c) => c.referenceNo));
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        const message = `Gagal mengambil nomor referensi: ${detail}`;
+        notifyError(message);
+        return { ok: false, error: message };
+      }
       const resolvedFundId =
         params.fundSourceId ||
         (params.paymentMethod === 'tunai'

@@ -25,6 +25,30 @@ The goal is smaller, clearer responsibilities **without changing behavior**.
 
 “100% behavior preserved” is an acceptance gate. Do not claim it from compilation alone; use tests, smoke checks, and diffs that show moves rather than logic changes.
 
+## Evidence rules — no claim without an artifact
+
+Hallucinated status is a recurring failure in this repo: counts copied from memory, report wording diverging from code, and “review complete” declared before all sites were examined. These rules apply to refactoring slices, reviews, and every HANDOFF/status report.
+
+1. **Every factual claim needs an artifact produced in this session**: command output, diff, grep/list result, or file:line read directly. Memory, previous sessions, and other documents are leads, never evidence.
+2. **Numbers are generated, never recalled.** Test counts, ahead/behind, site counts, and line references come from running the tool in the same session and copying its output. If a check was not run, write “not run / not checked” — never estimate, round, or reuse a previous number.
+3. **Label uncertainty per claim**: `verified` (artifact cited), `inferred` (reasoned from a cited artifact), or `not checked`. Local-repo inspection never verifies production state (deployed stamp, live rules, database contents); say so instead of implying it.
+4. **Ban unscoped completion claims.** Do not write “review complete”, “no other bugs”, “all safe/verified” without naming scope, method, and artifact. Replace with a scoped claim, e.g. “No X found in inventory Y by method Z (artifact: …)”.
+5. **Doc–code drift check before finishing any report:** re-read the code behind each bullet. A bullet that cannot be traced to file:line or command output is deleted or marked `not checked`.
+6. **Self-reference trap:** a status doc that cites HEAD, ahead count, or build stamp changes those numbers when its own commit lands. Recompute after the docs commit; if the doc is made stale by its own commit, fix and amend before declaring done.
+7. **Line numbers drift.** Cite file + symbol, treat line numbers as a snapshot at the cited commit, and recompute them at write time instead of copying them from earlier documents.
+
+## Review completeness protocol
+
+Bugs survive review here when the review reads the happy path and pattern-matches, without enumerating sites or walking error paths. Therefore:
+
+1. **Inventory before judgment.** Mechanically enumerate *all* sites of the pattern under review (every `await` mutation, every `catch`, every transaction guard — via grep/find/list) and record the count and site table first. Only then judge per site. Never sample, and never judge from remembered locations. A review is not complete while any inventoried site is unexamined or unexplained.
+2. **Check control flow per site, not mere presence:** inside vs. outside `try`; error path notifies the user and returns a failure value; audit-chain rollback/head handling; ordering of guard checks vs. idempotency replay; reads-before-writes inside transactions; behavior when offline or permission-denied.
+3. **The happy path is not a review.** Explicitly walk error paths: failure before commit, failure after commit (lost response → idempotent retry), permission denied, offline, missing/empty documents, closed period. For payment/idempotent flows, reason through or test the commit-succeeded-but-response-lost retry.
+4. **Two passes.** Pass 1: inventory + presence. Pass 2: adversarial — error paths, retries, ordering. Finding bugs in Pass 2 after Pass 1 was declared clean is a process failure: re-run the full inventory, do not just patch the newly found site.
+5. **Negative-claim gate.** “Clean / nothing remaining” is allowed only when the inventory has zero unexplained sites *and* Pass 2 is done. Otherwise list the open sites/findings explicitly.
+6. **Convert every escaped bug into a permanent check.** Any bug found after a review was declared complete must (a) become a named item in this protocol or a guard test, and (b) trigger a repo-wide re-scan for the same bug class, not only the reported site. Bug classes recorded so far: await-claim outside `try`; freshness check before idempotent replay; status-document numbers stale by their own commit; report wording diverging from code.
+7. **Verify after the last edit.** Re-run the relevant checks after the final code or doc edit, not before it; earlier green results do not cover later edits. Recompute `git status`/ahead after the last commit.
+
 ## Required preflight for every slice
 
 Before editing, record or inspect:
@@ -142,6 +166,9 @@ A slice is done only when all are true:
 - Lint and build pass.
 - Any manual smoke-check area is named in the handoff.
 - Remaining coupling/risks are stated plainly.
+- Every claim in the handoff/report traces to an artifact from this session or is labeled `inferred`/`not checked`; all counts are copied from commands run in this session.
+- For review slices: the site inventory is complete with zero unexplained sites (or open findings listed), and the adversarial Pass 2 was done.
+- Verification was re-run after the last edit; counts come from that final run, and git status/ahead were recomputed after the last commit.
 
 ## Stop conditions
 
@@ -153,6 +180,9 @@ Stop and reassess before continuing if any of these occur:
 - Tests cannot distinguish old behavior from new behavior.
 - The extraction creates circular imports or a pass-through abstraction with no responsibility.
 - The only way to reach a line-count target is to fragment cohesive code.
+- A count or status cannot be reproduced by a command or direct read in this session.
+- The review inventory still has unexplained sites while completion is being claimed.
+- Verification results predate the last edit.
 
 ## Preferred architecture direction
 

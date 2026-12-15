@@ -139,12 +139,21 @@ export function useCashflowMutations({
         return false;
       }
       const refPrefix = input.type === 'pemasukan' ? 'KM' : 'KK';
-      const referenceNo = (
-        input.referenceNo?.trim() ||
-        (mode === 'cloud'
-          ? await claimReferenceNo(refPrefix, periodMonth)
-          : nextReferenceNo(refPrefix, periodMonth, cashflows.map((c) => c.referenceNo)))
-      ).slice(0, 50);
+      // Claim nomor di dalam try: gagal offline/permission harus memberi
+      // tahu pengguna dan mengembalikan false, bukan meledak tanpa pesan.
+      let referenceNo: string;
+      try {
+        referenceNo = (
+          input.referenceNo?.trim() ||
+          (mode === 'cloud'
+            ? await claimReferenceNo(refPrefix, periodMonth)
+            : nextReferenceNo(refPrefix, periodMonth, cashflows.map((c) => c.referenceNo)))
+        ).slice(0, 50);
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        notifyError(`Gagal mengambil nomor referensi: ${detail}`);
+        return false;
+      }
 
       const nowIso = new Date().toISOString();
 
@@ -422,9 +431,18 @@ export function useCashflowMutations({
 
       const id = makeDocId('kor');
       const contraType: TransactionType = target.type === 'pemasukan' ? 'pengeluaran' : 'pemasukan';
-      const referenceNo = mode === 'cloud'
-        ? await claimReferenceNo('KOR', periodMonth)
-        : nextReferenceNo('KOR', periodMonth, cashflows.map((c) => c.referenceNo));
+      // Claim nomor di dalam try: gagal offline/permission harus memberi
+      // tahu pengguna dan mengembalikan false, bukan meledak tanpa pesan.
+      let referenceNo: string;
+      try {
+        referenceNo = mode === 'cloud'
+          ? await claimReferenceNo('KOR', periodMonth)
+          : nextReferenceNo('KOR', periodMonth, cashflows.map((c) => c.referenceNo));
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        notifyError(`Gagal mengambil nomor referensi: ${detail}`);
+        return false;
+      }
       const desc = `[JURNAL KOREKSI ${target.referenceNo}] ${target.description}`.slice(0, 240);
       const nowIso = new Date().toISOString();
       const integrityHash = await computeCashflowHash({
