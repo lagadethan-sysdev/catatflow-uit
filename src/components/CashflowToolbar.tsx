@@ -70,11 +70,13 @@ export function CashflowToolbar({
   return (
     <>
     <div className="flex flex-col gap-3 pb-5 border-b border-slate-200">
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-1 p-1 bg-slate-100 rounded-lg">
+      {/* Di layar kecil keempat label tidak muat 2 kolom (overflow + tumpang
+          tindih). Jadikan slider geser satu baris; grid 4 kolom hanya di xl. */}
+      <div className="flex gap-1 overflow-x-auto p-1 bg-slate-100 rounded-lg [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden xl:grid xl:grid-cols-4">
         <button
           type="button"
           onClick={() => setViewTab('transaksi')}
-          className={`w-full text-center text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+          className={`inline-flex xl:w-full shrink-0 items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
             viewTab === 'transaksi' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
@@ -83,7 +85,7 @@ export function CashflowToolbar({
         <button
           type="button"
           onClick={() => setViewTab('bku')}
-          className={`inline-flex w-full items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+          className={`inline-flex xl:w-full shrink-0 items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
             viewTab === 'bku' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
@@ -93,7 +95,7 @@ export function CashflowToolbar({
         <button
           type="button"
           onClick={() => setViewTab('bank')}
-          className={`inline-flex w-full items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+          className={`inline-flex xl:w-full shrink-0 items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
             viewTab === 'bank' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
@@ -103,14 +105,14 @@ export function CashflowToolbar({
         <button
           type="button"
           onClick={() => setViewTab('tahun_ajaran')}
-          className={`inline-flex w-full items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+          className={`inline-flex xl:w-full shrink-0 items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
             viewTab === 'tahun_ajaran'
               ? 'bg-white text-slate-900 shadow-xs'
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
           <CalendarRange className="w-3.5 h-3.5" aria-hidden="true" />
-          Laporan Tahun Ajaran (Jul–Jun)
+          Laporan Tahun Ajaran
         </button>
       </div>
 
