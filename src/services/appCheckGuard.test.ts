@@ -36,3 +36,16 @@ test('T-5: App Check tidak diinisialisasi di build pengembangan', () => {
   assert.match(source, /import\.meta\.env\.DEV/);
   assert.match(source, /appCheckEnabled = !import\.meta\.env\.DEV && isAppCheckConfigured/);
 });
+
+test('T-5: build produksi gagal keras bila site key App Check kosong', () => {
+  const pkg = JSON.parse(readFileSync(`${root}/package.json`, 'utf8')) as { scripts: Record<string, string> };
+  const build = pkg.scripts.build ?? '';
+  const guardAt = build.indexOf('scripts/check-appcheck-key.mjs');
+  const viteAt = build.indexOf('vite build');
+  assert.ok(guardAt > -1, 'Skrip build wajib menjalankan scripts/check-appcheck-key.mjs.');
+  assert.ok(viteAt > -1 && guardAt < viteAt, 'Guard App Check wajib berjalan sebelum vite build (gagal cepat).');
+  const guard = readFileSync(`${root}/scripts/check-appcheck-key.mjs`, 'utf8');
+  assert.match(guard, /VITE_APPCHECK_SITE_KEY/, 'Guard wajib memeriksa sumber env yang sama dengan firebase.ts.');
+  assert.match(guard, /recaptchaSiteKey/, 'Guard wajib memeriksa fallback firebase-applet-config.json.');
+  assert.match(guard, /process\.exit\(1\)/, 'Guard wajib menggagalkan build bila key kosong.');
+});
