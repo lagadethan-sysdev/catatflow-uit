@@ -7,8 +7,8 @@ kode/`git status`, percaya kode lalu perbaiki dokumen ini pada slice yang sama.
 
 ## Snapshot (2026-12-16, sesudah deploy guard layout anti-meluber)
 
-- HEAD ter-commit: `cbfea9a` (docs deploy `7a86be6`) + commit header bersih ini. Tidak pernah push.
-- Live: stamp `7a86be6-1797419100766` — slice header bersih BELUM ter-deploy (menunggu permintaan deploy).
+- HEAD ter-commit: `6cff2e3` (header bersih) + commit docs deploy ini. Tidak pernah push.
+- Live: stamp `6cff2e3-1797420861495` — deploy hosting slice header bersih terverifikasi (`/version.json` cocok + HTTP 200).
 - Verifikasi slice ini: `npm run lint` bersih; Playwright **38 passed + 4 skipped** (build penuh jalan via webServer Playwright).
 
 ## Sedang berjalan
@@ -17,6 +17,7 @@ Tidak ada. Slice layout ter-deploy. Berikutnya antrean #1 (seed produksi).
 
 ## Selesai (terbaru dulu)
 
+- Ter-deploy stamp `6cff2e3-1797420861495` (hosting) — header bersih tanpa tulisan kecil aktif di produksi.
 - Header bersih konsisten: tulisan kecil breadcrumb ("SMK Maritim Nusantara Kupang / …") di atas judul halaman dihapus dari semua bagian — header kini hanya judul seperti dashboard (satu header bersama di `App.tsx`; field `breadcrumb` + impor `SCHOOL_NAME` yang tak terpakai ikut dihapus). Dikunci test baru `dashboard.spec.ts` (header tanpa tulisan kecil di dashboard + 4 bagian).
 - Ter-deploy stamp `7a86be6-1797419100766` (hosting) — tab utuh di tablet + label Masuk/Keluar aktif di produksi.
 - Fix tab slider + label ringkasan: tab "Laporan Tahun Ajaran" terpotong di tengah kata pada tablet 768/1024px (label 4 tab ±691px vs konten nyata 670/654px) — slider kini hanya `<sm`, grid 2 kolom `sm–xl`, grid 4 `xl` (`CashflowToolbar`), dikunci test baru di `cashflow-tabs.spec.ts` (768+1024 utuh). Label kartu dipadatkan: "Total Pemasukan · Desember 2026"→"Masuk Desember 2026", "Total Pengeluaran"→"Keluar" (`CashflowRecapStrip`). DESAIN §5/§8 diperbarui.
