@@ -12,15 +12,16 @@ ter-deploy live di `2afee78`.
 ## Status rilis
 
 - **Live**: `https://sikeu-maritim-kupang.web.app` — stamp
-  `2afee78-1797394431760` (terverifikasi dari `/version.json` + HTTP 200;
-  deploy terakhir NISN + impor massal taruna). Stamp menunjuk **commit kode yang ter-deploy**; commit
+  `4f06122-1797396102262` (terverifikasi dari `/version.json` + HTTP 200;
+  deploy terakhir fix audit ponytail `001a442` — chunk impor berdasarkan tulisan). Stamp menunjuk **commit kode yang ter-deploy**; commit
   docs setelahnya (termasuk dokumen ini) memang membuat HEAD != stamp live
   dan tidak perlu deploy.
 - **Sudah ter-deploy live**: `7c27212`, `d1d9b8b`, `1d8dadb`, `f58ec6c`
   s.d. `659e7ee` (deploy penuh hosting + rules: registry `majors`, fix tombol Ubah Nama,
   fix audit cloud, guard diperluas, signOut terlihat, `makeDocId` crypto, seed
   lazy, rename batch), `e92bbc6` (deploy hosting), dan `d6f742c` (deploy penuh:
-  NISN 10 digit di field/rules/seed/label + impor massal CSV `importCadets`).
+  NISN 10 digit di field/rules/seed/label + impor massal CSV `importCadets`) dan
+  `001a442` (deploy hosting: chunk impor dihitung dari tulisan, maks 449/batch).
   Fix rules `/counters`
   (`d1d9b8b`) dan rules `majors` kini **efektif di produksi**. Deploy kode baru
   berikutnya tetap perlu izin eksplisit pengguna.

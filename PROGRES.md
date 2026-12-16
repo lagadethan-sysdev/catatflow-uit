@@ -8,7 +8,7 @@ kode/`git status`, percaya kode lalu perbaiki dokumen ini pada slice yang sama.
 ## Snapshot (2026-12-16, sesudah slice NISN + impor massal)
 
 - HEAD ter-commit: `d6f742c` (NISN + impor massal), `2afee78` (docs), `fdf694d` (docs deploy) + commit docs HANDOFF/KONTEKS ini. Tidak pernah push.
-- Live: stamp `2afee78-1797394431760` — deploy hosting+rules slice NISN/impor terverifikasi (`/version.json` + HTTP 200).
+- Live: stamp `4f06122-1797396102262` — deploy hosting fix audit ponytail terverifikasi (`/version.json` + HTTP 200). Sebelumnya `2afee78` (NISN/impor, hosting+rules).
 - Working tree: bersih kecuali commit docs PROGRES ini.
 - Verifikasi slice ini: `npm run lint` bersih; `npm test` **158/158**; `npm run build` sukses; emulator rules lulus (exit 0, rules berubah: pola NISN); Playwright **29 passed + 4 skipped**.
 
@@ -18,7 +18,7 @@ Tidak ada. Slice `d6f742c` ter-deploy. Berikutnya antrean #1 (seed produksi).
 
 ## Selesai (terbaru dulu)
 
-- `001a442` fix(import) audit ponytail: chunk `importCadets` dihitung dari tulisan (maks 449; bug lama: 450 taruna ber-WA = ±900 tulisan > batas 500, impor gagal total) + guard AST; test emulator NISN ditolak rules; test BOM CSV Excel; guard total tulisan seed cloud ≤449 (kini 38); kunci demo v8→v9. Unit 160/160, emulator + Playwright hijau. **Belum deploy.**
+- `001a442` fix(import) audit ponytail: chunk `importCadets` dihitung dari tulisan (maks 449; bug lama: 450 taruna ber-WA = ±900 tulisan > batas 500, impor gagal total) + guard AST; test emulator NISN ditolak rules; test BOM CSV Excel; guard total tulisan seed cloud ≤449 (kini 38); kunci demo v8→v9. Unit 160/160, emulator + Playwright hijau. Ter-deploy (hosting), stamp live `4f06122-1797396102262`.
 - `d6f742c` feat(master-data): field `nis`→`nisn` 10 digit Dapodik di seluruh kode + rules `^[0-9]{10}$` + seed demo (`98…`) + label UI/PDF; `isValidNisn` di `addCadet`/`updateCadet` + cek duplikat NISN; label "Kelas (Master Data)"→"Kelas" dan keterangan peran dihapus dari label WhatsApp. Impor massal taruna CSV: `src/utils/cadetImport.ts` (parse koma/titik-koma, alias header, validasi per baris), mutasi `importCadets` (chunk 450 + audit per batch + `cadetContacts`), modal Impor Massal (template CSV + pratinjau error), guard `importCadets`. Ter-deploy, stamp live `2afee78-1797394431760`.
 - `659e7ee` fix(master-data): tombol Ubah Nama selalu tampil untuk admin; bawaan `DEFAULT_CADET_MAJORS` hanya disertakan selama registry `majors` kosong (rename bawaan tidak menyisakan nama lama). Ter-deploy, stamp live `659e7ee-1797391765879`.
 - Deploy live `4f3a86c-1797391231915` (hosting + rules) — fitur `majors` + fix audit aktif di produksi.
