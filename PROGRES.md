@@ -7,18 +7,18 @@ kode/`git status`, percaya kode lalu perbaiki dokumen ini pada slice yang sama.
 
 ## Snapshot (2026-12-16, sesudah fix audit + antrean audit ponytail)
 
-- HEAD ter-commit: `abedda7` (rename batch) + commit docs ini. Ahead `origin/main`: 80 + commit docs ini. Tidak pernah push.
-- Live: stamp `e92bbc6-1797328188072` — semua commit sesudahnya (`majors`, fix audit, dll.) **belum deploy**.
+- HEAD ter-commit: `4f3a86c` (docs progres) + commit docs deploy ini. Ahead `origin/main`: 81 + commit docs ini. Tidak pernah push.
+- Live: stamp `4f3a86c-1797391231915` — deploy hosting+rules terverifikasi (`/version.json` + HTTP 200).
 - Working tree: bersih kecuali commit docs PROGRES ini.
 - Verifikasi sesi ini (setelah edit terakhir): `npm run lint` bersih; `npm test` **147/147**; `npm run build` sukses (bundle check lolos); Playwright **29 passed + 4 skipped** (termasuk jalur seed lazy). Emulator rules 122/122 dari sesi fitur `majors` — rules tidak berubah sejak itu.
 
 ## Sedang berjalan
 
-Tidak ada. Slice terakhir (`abedda7` rename batch + commit docs ini) selesai
-terverifikasi; berikutnya menunggu izin deploy (lihat Antrean #1).
+Tidak ada. Deploy `4f3a86c` selesai; berikutnya antrean #1 (seed produksi).
 
 ## Selesai (terbaru dulu)
 
+- Deploy live `4f3a86c-1797391231915` (hosting + rules) — fitur `majors` + fix audit aktif di produksi.
 - `abedda7` fix(master-data): rename kompetensi memecah batch 450 (`chunkArray` + guard).
 - `543bfdf` perf(bundle): seed demo lazy-load, keluar dari chunk utama.
 - `1c0a258` fix(id): `makeDocId` memakai `crypto.randomUUID`.
@@ -34,11 +34,9 @@ terverifikasi; berikutnya menunggu izin deploy (lihat Antrean #1).
 
 ## Antrean berikutnya
 
-1. **Deploy hosting+rules** bila user mengizinkan: fitur `majors` + rules-nya,
-   fix audit/guard sesi ini, dan fix kecil ikut aktif bersamaan. Verifikasi stamp live berubah ke HEAD terbaru.
+1. Seed produksi via tombol "Muat Master Data Awal" — database produksi masih kosong kecuali `users`; seed kini juga menulis registry `majors`.
 2. Audit ponytail #6: rules belum bisa menegakkan kompetensi-terdaftar di server (perlu ID `majors` berbasis nama) — tunda sampai dibutuhkan.
-3. Seed produksi via tombol "Muat Master Data Awal" — database produksi masih kosong kecuali `users`.
-4. Sisa HANDOFF nice-to-have #9 (nomor referensi terbakar bila transaksi gagal setelah claim) — tradeoff terdokumentasi, tanpa perubahan perilaku.
+3. Sisa HANDOFF nice-to-have #9 (nomor referensi terbakar bila transaksi gagal setelah claim) — tradeoff terdokumentasi, tanpa perubahan perilaku.
 
 ## Keputusan tercatat
 

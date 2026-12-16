@@ -4,24 +4,22 @@ Terakhir diperbarui: sesi guard + UI (fix review ulang #2 + #3 di `1d8dadb`,
 guard `mutationFlowGuard`, evidence rules di `AGENTS.md`, slider tab arus kas
 + label "Laporan Tahun Ajaran" tanpa kurung di `e92bbc6`) — **sudah
 ter-deploy live** (lihat Status rilis). Sesi master data sesudahnya menambah
-registry kompetensi keahlian (`majors`) di working tree — **belum
-commit/deploy**.
+registry kompetensi keahlian (`majors`), fix audit cloud + guard diperluas,
+dan fix audit ponytail — semua **sudah ter-deploy live** di `4f3a86c`.
 
 ## Status rilis
 
 - **Live**: `https://sikeu-maritim-kupang.web.app` — stamp
-  `e92bbc6-1797328188072` (terverifikasi dari `/version.json` + HTTP 200 saat
-  deploy sesi UI). Stamp menunjuk **commit kode yang ter-deploy**; commit
+  `4f3a86c-1797391231915` (terverifikasi dari `/version.json` + HTTP 200 saat
+  deploy sesi master-data+audit). Stamp menunjuk **commit kode yang ter-deploy**; commit
   docs setelahnya (termasuk dokumen ini) memang membuat HEAD != stamp live
   dan tidak perlu deploy.
-- **Sudah ter-deploy live**: `7c27212`, `d1d9b8b`, `1d8dadb` (deploy penuh
-  hosting + rules), dan `e92bbc6` (deploy hosting; rules tidak berubah di
-  commit itu). Fix rules `/counters` (`d1d9b8b`) kini **efektif di produksi**
-  — blok `/counters` produksi bukan lagi versi bolong lama. Deploy kode baru
+- **Sudah ter-deploy live**: `7c27212`, `d1d9b8b`, `1d8dadb`, `f58ec6c`
+  s.d. `4f3a86c` (deploy penuh hosting + rules di `4f3a86c`: registry `majors`,
+  fix audit cloud, guard diperluas, signOut terlihat, `makeDocId` crypto, seed
+  lazy, rename batch) dan `e92bbc6` (deploy hosting). Fix rules `/counters`
+  (`d1d9b8b`) dan rules `majors` kini **efektif di produksi**. Deploy kode baru
   berikutnya tetap perlu izin eksplisit pengguna.
-- **Working tree (belum commit/deploy)**: registry kompetensi keahlian —
-  koleksi `majors` baru + rules-nya. Bila nanti deploy, rules `majors` wajib
-  ikut (`--only hosting,firestore:rules`) sebelum fitur dipakai di cloud.
 - Git: `main` belum pernah push. Jumlah ahead sengaja tidak ditulis di sini
   (angka itu basi oleh commit docs itu sendiri) — hitung via
   `git rev-list --count origin/main..HEAD`.
@@ -122,12 +120,8 @@ hosting,firestore:rules` — stempel build harus berubah ke commit terbaru.
 
 ## Langkah berikutnya yang masuk akal
 
-1. **Commit + deploy fitur registry kompetensi** (bila user mengizinkan):
-   hosting + rules sekaligus — rules `majors` harus aktif di produksi sebelum
-   admin menambah kompetensi dari cloud. Pastikan stamp build berubah ke
-   commit terbaru.
-2. Nice-to-have #8 (signOut gagal tak terlihat) — kecil, berdampak nyata.
-3. Seed data awal via tombol "Muat Master Data Awal" (kini ada dialog
-   konfirmasi; seed juga menulis registry `majors`) — produksi masih kosong.
-4. Jangan sentuh enforcement rantai audit server-side tanpa persetujuan
+1. Seed produksi via tombol "Muat Master Data Awal" (kini ada dialog
+   konfirmasi; seed juga menulis registry `majors`) — produksi masih kosong
+   kecuali `users`.
+2. Jangan sentuh enforcement rantai audit server-side tanpa persetujuan
    eksplisit; jalur pengganti yang disepakati adalah transaksi server penuh.
