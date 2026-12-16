@@ -28,6 +28,20 @@ async function lebarKonten(page: Page): Promise<number> {
   });
 }
 
+test('header tanpa tulisan kecil breadcrumb di semua bagian', async ({ page }) => {
+  await masukModePratinjau(page);
+  const header = page.locator('header');
+  const KECIL = /SMK Maritim Nusantara Kupang \//;
+  // Dashboard adalah acuan bersihnya: tidak ada tulisan kecil di header.
+  await expect(header.getByText(KECIL)).toHaveCount(0);
+  for (const label of [/Arus Kas/, /Iuran Taruna/, /Master Data/, /Panjar/]) {
+    await bukaBagian(page, label);
+    await page.waitForTimeout(300);
+    await expect(header.getByText(KECIL), `tulisan kecil muncul di header ${label}`).toHaveCount(0);
+    await expect(header.getByRole('heading', { level: 1 })).toBeVisible();
+  }
+});
+
 test('layout mengikuti lebar area konten, bukan lebar layar', async ({ page }) => {
   await masukModePratinjau(page);
 

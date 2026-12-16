@@ -34,20 +34,19 @@ const BudgetView = lazy(() => import('./components/BudgetView').then((module) =>
 const AuditView = lazy(() => import('./components/AuditView').then((module) => ({ default: module.AuditView })));
 const MasterDataView = lazy(() => import('./components/MasterDataView').then((module) => ({ default: module.MasterDataView })));
 const SettingsView = lazy(() => import('./components/SettingsView').then((module) => ({ default: module.SettingsView })));
-import { SCHOOL_NAME } from './types/finance';
 import { describeTruncation } from './services/listenerWindow';
 import { getAcademicYearRange } from './utils/financeRules';
 
-const SECTION_META: Record<NavSection, { title: string; titleSingkat: string; breadcrumb: string }> = {
-  dashboard: { title: 'Dashboard Keuangan', titleSingkat: 'Dashboard', breadcrumb: 'Ikhtisar Real-Time' },
-  cashflow: { title: 'Arus Kas & Buku Kas Umum', titleSingkat: 'Arus Kas', breadcrumb: 'BKU, Buku Bank & Koreksi · Bendahara' },
-  closing: { title: 'Tutup Buku & Rekonsiliasi Bank', titleSingkat: 'Tutup Buku', breadcrumb: 'Opname Kas & Berita Acara · Bendahara' },
-  cadets: { title: 'Iuran & Kelayakan Taruna', titleSingkat: 'Iuran Taruna', breadcrumb: 'Umur Tunggakan, Keringanan, Kuitansi WA & Kartu Bayar' },
-  advances: { title: 'Panjar Kegiatan & Kalender Tenggat', titleSingkat: 'Panjar', breadcrumb: 'Uang Muka & Jadwal Bulanan · Bendahara' },
-  budgets: { title: 'Pelaporan Anggaran', titleSingkat: 'Anggaran', breadcrumb: 'Pagu & Realisasi · Bendahara' },
-  audit: { title: 'Histori & Audit Internal', titleSingkat: 'Audit', breadcrumb: 'Jejak SHA-256' },
-  master: { title: 'Master Data Taruna & Kelas', titleSingkat: 'Master Data', breadcrumb: 'Pengelolaan Admin Sistem' },
-  settings: { title: 'Akun Pengguna & Kategori', titleSingkat: 'Pengaturan', breadcrumb: 'Peran RBAC & Pos Keuangan' },
+const SECTION_META: Record<NavSection, { title: string; titleSingkat: string }> = {
+  dashboard: { title: 'Dashboard Keuangan', titleSingkat: 'Dashboard' },
+  cashflow: { title: 'Arus Kas & Buku Kas Umum', titleSingkat: 'Arus Kas' },
+  closing: { title: 'Tutup Buku & Rekonsiliasi Bank', titleSingkat: 'Tutup Buku' },
+  cadets: { title: 'Iuran & Kelayakan Taruna', titleSingkat: 'Iuran Taruna' },
+  advances: { title: 'Panjar Kegiatan & Kalender Tenggat', titleSingkat: 'Panjar' },
+  budgets: { title: 'Pelaporan Anggaran', titleSingkat: 'Anggaran' },
+  audit: { title: 'Histori & Audit Internal', titleSingkat: 'Audit' },
+  master: { title: 'Master Data Taruna & Kelas', titleSingkat: 'Master Data' },
+  settings: { title: 'Akun Pengguna & Kategori', titleSingkat: 'Pengaturan' },
 };
 
 function WorkspaceShell() {
@@ -122,11 +121,6 @@ function WorkspaceShell() {
               <Menu className="w-5 h-5" aria-hidden="true" />
             </button>
             <div className="min-w-0">
-              {activeSection !== 'dashboard' && (
-                <p className="text-xs text-slate-500 truncate hidden sm:block">
-                  {SCHOOL_NAME} / {meta.breadcrumb}
-                </p>
-              )}
               <h1 className="text-base sm:text-lg font-bold text-slate-900 truncate">
                 <span className="sm:hidden">{meta.titleSingkat}</span>
                 <span className="hidden sm:inline">{meta.title}</span>
