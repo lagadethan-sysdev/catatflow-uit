@@ -20,6 +20,7 @@ import {
   FundSource,
   FundSourceKind,
   Invoice,
+  MasterMajor,
   SCHOOL_ID,
   SchoolClass,
   cadetCohortLabel,
@@ -45,6 +46,7 @@ import {
   formatIDR,
   getTodayISO,
   isCadetFeeCategory,
+  isKnownMajor,
 } from '../utils/financeRules';
 import { SeedBundle } from '../data/seedData';
 import {
@@ -74,6 +76,7 @@ type Props = {
   categories: Category[];
   fundSources: FundSource[];
   classes: SchoolClass[];
+  majors: MasterMajor[];
   cashflows: Cashflow[];
   invoices: Invoice[];
   budgets: Budget[];
@@ -81,6 +84,7 @@ type Props = {
   setCategories: Dispatch<SetStateAction<Category[]>>;
   setFundSources: Dispatch<SetStateAction<FundSource[]>>;
   setClasses: Dispatch<SetStateAction<SchoolClass[]>>;
+  setMajors: Dispatch<SetStateAction<MasterMajor[]>>;
   setCadets: Dispatch<SetStateAction<Cadet[]>>;
   setAuditLogs: Dispatch<SetStateAction<AuditLog[]>>;
   notify: (msg: string) => void;
@@ -119,6 +123,7 @@ export function useMasterDataMutations({
   categories,
   fundSources,
   classes,
+  majors,
   cashflows,
   invoices,
   budgets,
@@ -126,6 +131,7 @@ export function useMasterDataMutations({
   setCategories,
   setFundSources,
   setClasses,
+  setMajors,
   setCadets,
   setAuditLogs,
   notify,
@@ -877,6 +883,74 @@ export function useMasterDataMutations({
     [currentUser, fundSources, cashflows, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
+  /**
+   * Tambah kompetensi keahlian ke registry `majors` — prasyarat membuat kelas.
+   * Nama yang sudah sah (registry/bawaan/legacy terpakai) ditolak sebagai duplikat.
+   */
+  const addMajor = useCallback(
+    async (rawName: string): Promise<boolean> => {
+      if (!currentUser || !canPerformAction(currentUser.role, 'manage_master_data')) {
+        notifyError('Akses ditolak: hanya Admin Sistem yang berwenang menambah kompetensi keahlian.');
+        return false;
+      }
+      const name = rawName.trim().replace(/\s+/g, ' ').slice(0, 60);
+      if (name.length < 2) {
+        notifyError('Nama kompetensi keahlian wajib diisi (minimal 2 karakter).');
+        return false;
+      }
+      if (isKnownMajor(name, majors, classes, cadets)) {
+        notifyError(`Kompetensi keahlian "${name}" sudah terdaftar.`);
+        return false;
+      }
+
+      const id = makeDocId('major');
+      const nowIso = new Date().toISOString();
+      const newMajor: MasterMajor = {
+        id,
+        name,
+        schoolId: SCHOOL_ID,
+        createdBy: currentUser.uid,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      const auditSpec: MasterAuditSpec = {
+        action: 'kelola_kelas',
+        entityType: 'major',
+        entityId: id,
+        summary: `Menambahkan kompetensi keahlian "${name}"`,
+        amount: 0,
+      };
+      if (mode === 'cloud') {
+        await commitCloudAudit({
+          actor: currentUser,
+          operation: OperationType.CREATE,
+          errorPath: `majors/${id}`,
+          ...auditSpec,
+          writes: (batch) => {
+            const { id: _id, ...payload } = newMajor;
+            batch.set(doc(db, 'majors', id), {
+              ...payload,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          },
+        });
+      } else {
+        const nextMajors = [newMajor, ...majors];
+        await commitDemoAudit({
+          ...auditSpec,
+          persist: { majors: nextMajors },
+          apply: () => setMajors(nextMajors),
+        });
+      }
+
+      notify(`Kompetensi keahlian "${name}" berhasil ditambahkan. Kelas kini dapat memakai kompetensi ini.`);
+      return true;
+    },
+    [currentUser, majors, classes, cadets, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
+  );
+
   const addClass = useCallback(
     async (input: SchoolClassInput): Promise<boolean> => {
       if (!currentUser || !canPerformAction(currentUser.role, 'manage_master_data')) {
@@ -894,6 +968,11 @@ export function useMasterDataMutations({
         notifyError(`Kelas "${name}" sudah terdaftar di master data.`);
         return false;
       }
+      const major = input.major.trim().slice(0, 60);
+      if (!isKnownMajor(major, majors, classes, cadets)) {
+        notifyError(`Kompetensi keahlian "${major}" belum terdaftar. Tambahkan dulu di tab Kompetensi Keahlian, lalu buat kelasnya.`);
+        return false;
+      }
 
       const id = makeDocId('cls');
       const nowIso = new Date().toISOString();
@@ -901,7 +980,7 @@ export function useMasterDataMutations({
         id,
         name,
         gradeLevel: input.gradeLevel,
-        major: input.major,
+        major,
         homeroomTeacher,
         academicYear,
         active: true,
@@ -915,7 +994,7 @@ export function useMasterDataMutations({
         action: 'kelola_kelas',
         entityType: 'class',
         entityId: id,
-        summary: `Menambahkan master kelas ${name} (${input.major}, TA ${academicYear})`,
+        summary: `Menambahkan master kelas ${name} (${major}, TA ${academicYear})`,
         amount: 0,
       };
       if (mode === 'cloud') {
@@ -945,7 +1024,7 @@ export function useMasterDataMutations({
       notify(`Master kelas "${name}" berhasil ditambahkan.`);
       return true;
     },
-    [currentUser, classes, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
+    [currentUser, classes, majors, cadets, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
   const updateClass = useCallback(
@@ -963,6 +1042,11 @@ export function useMasterDataMutations({
         notifyError('Nama kelas wajib diisi (minimal 2 karakter).');
         return false;
       }
+      const major = input.major.trim().slice(0, 60);
+      if (!isKnownMajor(major, majors, classes, cadets)) {
+        notifyError(`Kompetensi keahlian "${major}" belum terdaftar. Tambahkan dulu di tab Kompetensi Keahlian.`);
+        return false;
+      }
 
       const auditSpec: MasterAuditSpec = {
         action: 'kelola_kelas',
@@ -976,7 +1060,7 @@ export function useMasterDataMutations({
           await updateDoc(doc(db, 'classes', classId), {
             name,
             gradeLevel: input.gradeLevel,
-            major: input.major,
+            major,
             homeroomTeacher,
             academicYear,
             updatedAt: serverTimestamp(),
@@ -991,7 +1075,7 @@ export function useMasterDataMutations({
                 ...c,
                 name,
                 gradeLevel: input.gradeLevel,
-                major: input.major,
+                major,
                 homeroomTeacher,
                 academicYear,
                 updatedAt: new Date().toISOString(),
@@ -1008,7 +1092,7 @@ export function useMasterDataMutations({
       notify(`Master kelas "${name}" berhasil diperbarui.`);
       return true;
     },
-    [currentUser, classes, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
+    [currentUser, classes, majors, cadets, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
   const toggleClassActive = useCallback(
@@ -1113,7 +1197,11 @@ export function useMasterDataMutations({
         notifyError('Nama kompetensi keahlian wajib diisi (minimal 2 karakter).');
         return false;
       }
-      const known = new Set([...classes.map((c) => c.major), ...cadets.map((c) => c.major)]);
+      const known = new Set([
+        ...majors.map((m) => m.name),
+        ...classes.map((c) => c.major),
+        ...cadets.map((c) => c.major),
+      ]);
       if (known.has(to)) {
         notifyError(`Kompetensi keahlian "${to}" sudah ada. Pilih nama lain.`);
         return false;
@@ -1144,6 +1232,20 @@ export function useMasterDataMutations({
             cadetTargets.forEach((c) =>
               batch.update(doc(db, 'cadets', c.id), { major: to, updatedAt: serverTimestamp() })
             );
+            // Sinkronkan registry: update dokumen lama, atau buat baru untuk nama
+            // bawaan/legacy yang belum punya dokumen.
+            const registryDoc = majors.find((m) => m.name === from);
+            if (registryDoc) {
+              batch.update(doc(db, 'majors', registryDoc.id), { name: to, updatedAt: serverTimestamp() });
+            } else {
+              batch.set(doc(db, 'majors', makeDocId('major')), {
+                name: to,
+                schoolId: SCHOOL_ID,
+                createdBy: currentUser.uid,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            }
           },
         });
       } else {
@@ -1154,18 +1256,32 @@ export function useMasterDataMutations({
         const nextCadets = cadets.map((c) =>
           c.major === from ? { ...c, major: to, updatedAt: nowIso } : c
         );
+        const registryDoc = majors.find((m) => m.name === from);
+        const nextMajors: MasterMajor[] = registryDoc
+          ? majors.map((m) => (m.id === registryDoc.id ? { ...m, name: to, updatedAt: nowIso } : m))
+          : [
+              ...majors,
+              {
+                id: makeDocId('major'),
+                name: to,
+                schoolId: SCHOOL_ID,
+                createdBy: currentUser.uid,
+                createdAt: nowIso,
+                updatedAt: nowIso,
+              },
+            ];
         await commitDemoAudit({
           ...auditSpec,
           summary: `Mengganti nama kompetensi keahlian "${from}" menjadi "${to}".`,
-          persist: { classes: nextClasses, cadets: nextCadets },
-          apply: () => { setClasses(nextClasses); setCadets(nextCadets); },
+          persist: { classes: nextClasses, cadets: nextCadets, majors: nextMajors },
+          apply: () => { setClasses(nextClasses); setCadets(nextCadets); setMajors(nextMajors); },
         });
       }
 
       notify(`Kompetensi keahlian "${from}" diubah menjadi "${to}".`);
       return true;
     },
-    [currentUser, classes, cadets, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
+    [currentUser, classes, majors, cadets, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
   const addCadet = useCallback(
@@ -1472,5 +1588,5 @@ export function useMasterDataMutations({
     [currentUser, cadets, invoices, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
-  return { updateStandardCadetCohortAmount, addCategory, updateCategory, toggleCategoryActive, deleteCategory, syncStandardCadetFeeCategories, addFundSource, updateFundSourceDetails, updateFundSourceOpeningBalance, toggleFundSourceActive, deleteFundSource, addClass, updateClass, toggleClassActive, deleteClass, renameMajor, addCadet, updateCadet, deleteCadet, updateCadetStatus };
+  return { updateStandardCadetCohortAmount, addCategory, updateCategory, toggleCategoryActive, deleteCategory, syncStandardCadetFeeCategories, addFundSource, updateFundSourceDetails, updateFundSourceOpeningBalance, toggleFundSourceActive, deleteFundSource, addClass, updateClass, toggleClassActive, deleteClass, renameMajor, addMajor, addCadet, updateCadet, deleteCadet, updateCadetStatus };
 }

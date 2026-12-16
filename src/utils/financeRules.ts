@@ -12,6 +12,7 @@ import {
   Budget,
   Cadet,
   CadetClearance,
+  DEFAULT_CADET_MAJORS,
   CalendarDeadline,
   CashAdvance,
   Cashflow,
@@ -2105,3 +2106,39 @@ export function buildAnnualFeeInvoiceDrafts(
 
 
 
+
+/**
+ * Daftar kompetensi keahlian yang sah dipakai kelas/taruna: registry `majors`
+ * (admin menambah dulu di tab Kompetensi Keahlian) ∪ bawaan ∪ nama yang sudah
+ * terpakai kelas/taruna (legacy grandfathered agar data lama tidak invalid).
+ */
+export function effectiveMajorNames(
+  majors: ReadonlyArray<{ name: string }>,
+  classes: ReadonlyArray<{ major: string }>,
+  cadets: ReadonlyArray<{ major: string }>
+): string[] {
+  const names = new Set<string>(DEFAULT_CADET_MAJORS);
+  for (const m of majors) {
+    const name = m.name.trim();
+    if (name) names.add(name);
+  }
+  for (const c of classes) {
+    const name = c.major.trim();
+    if (name) names.add(name);
+  }
+  for (const c of cadets) {
+    const name = c.major.trim();
+    if (name) names.add(name);
+  }
+  return [...names];
+}
+
+/** True bila `name` (setelah trim) termasuk kompetensi sah untuk kelas baru. */
+export function isKnownMajor(
+  name: string,
+  majors: ReadonlyArray<{ name: string }>,
+  classes: ReadonlyArray<{ major: string }>,
+  cadets: ReadonlyArray<{ major: string }>
+): boolean {
+  return effectiveMajorNames(majors, classes, cadets).includes(name.trim());
+}

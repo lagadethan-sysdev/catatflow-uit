@@ -215,6 +215,20 @@ export interface SchoolClass {
   updatedAt: string;
 }
 
+/**
+ * Registry kompetensi keahlian (koleksi `majors`). Kompetensi harus terdaftar di sini
+ * (atau bawaan/legacy terpakai) sebelum boleh dipakai kelas baru; kelas/taruna tetap
+ * menyimpan string `major` untuk kompatibilitas rename lama.
+ */
+export interface MasterMajor {
+  id: string;
+  name: string;
+  schoolId: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Category {
   id: string;
   name: string;

@@ -23,6 +23,7 @@ import {
   CadetCredit,
   PaymentAllocation,
   SCHOOL_ID,
+  MasterMajor,
   SchoolClass,
   StaffInvite,
   UserProfile,
@@ -60,6 +61,7 @@ import {
 } from './auditChain';
 
 import {
+  effectiveMajorNames,
   evaluateCadetClearance,
   getCurrentMonthISO,
   getTodayISO,
@@ -97,6 +99,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [staffInvites, setStaffInvites] = useState<StaffInvite[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
+  const [majors, setMajors] = useState<MasterMajor[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [fundSources, setFundSources] = useState<FundSource[]>([]);
   const [cadets, setCadets] = useState<Cadet[]>([]);
@@ -203,6 +206,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           users: partial.users ?? users,
           staffInvites: partial.staffInvites ?? staffInvites,
           classes: partial.classes ?? classes,
+          majors: partial.majors ?? majors,
           categories: partial.categories ?? categories,
           fundSources: partial.fundSources ?? fundSources,
           cadets: partial.cadets ?? cadets,
@@ -229,6 +233,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       users,
       staffInvites,
       classes,
+      majors,
       categories,
       fundSources,
       cadets,
@@ -289,10 +294,25 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       if (!Array.isArray(bundle.staffInvites)) {
         bundle.staffInvites = [];
       }
+      // Bundle demo lama belum punya registry `majors`: backfill dari bawaan + yang terpakai.
+      if (!Array.isArray(bundle.majors)) {
+        const nowIso = new Date().toISOString();
+        bundle.majors = effectiveMajorNames([], bundle.classes, bundle.cadets)
+          .sort()
+          .map((name, i) => ({
+            id: `major-${i + 1}`,
+            name,
+            schoolId: SCHOOL_ID,
+            createdBy: 'demo-admin',
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          }));
+      }
 
       setUsers(bundle.users);
       setStaffInvites(bundle.staffInvites);
       setClasses(bundle.classes);
+      setMajors(bundle.majors);
       setCategories(bundle.categories.map((category) => {
         const cohortAmounts = category.cohortAmounts && typeof category.cohortAmounts === 'object'
           ? Object.fromEntries(Object.entries(category.cohortAmounts).filter(([year, amount]) => /^\d{4}$/.test(year) && Number(year) >= 2000 && Number(year) <= 2100 && Number.isSafeInteger(amount) && amount >= 0 && amount <= 10000000000))
@@ -361,6 +381,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     setUsers,
     setStaffInvites,
     setClasses,
+    setMajors,
     setCategories,
     setFundSources,
     setCadets,
@@ -460,8 +481,17 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     try {
       const seed = await buildInitialSeedData(currentUser.uid);
 
-      // Admin seeds master data strictly owned by Admin: classes, categories, fundSources, and cadets
+      // Admin seeds master data strictly owned by Admin: classes, majors, categories, fundSources, and cadets
       const batch = writeBatch(db);
+      for (const major of seed.majors) {
+        const { id, ...rest } = major;
+        batch.set(doc(db, 'majors', id), {
+          ...rest,
+          createdBy: currentUser.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
       for (const cls of seed.classes) {
         const { id, ...rest } = cls;
         batch.set(doc(db, 'classes', id), {
@@ -510,12 +540,12 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         'kelola_kelas',
         'system',
         'seed-master',
-        'Memuat master data kelas, kategori, sumber dana/kantong kas, dan data taruna awal SMK Maritim Nusantara Kupang.',
+        'Memuat master data kelas, kompetensi keahlian, kategori, sumber dana/kantong kas, dan data taruna awal SMK Maritim Nusantara Kupang.',
         0
       );
       stageAuditLog(batch, initLog);
       await batch.commit();
-      notify('Master data awal (kelas, kategori, sumber dana, dan taruna) berhasil dimuat ke Cloud Firestore. Bendahara kini siap mencatat transaksi.');
+      notify('Master data awal (kelas, kompetensi keahlian, kategori, sumber dana, dan taruna) berhasil dimuat ke Cloud Firestore. Bendahara kini siap mencatat transaksi.');
     } catch (err) {
       rollbackAuditChainHead();
       handleFirestoreError(err, OperationType.WRITE, 'seedCloudData');
@@ -589,6 +619,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     toggleClassActive,
     deleteClass,
     renameMajor,
+    addMajor,
     addCadet,
     updateCadet,
     deleteCadet,
@@ -601,6 +632,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     categories,
     fundSources,
     classes,
+    majors,
     cashflows,
     invoices,
     budgets,
@@ -608,6 +640,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     setCategories,
     setFundSources,
     setClasses,
+    setMajors,
     setCadets,
     setAuditLogs,
     notify,
@@ -790,6 +823,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         users,
         staffInvites,
         classes,
+        majors,
         categories,
         fundSources,
         cadets,
@@ -846,6 +880,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         toggleClassActive,
         deleteClass,
         renameMajor,
+        addMajor,
         addCadet,
         updateCadet,
         deleteCadet,

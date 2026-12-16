@@ -23,6 +23,7 @@ import type {
   MonthlyClosingStatus,
   PaymentMethod,
   ProofStatus,
+  MasterMajor,
   SchoolClass,
   StaffInvite,
   UserProfile,
@@ -201,6 +202,7 @@ export interface FinanceContextValue {
   users: UserProfile[];
   staffInvites: StaffInvite[];
   classes: SchoolClass[];
+  majors: MasterMajor[];
   categories: Category[];
   fundSources: FundSource[];
   cadets: Cadet[];
@@ -266,6 +268,7 @@ export interface FinanceContextValue {
   toggleClassActive: (classId: string) => Promise<boolean>;
   deleteClass: (classId: string) => Promise<boolean>;
   renameMajor: (oldMajor: string, newMajor: string) => Promise<boolean>;
+  addMajor: (name: string) => Promise<boolean>;
   addCadet: (input: AddCadetInput) => Promise<boolean>;
   updateCadet: (cadetId: string, input: UpdateCadetInput) => Promise<boolean>;
   deleteCadet: (cadetId: string) => Promise<boolean>;

@@ -676,6 +676,16 @@ function classDocFixed(createdBy = adminUid) {
   };
 }
 
+function majorDocFixed(createdBy = adminUid) {
+  return {
+    name: 'Budidaya Perikanan',
+    schoolId: SCHOOL_ID,
+    createdBy,
+    createdAt: fixedCreatedAt,
+    updatedAt: fixedCreatedAt,
+  };
+}
+
 function contactDocFixed(updatedBy = adminUid) {
   return {
     phone: '081234567890',
@@ -1193,6 +1203,45 @@ test('Master data: admin DITERIMA mengganti nama kompetensi keahlian pada kelas 
       updatedAt: serverTimestamp(),
     })
   );
+});
+
+test('Kompetensi: admin DITERIMA membuat & mengganti nama major, bendahara DITOLAK', async () => {
+  await seedUser(adminUid, adminEmail, 'admin', 'Admin Uji');
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+  await seedAt('majors/major-uji', majorDocFixed());
+
+  const adminDb = verified(adminUid, adminEmail).firestore();
+  await assertSucceeds(
+    setDoc(doc(adminDb, 'majors', 'major-baru'), {
+      ...majorDocFixed(),
+      name: 'Nautika Rekayasa',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    updateDoc(doc(adminDb, 'majors', 'major-uji'), {
+      name: 'Budidaya Perikanan Terpadu',
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  const bendaharaDb = verified(bendaharaUid, bendaharaEmail).firestore();
+  await assertFails(
+    setDoc(doc(bendaharaDb, 'majors', 'major-bendahara'), {
+      ...majorDocFixed(bendaharaUid),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    updateDoc(doc(bendaharaDb, 'majors', 'major-uji'), {
+      name: 'Nama Bendahara',
+      updatedAt: serverTimestamp(),
+    })
+  );
+  // Staf berwenang tetap boleh membaca registry untuk dropdown (query terfilter schoolId, seperti listener aplikasi).
+  await assertSucceeds(getDocs(query(collection(bendaharaDb, 'majors'), where('schoolId', '==', SCHOOL_ID))));
 });
 
 test('Isolasi PII: auditor DITOLAK membaca cadetContacts', async () => {

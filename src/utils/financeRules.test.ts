@@ -29,8 +29,10 @@ import {
   computeMonthlyRecap,
   computeWeeklyBankReconciliation,
   emailToInviteId,
+  effectiveMajorNames,
   evaluateCadetClearance,
   formatAcademicYearPeriod,
+  isKnownMajor,
   formatCategorySchedule,
   formatDateID,
   formatIDR,
@@ -1552,4 +1554,19 @@ test('validateTitipanRefund: refund tidak melebihi saldo, tidak boleh negatif/ n
   assert.equal(validateTitipanRefund(850000, 0).valid, false);
   assert.equal(validateTitipanRefund(850000, -1000).valid, false);
   assert.equal(validateTitipanRefund(0, 1).valid, false);
+});
+
+test('effectiveMajorNames: registry ∪ default ∪ major terpakai kelas/taruna (grandfathered)', () => {
+  const names = effectiveMajorNames(
+    [{ name: 'Kompetensi Baru' }],
+    [{ major: 'Teknika Kapal Niaga' }, { major: 'Kompetensi Lama' }],
+    [{ major: 'Kompetensi Lama' }]
+  );
+  assert.ok(names.includes('Kompetensi Baru')); // terdaftar, belum dipakai kelas mana pun
+  assert.ok(names.includes('Teknika Kapal Niaga')); // bawaan/default
+  assert.ok(names.includes('Kompetensi Lama')); // legacy terpakai, tetap sah
+  assert.equal(new Set(names).size, names.length); // tanpa duplikat
+  assert.equal(isKnownMajor('Kompetensi Baru', [{ name: 'Kompetensi Baru' }], [], []), true);
+  assert.equal(isKnownMajor('Belum Terdaftar', [], [], []), false);
+  assert.equal(isKnownMajor('  Kompetensi Baru  ', [{ name: 'Kompetensi Baru' }], [], []), true);
 });

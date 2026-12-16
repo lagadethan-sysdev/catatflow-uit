@@ -34,6 +34,7 @@ import {
   PaymentMethod,
   ProofStatus,
   SCHOOL_ID,
+  MasterMajor,
   SchoolClass,
   StaffInvite,
   TransactionType,
@@ -75,6 +76,7 @@ type Props = {
   setUsers: Dispatch<SetStateAction<UserProfile[]>>;
   setStaffInvites: Dispatch<SetStateAction<StaffInvite[]>>;
   setClasses: Dispatch<SetStateAction<SchoolClass[]>>;
+  setMajors: Dispatch<SetStateAction<MasterMajor[]>>;
   setCategories: Dispatch<SetStateAction<Category[]>>;
   setFundSources: Dispatch<SetStateAction<FundSource[]>>;
   setCadets: Dispatch<SetStateAction<Cadet[]>>;
@@ -100,6 +102,7 @@ export function useFinanceData({
   setUsers,
   setStaffInvites,
   setClasses,
+  setMajors,
   setCategories,
   setFundSources,
   setCadets,
@@ -174,6 +177,19 @@ export function useFinanceData({
         updatedAt: toIsoString(d.updatedAt),
       }),
       setClasses
+    );
+
+    subscribeCol<MasterMajor>(
+      'majors',
+      (id, d) => ({
+        id,
+        name: String(d.name ?? ''),
+        schoolId: String(d.schoolId ?? SCHOOL_ID),
+        createdBy: String(d.createdBy ?? ''),
+        createdAt: toIsoString(d.createdAt),
+        updatedAt: toIsoString(d.updatedAt),
+      }),
+      setMajors
     );
 
     subscribeCol<Category>(

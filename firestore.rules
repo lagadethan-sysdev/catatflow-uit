@@ -213,6 +213,16 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidMajor(data) {
+      return data.keys().hasAll(['name', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
+        isSameSchool(data) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidCategory(data) {
       return data.keys().hasAll(['name', 'type', 'isRoutine', 'dueDay', 'defaultAmount', 'active', 'description', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly(['name', 'type', 'isRoutine', 'dueDay', 'defaultAmount', 'billingCycle', 'cohortAmounts', 'active', 'description', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
@@ -691,6 +701,32 @@ service cloud.firestore {
         );
 
       allow delete: if isValidId(classId) && isAdmin();
+    }
+
+    // 3b. Registry Kompetensi Keahlian (Admin-managed): kompetensi terdaftar dulu,
+    // baru boleh dipakai kelas. Kelas/taruna tetap menyimpan string `major`.
+    match /majors/{majorId} {
+      allow get: if isValidId(majorId) && isAuthorizedStaff();
+      allow list: if isAuthorizedStaff() && isSameSchool(resource.data);
+
+      allow create: if isVerified() &&
+        isValidId(majorId) &&
+        isValidMajor(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+
+      allow update: if isVerified() &&
+        isValidId(majorId) &&
+        isValidMajor(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']) &&
+        isAdmin();
+
+      allow delete: if isValidId(majorId) && isAdmin();
     }
 
     // 4. Dynamic Income & Expense Categories (Admin-managed)

@@ -11,6 +11,7 @@ import {
   FundSource,
   GENERAL_INCOME_CATEGORY_PRESETS,
   Invoice,
+  MasterMajor,
   MonthlyClosing,
   SCHOOL_ID,
   SchoolClass,
@@ -27,6 +28,7 @@ import {
 } from '../services/integrity';
 import {
   computeFundBalances,
+  effectiveMajorNames,
   emailToInviteId,
   formatDateID,
   formatIDR,
@@ -45,6 +47,7 @@ export interface SeedBundle {
   users: UserProfile[];
   staffInvites: StaffInvite[];
   classes: SchoolClass[];
+  majors: MasterMajor[];
   categories: Category[];
   fundSources: FundSource[];
   cadets: Cadet[];
@@ -1643,10 +1646,22 @@ export async function buildInitialSeedData(actorUid = 'demo-admin'): Promise<See
     },
   ];
 
+  const majors: MasterMajor[] = effectiveMajorNames([], classes, cadets)
+    .sort()
+    .map((name, i) => ({
+      id: `major-${i + 1}`,
+      name,
+      schoolId: SCHOOL_ID,
+      createdBy: actorUid,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    }));
+
   return {
     users,
     staffInvites,
     classes,
+    majors,
     categories,
     fundSources,
     cadets,
