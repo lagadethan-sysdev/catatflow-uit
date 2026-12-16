@@ -452,7 +452,10 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       try {
         await signOut(auth);
       } catch (err) {
-        console.error('Gagal sign out:', err instanceof Error ? err.message : String(err));
+        // Sesi Google masih aktif: berhenti di sini (tanpa bersihkan cache/reload)
+        // agar pengguna tahu ia belum keluar dan bisa mencoba lagi.
+        notifyError(`Gagal keluar dari akun: ${err instanceof Error ? err.message : String(err)}`);
+        return;
       }
       // S8: cache Firestore berisi dokumen keuangan yang sudah dibaca. Hapus
       // sebelum halaman di-reload agar pengguna berikutnya tidak membacanya.
@@ -470,7 +473,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     setAccessBlock(null);
     setMode('unauthenticated');
     setStatusMessage(null);
-  }, [mode]);
+  }, [mode, notifyError]);
 
   const seedCloudData = useCallback(async () => {
     if (mode !== 'cloud' || !currentUser || currentUser.role !== 'admin') {
