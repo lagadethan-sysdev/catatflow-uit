@@ -45,7 +45,7 @@ Gunakan `localhost`, bukan `127.0.0.1` atau alamat IP WiFi, karena domain yang d
 | `npm run lint` | `tsc --noEmit` (strict) + ESLint untuk `src` dan `firestore.rules` |
 | `npm test` | 160 test unit/guard dengan `node:test` + `tsx` |
 | `npm run test:rules` | ESLint khusus `firestore.rules` |
-| `npm run test:e2e` | Playwright (29 passed + 4 skipped bawaan) |
+| `npm run test:e2e` | Playwright (32 passed + 4 skipped bawaan) |
 | `npm run test:rules:emulator` | 123 skenario Firestore Emulator (butuh Java 21) |
 
 Catatan: `npm run lint` kini mencakup ESLint pada kode `src` (temuan lama M-1 sudah tertutup).

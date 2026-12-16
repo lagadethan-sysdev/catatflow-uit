@@ -319,7 +319,7 @@ export function CashflowView({ onNavigate, tabAwal = 'transaksi' }: CashflowView
                   aria-label="Pilih rekening bank"
                   value={selectedBankFundId}
                   onChange={(e) => setSelectedBankFundId(e.target.value)}
-                  className="px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
+                  className="px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0F3D73] min-w-0 max-w-full"
                 >
                   <option value="">Semua Rekening Bank ({bankFundSources.length})</option>
                   {bankFundSources.map((b) => (

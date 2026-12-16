@@ -184,8 +184,8 @@ export function CashflowBankReconTab({
           </h4>
 
         </div>
-        <div className="hidden lg:block overflow-x-auto border border-slate-200 rounded-lg">
-          <TableScrollHint hideFrom="2xl" className="px-2.5 pt-2" />
+        <div className="hidden xl:block overflow-x-auto border border-slate-200 rounded-lg">
+          <TableScrollHint hideFrom="xl" className="px-2.5 pt-2" />
           <table className="w-full min-w-[760px] text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
@@ -312,7 +312,7 @@ export function CashflowBankReconTab({
             </tbody>
           </table>
         </div>
-        <div className="lg:hidden space-y-2">
+        <div className="xl:hidden space-y-2">
           {bankBookTxs.map((tx) => {
             const hasProof = hasProofAttachment(tx);
             const verifyCheck = canVerifyBankTransfer(tx);
@@ -382,8 +382,8 @@ export function CashflowBankReconTab({
             yang belum dicatat atau biaya administrasi bank.
           </p>
         </div>
-        <div className="hidden lg:block overflow-x-auto border border-slate-200 rounded-lg">
-          <TableScrollHint hideFrom="2xl" className="px-2.5 pt-2" />
+        <div className="hidden xl:block overflow-x-auto border border-slate-200 rounded-lg">
+          <TableScrollHint hideFrom="xl" className="px-2.5 pt-2" />
           <table className="w-full min-w-[760px] text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
@@ -544,7 +544,7 @@ export function CashflowBankReconTab({
             </tbody>
           </table>
         </div>
-        <div className="lg:hidden space-y-2">
+        <div className="xl:hidden space-y-2">
           {periodBankStatements.map((st) => {
             const matchedTx = st.matchedCashflowId ? cashflowById.get(st.matchedCashflowId) : undefined;
             const sug = suggestionByStmtId.get(st.id);

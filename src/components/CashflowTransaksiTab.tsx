@@ -168,8 +168,8 @@ export function CashflowTransaksiTab({
       </div>
 
       {/* High-Density Financial Table */}
-      <div className="hidden lg:block overflow-x-auto">
-        <TableScrollHint hideFrom="2xl" />
+      <div className="hidden xl:block overflow-x-auto">
+        <TableScrollHint hideFrom="xl" />
         <table className="w-full min-w-[900px] text-left border-collapse">
           <thead>
             <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
@@ -315,7 +315,7 @@ export function CashflowTransaksiTab({
           </tbody>
         </table>
       </div>
-      <div className="lg:hidden space-y-2">
+      <div className="xl:hidden space-y-2">
         {transactions.map((tx) => {
           const txLocked = isMonthClosed(tx.periodMonth);
           const hasProof = hasProofAttachment(tx);

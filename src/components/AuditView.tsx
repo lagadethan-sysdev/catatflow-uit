@@ -317,8 +317,8 @@ export function AuditView() {
 
         {viewMode === 'audit' ? (
           <>
-          <div className="hidden sm:block overflow-x-auto mt-4">
-            <TableScrollHint hideFrom="2xl" />
+          <div className="hidden xl:block overflow-x-auto mt-4">
+            <TableScrollHint hideFrom="xl" />
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
@@ -361,7 +361,7 @@ export function AuditView() {
               </tbody>
             </table>
           </div>
-          <div className="sm:hidden space-y-2 mt-4">
+          <div className="xl:hidden space-y-2 mt-4">
             {auditPageLogs.map((log) => (
               <div key={log.id} className="rounded-lg border border-slate-200 bg-white p-3 min-w-0">
                 <div className="flex items-start justify-between gap-2 min-w-0">

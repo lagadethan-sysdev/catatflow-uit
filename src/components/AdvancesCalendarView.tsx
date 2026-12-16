@@ -368,8 +368,8 @@ export function AdvancesCalendarView() {
 
             </div>
 
-            <div className="hidden sm:block overflow-x-auto mt-4">
-              <TableScrollHint hideFrom="2xl" />
+            <div className="hidden xl:block overflow-x-auto mt-4">
+              <TableScrollHint hideFrom="xl" />
               <table className="w-full min-w-[860px] table-fixed text-left border-collapse">
                 <colgroup>
                   <col className="w-[28%]" />
@@ -482,7 +482,7 @@ export function AdvancesCalendarView() {
                 </tbody>
               </table>
             </div>
-            <div className="sm:hidden space-y-2 mt-4">
+            <div className="xl:hidden space-y-2 mt-4">
               {sortedAdvances.map((adv) => {
                 const isOpen = adv.status === 'belum_dipertanggungjawabkan';
                 const isOverdue = isOpen && adv.dueDate < todayIso;
@@ -513,7 +513,7 @@ export function AdvancesCalendarView() {
                     ) : (
                       <p className="text-[11px] text-slate-400">Menunggu nota</p>
                     )}
-                    <div className="flex items-center justify-between gap-2 min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
                       {isOpen ? (
                         <span className={'inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold ' + (isOverdue ? 'bg-red-50 text-red-800 border-red-200' : 'bg-amber-50 text-amber-800 border-amber-200')}>
                           <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />

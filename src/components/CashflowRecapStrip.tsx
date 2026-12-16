@@ -27,7 +27,7 @@ export function CashflowRecapStrip({ recap, selectedMonth }: Props) {
         </p>
       </div>
       <div className="bg-white border border-slate-200 rounded-xl p-5">
-        <p className="text-xs font-medium text-slate-500">Surplus / (Defisit) · Saldo Total</p>
+        <p className="text-xs font-medium text-slate-500">Surplus / (Defisit)</p>
         <p className="text-xl font-bold num-amount text-slate-900 mt-1.5">
           {formatIDR(recap.monthNet)}
         </p>

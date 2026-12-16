@@ -217,7 +217,7 @@ export function AcademicYearReportTab() {
           </p>
         </div>
 
-        <div className="hidden sm:block overflow-x-auto border border-slate-200 rounded-xl">
+        <div className="hidden xl:block overflow-x-auto border border-slate-200 rounded-xl">
           <table className="w-full min-w-[620px] text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
@@ -307,7 +307,7 @@ export function AcademicYearReportTab() {
             </tfoot>
           </table>
         </div>
-        <div className="sm:hidden space-y-2">
+        <div className="xl:hidden space-y-2">
           {report.fundRows.map((row) => (
             <div key={row.fundId} className="rounded-lg border border-slate-200 bg-white p-3 space-y-1.5 min-w-0">
               <div className="flex items-start justify-between gap-2 min-w-0">
@@ -361,7 +361,7 @@ export function AcademicYearReportTab() {
 
         </div>
 
-        <div className="hidden sm:block overflow-x-auto border border-slate-200 rounded-xl">
+        <div className="hidden xl:block overflow-x-auto border border-slate-200 rounded-xl">
           <table className="w-full min-w-[540px] text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
@@ -458,7 +458,7 @@ export function AcademicYearReportTab() {
             </tfoot>
           </table>
         </div>
-        <div className="sm:hidden space-y-2">
+        <div className="xl:hidden space-y-2">
           <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 min-w-0">
             <p className="text-[11px] text-slate-600">Saldo Awal Tahun Ajaran {report.range.label} (per 1 Juli {report.range.startYear})</p>
             <p className="text-base num-amount font-bold text-slate-900 mt-0.5">{formatIDR(report.openingBalance)}</p>

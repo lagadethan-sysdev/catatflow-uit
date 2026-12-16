@@ -646,8 +646,8 @@ export function CadetDuesView() {
 
         {/* TAB 1: Tagihan & Cicilan */}
         {subTab === 'tagihan' && (
-          <div className="hidden sm:block overflow-x-auto">
-            <TableScrollHint hideFrom="2xl" />
+          <div className="hidden min-[1400px]:block overflow-x-auto">
+            <TableScrollHint hideFrom="min1400" />
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
@@ -836,7 +836,7 @@ export function CadetDuesView() {
           </div>
         )}
         {subTab === 'tagihan' && (
-          <div className="sm:hidden space-y-2">
+          <div className="min-[1400px]:hidden space-y-2">
             {filteredInvoices.map((inv) => {
               const disc = getInvoiceDiscount(inv);
               const net = getInvoiceNetAmount(inv);
@@ -1046,8 +1046,8 @@ export function CadetDuesView() {
         )}
 
         {subTab === 'taruna' && (
-          <div className="hidden lg:block overflow-x-auto">
-            <TableScrollHint hideFrom="2xl" />
+          <div className="hidden min-[1600px]:block overflow-x-auto">
+            <TableScrollHint hideFrom="min1600" />
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
@@ -1193,7 +1193,7 @@ export function CadetDuesView() {
           </div>
         )}
         {subTab === 'taruna' && (
-          <div className="lg:hidden space-y-2">
+          <div className="min-[1600px]:hidden space-y-2">
             {filteredCadets.map((cadet) => {
               const cl = clearances.get(cadet.id);
               const eligible = cl?.canTakeExam ?? true;

@@ -3,6 +3,9 @@
 const HIDE_FROM = {
   sm: 'sm:hidden',
   lg: 'lg:hidden',
+  xl: 'xl:hidden',
+  min1400: 'min-[1400px]:hidden',
+  min1600: 'min-[1600px]:hidden',
   '2xl': '2xl:hidden',
 } as const;
 

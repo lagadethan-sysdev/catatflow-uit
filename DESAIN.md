@@ -101,6 +101,7 @@ Kondisi paling sering rusak adalah **ukuran antara breakpoint** (445 px,
 3. Angka/nominal/ID di layar sempit: scroll hanya di container tabel/tab-nya; body tidak pernah scroll horizontal (§1.4).
 4. Tidak ada `w-screen`/`100vw` pada konten (menyisakan ruang scrollbar). Pakai `w-full`.
 5. Zoom browser 100%/150%/200% harus berperilaku sama dengan resize manual — layout tidak boleh overlap.
+6. **Ambang tabel↔kartu dari lebar konten terukur, bukan breakpoint viewport mentah.** Sidebar (240px) + padding shell memakan ±370px dari viewport, jadi tabel yang tampil mulai `sm`/`lg` tetap meluber di tablet 1024px (konten nyata ±654px) dan kolom nominalnya terpotong. Ambang tampilkan-tabel per tampilan = titik lebar konten pertama kali muat penuh (arus kas `xl`/1280; tagihan, anggaran, tutup-buku#2 `min-[1400px]`; kelayakan taruna `min-[1600px]` karena konten minimumnya 1212px). Pasangan kartu dan `TableScrollHint` wajib memakai ambang yang sama. Dikunci oleh `e2e/layout-overflow.spec.ts`: di lebar ≥1024 tidak ada tabel tampak yang perlu digeser, dan di semua lebar tidak ada overflow horizontal tingkat body.
 
 ## 6. Tipografi
 
@@ -132,7 +133,8 @@ Project memakai Playwright (`playwright.config.ts`): project
 pada lebar-wajib berikut (screenshot/catat per lebar, jangan mengarang hasil):
 
 320, 390, 600, 768, 1024, 1280, 1440 + nilai antara 445, 612, 950.
-Di atas 1440 px konten ter-cap (shell) — tidak ada lebar uji di atas itu.
+Di atas 1440 px konten ter-cap (shell) — tidak ada lebar uji di atas itu,
+kecuali 1600 px khusus guard tabel Kelayakan Taruna (§5.6).
 
 Periksa per lebar:
 
@@ -145,7 +147,8 @@ Periksa per lebar:
 - [ ] Modal form di 320 px: label + field stack, panel tetap dalam viewport
 
 Bukti regresi yang sudah ada: `e2e/cashflow-tabs.spec.ts` (slider tab),
-`e2e/font.spec.ts` (font lokal + tabular). Perubahan layout baru yang
+`e2e/font.spec.ts` (font lokal + tabular), `e2e/layout-overflow.spec.ts`
+(anti-meluber semua bagian × lebar 320–1600). Perubahan layout baru yang
 struktural wajib menambah spek serupa bila risikonya nyata.
 
 ## 9. Utang token yang dicatat jujur (keadaan sekarang)

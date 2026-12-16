@@ -49,8 +49,8 @@ export function CashflowBankBukuTab({ bankLedger, selectedBankLabel, selectedMon
         </div>
       </div>
 
-      <div className="hidden lg:block overflow-x-auto">
-        <TableScrollHint hideFrom="2xl" />
+      <div className="hidden xl:block overflow-x-auto">
+        <TableScrollHint hideFrom="xl" />
         <table className="w-full min-w-[900px] text-left border-collapse">
           <thead>
             <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
@@ -129,7 +129,7 @@ export function CashflowBankBukuTab({ bankLedger, selectedBankLabel, selectedMon
           </tfoot>
         </table>
       </div>
-      <div className="lg:hidden space-y-2">
+      <div className="xl:hidden space-y-2">
         <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 min-w-0">
           <p className="text-[11px] text-slate-500">Saldo Awal Rekening Bank — {formatMonthLabel(selectedMonth)}</p>
           <p className="text-base num-amount font-bold text-slate-900 mt-0.5">{formatIDR(bankLedger.openingBalance)}</p>

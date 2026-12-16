@@ -5,19 +5,19 @@ setiap slice sebelum laporan final. Isi wajib: snapshot git, yang sedang
 berjalan, yang selesai, antrean, keputusan. Bila dokumen bertentangan dengan
 kode/`git status`, percaya kode lalu perbaiki dokumen ini pada slice yang sama.
 
-## Snapshot (2026-12-16, sesudah audit ponytail + deploy `4f06122` + update semua MD)
+## Snapshot (2026-12-16, sesudah guard layout anti-meluber)
 
-- HEAD ter-commit: `d6f742c`, `2afee78`, `fdf694d`, `08900d5`, `001a442`, `4f06122`, `f574f04` (docs deploy) + commit docs ini. Tidak pernah push.
-- Live: stamp `4f06122-1797396102262` — deploy hosting fix audit ponytail terverifikasi (`/version.json` + HTTP 200). Sebelumnya `2afee78` (NISN/impor, hosting+rules).
-- Working tree: bersih kecuali commit docs ini.
-- Verifikasi sesi ini (dijalankan ulang untuk sinkronisasi MD): `npm run lint` bersih; `npm test` **160/160**; emulator rules **123/123**; `npm run build` sukses; Playwright **29 passed + 4 skipped**.
+- HEAD ter-commit: `61df3df` (DESAIN) + commit slice layout ini. Tidak pernah push.
+- Live: stamp `4f06122-1797396102262` — slice layout BELUM ter-deploy (menunggu permintaan deploy).
+- Verifikasi slice ini: `npm run lint` bersih; `npm test` **161/161**; emulator rules **123/123**; Playwright **32 passed + 4 skipped** (build penuh jalan via webServer Playwright).
 
 ## Sedang berjalan
 
-Tidak ada. Fix audit `001a442` ter-deploy. Berikutnya antrean #1 (seed produksi).
+Tidak ada. Slice layout selesai ter-commit, belum deploy. Berikutnya antrean #1 (seed produksi).
 
 ## Selesai (terbaru dulu)
 
+- Fix layout anti-meluber: akar masalah terbukti dari pengukuran — ambang tabel↔kartu lama (`sm`/`lg`) mengabaikan sidebar 240px + padding shell (±370px), sehingga di tablet 1024px konten nyata ±654px dan semua tabel lists (transaksi, buku bank, rekonsiliasi, laporan TA, tagihan, kelayakan, panjar, anggaran, tutup buku, histori) harus digeser dengan kolom nominal terpotong di tepi. Ambang tiap tabel dinaikkan ke titik konten pertama muat penuh (`xl` untuk arus kas/panjar/histori#1, `min-[1400px]` tagihan/anggaran/tutup-buku#2, `min-[1600px]` kelayakan 1212px); kartu + `TableScrollHint` diselaraskan seambang. Dua overflow body @320 diperbaiki di sumbernya (select rekening bank `min-w-0` di `CashflowView`, footer kartu panjar `flex-wrap`). Label kartu ringkasan "Surplus / (Defisit) · Saldo Total" → "Surplus / (Defisit)". Dikunci guard baru `e2e/layout-overflow.spec.ts` (semua bagian × 320–1600: tanpa overflow body; ≥1024 tanpa tabel-terseret). Aturan ambang dicatat di DESAIN.md §5.6/§8.
 - `DESAIN.md` dibuat (docs): acuan layout proporsional project diadaptasi dari dokumen riset lampiran user — prinsip fluid/breakpoint-struktur, token nyata project (font self-hosted, primer `#0F3D73`, tabular global), shell aktual (Sidebar/header/main 1440), aturan lokal (slider tab di bawah `xl`, scroll hanya dalam container tabel), checklist QA dipetakan ke project Playwright yang ada (390/1024/1280), utang token dicatat jujur (§9). Ditautkan dari `KONTEKS.md`; hierarchy tetap kalah dari `AGENTS.md`.
 - Guard build App Check (T-5): `scripts/check-appcheck-key.mjs` berjalan pertama di `npm run build` dan menggagalkan build bila `VITE_APPCHECK_SITE_KEY` kosong di semua sumber (env proses, file .env*, `firebase-applet-config.json`) — menutup kerapuhan build bersih tanpa `.env.local` yang diam-diam ter-deploy tanpa App Check. Dikunci `appCheckGuard.test` (urutan sebelum `vite build` + exit 1). Runtime tidak berubah; tidak perlu deploy khusus (deploy berikutnya otomatis terjaga).
 - Domain site key App Check dilengkapi (konsol, 2026-12-16): `sikeu-maritim-kupang.firebaseapp.com` ditambahkan ke Domain list site key reCAPTCHA Enterprise (sebelumnya hanya `.web.app`) — akar penyebab *invalid requests* 10% pada metrik App Check. Kode aplikasi sudah benar (Enterprise + auto-refresh); perubahan domain berpropagasi ≤30 menit, tanpa deploy. Enforcement tetap monitor sampai metrik bersih (antrean #4).
@@ -45,6 +45,7 @@ Tidak ada. Fix audit `001a442` ter-deploy. Berikutnya antrean #1 (seed produksi)
 2. Audit ponytail #6: rules belum bisa menegakkan kompetensi-terdaftar di server (perlu ID `majors` berbasis nama) — tunda sampai dibutuhkan.
 3. Sisa HANDOFF nice-to-have #9 (nomor referensi terbakar bila transaksi gagal setelah claim) — tradeoff terdokumentasi, tanpa perubahan perilaku.
 4. Enforce App Check di Firebase Console — setelah metrik *invalid requests* bersih beberapa hari (mode monitor saja sampai saat itu).
+5. Tabel yang belum terukur guard layout: titipan `CadetDuesView:948`, tabel#2 `AuditView:422`, tabel di dalam modal pembayaran — seed/state saat ini tidak merendernya berisi, jadi ambangnya belum terverifikasi; ukur saat data yang merendernya ada.
 
 ## Keputusan tercatat
 

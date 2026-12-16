@@ -128,8 +128,8 @@ export function BudgetView() {
           </p>
         )}
 
-        <div className="hidden sm:block overflow-x-auto mt-4">
-          <TableScrollHint hideFrom="2xl" />
+        <div className="hidden min-[1400px]:block overflow-x-auto mt-4">
+          <TableScrollHint hideFrom="min1400" />
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
@@ -209,7 +209,7 @@ export function BudgetView() {
             </tbody>
           </table>
         </div>
-        <div className="sm:hidden space-y-2 mt-4">
+        <div className="min-[1400px]:hidden space-y-2 mt-4">
           {recap.budgetRows.map((row) => {
             const barWidth = Math.min(100, row.absorptionPercent);
             const statusColor =

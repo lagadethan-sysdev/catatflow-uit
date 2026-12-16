@@ -745,8 +745,8 @@ export function ClosingView() {
           </p>
         </div>
 
-        <div className="hidden sm:block overflow-x-auto">
-          <TableScrollHint hideFrom="lg" />
+        <div className="hidden xl:block overflow-x-auto">
+          <TableScrollHint hideFrom="xl" />
           <table className="w-full min-w-[560px] text-left border-collapse">
             <thead>
               <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
@@ -778,7 +778,7 @@ export function ClosingView() {
             </tbody>
           </table>
         </div>
-        <div className="sm:hidden space-y-2">
+        <div className="xl:hidden space-y-2">
           {fundBalances.map((f) => (
             <div key={f.fundId} className="rounded-lg border border-slate-200 bg-white p-3 min-w-0">
               <div className="flex items-start justify-between gap-2 min-w-0">
@@ -808,8 +808,8 @@ export function ClosingView() {
 
         </div>
 
-        <div className="hidden sm:block overflow-x-auto">
-          <TableScrollHint hideFrom="lg" />
+        <div className="hidden min-[1400px]:block overflow-x-auto">
+          <TableScrollHint hideFrom="min1400" />
           <table className="w-full min-w-[680px] text-left border-collapse">
             <thead>
               <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
@@ -896,7 +896,7 @@ export function ClosingView() {
             </tbody>
           </table>
         </div>
-        <div className="sm:hidden space-y-2">
+        <div className="min-[1400px]:hidden space-y-2">
           {sortedClosings.map((item) => {
             const totVar = item.cashVariance + item.bankVariance;
             return (
