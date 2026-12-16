@@ -277,7 +277,7 @@ export interface FundBalanceSummary {
 
 export interface Cadet {
   id: string;
-  nis: string;
+  nisn: string;
   fullName: string;
   classId?: string;
   className: string;

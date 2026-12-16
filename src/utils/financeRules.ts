@@ -1209,7 +1209,7 @@ export function buildWhatsAppBillingMessage(params: {
     const rem = getInvoiceRemaining(targetInvoice);
     lines = [
       `Yth. ${guardianSalutation},`,
-      `Orang Tua/Wali dari Taruna *${cadet.fullName}* (NIS: ${cadet.nis}, Kelas ${cadet.className})`,
+      `Orang Tua/Wali dari Taruna *${cadet.fullName}* (NISN: ${cadet.nisn}, Kelas ${cadet.className})`,
       '',
       `Dengan hormat, kami dari Bagian Keuangan *${SCHOOL_NAME}* menyampaikan pemberitahuan tagihan biaya pendidikan:`,
       `• Jenis Tagihan: ${targetInvoice.categoryName}`,
@@ -1248,7 +1248,7 @@ export function buildWhatsAppBillingMessage(params: {
 
     lines = [
       `Yth. ${guardianSalutation},`,
-      `Orang Tua/Wali dari Taruna *${cadet.fullName}* (NIS: ${cadet.nis}, Kelas ${cadet.className})`,
+      `Orang Tua/Wali dari Taruna *${cadet.fullName}* (NISN: ${cadet.nisn}, Kelas ${cadet.className})`,
       '',
       `Berikut kami sampaikan *Laporan Tunggakan Berkala* dari Bagian Keuangan *${SCHOOL_NAME}*:`,
       ...(detailLines.length > 0 ? detailLines : ['Tidak terdapat tunggakan aktif.']),
@@ -1304,7 +1304,7 @@ export function buildWhatsAppReceiptMessage(params: {
     `Tanggal: ${formatDateID(paymentDate || getTodayISO())}`,
     '',
     `Yth. ${guardianSalutation},`,
-    `Terima kasih, telah diterima pembayaran iuran untuk Taruna *${cadet.fullName}* (NIS: ${cadet.nis}, Kelas ${cadet.className}):`,
+    `Terima kasih, telah diterima pembayaran iuran untuk Taruna *${cadet.fullName}* (NISN: ${cadet.nisn}, Kelas ${cadet.className}):`,
     `• Jenis Iuran: ${invoice.categoryName} (${formatMonthLabel(invoice.periodMonth)})`,
     `• Tagihan Pokok: ${formatIDR(invoice.totalAmount)}`,
     ...(disc > 0
@@ -2090,7 +2090,7 @@ export function buildAnnualFeeInvoiceDrafts(
       drafts.push({
         cadetId: cadet.id,
         cadetName: cadet.fullName,
-        cadetNis: cadet.nis,
+        cadetNis: cadet.nisn,
         className: cadet.className,
         categoryId: cat.id,
         categoryName: cat.name,
@@ -2162,4 +2162,9 @@ export function chunkArray<T>(items: readonly T[], size: number): T[][] {
     chunks.push(items.slice(i, i + step));
   }
   return chunks;
+}
+
+/** NISN Dapodik: tepat 10 digit angka. */
+export function isValidNisn(nisn: string): boolean {
+  return /^[0-9]{10}$/.test(nisn.trim());
 }

@@ -64,7 +64,7 @@ export function CadetDuesPaymentCardModal({
               Kartu Pembayaran Taruna — {cadet.fullName}
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              NIS: <span className="font-mono">{cadet.nis}</span> · Kelas{' '}
+              NISN: <span className="font-mono">{cadet.nisn}</span> · Kelas{' '}
               <span className="font-mono">{cadet.className}</span> · {cadet.major} · Wali:{' '}
               {cadet.guardianName}
             </p>

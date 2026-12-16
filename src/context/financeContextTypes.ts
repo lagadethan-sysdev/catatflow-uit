@@ -33,6 +33,7 @@ import type { DataWindowState } from '../services/listenerWindow';
 import type { SeedBundle } from '../data/seedData';
 import type { Dispatch, SetStateAction } from 'react';
 import type { ParsedBankStatementDraft } from '../utils/financeRules';
+import type { CadetImportDraft } from '../utils/cadetImport';
 
 /**
  * `unregistered` = pengguna berhasil login Google tetapi TIDAK punya profil staf
@@ -89,7 +90,7 @@ export interface AddFundSourceInput {
 }
 
 export interface AddCadetInput {
-  nis: string;
+  nisn: string;
   fullName: string;
   classId?: string;
   className: string;
@@ -101,7 +102,7 @@ export interface AddCadetInput {
 }
 
 export interface UpdateCadetInput {
-  nis: string;
+  nisn: string;
   fullName: string;
   classId?: string;
   className: string;
@@ -270,6 +271,7 @@ export interface FinanceContextValue {
   renameMajor: (oldMajor: string, newMajor: string) => Promise<boolean>;
   addMajor: (name: string) => Promise<boolean>;
   addCadet: (input: AddCadetInput) => Promise<boolean>;
+  importCadets: (drafts: CadetImportDraft[]) => Promise<number>;
   updateCadet: (cadetId: string, input: UpdateCadetInput) => Promise<boolean>;
   deleteCadet: (cadetId: string) => Promise<boolean>;
   updateCadetStatus: (cadetId: string, status: CadetStatus) => Promise<boolean>;

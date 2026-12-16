@@ -34,6 +34,7 @@ import {
   evaluateCadetClearance,
   formatAcademicYearPeriod,
   isKnownMajor,
+  isValidNisn,
   formatCategorySchedule,
   formatDateID,
   formatIDR,
@@ -91,7 +92,7 @@ import {
 
 const baseCadet: Cadet = {
   id: 'cadet-1',
-  nis: '2024.0101',
+  nisn: '1234567890',
   fullName: 'Yohanes Bili',
   className: 'XI NKN-A',
   major: 'Nautika Kapal Niaga',
@@ -1248,8 +1249,8 @@ test('buildAnnualFeeInvoiceDrafts generates Sarpras/Komite/OSIS for active cadet
 
   const cadets: Cadet[] = [
     baseCadet,
-    { ...baseCadet, id: 'cadet-2', nis: '2024.0102', fullName: 'Maria Lopo', entryYear: 2025, status: 'aktif' },
-    { ...baseCadet, id: 'cadet-3', nis: '2023.0055', fullName: 'Rizal Neno', status: 'lulus' },
+    { ...baseCadet, id: 'cadet-2', nisn: '1234567891', fullName: 'Maria Lopo', entryYear: 2025, status: 'aktif' },
+    { ...baseCadet, id: 'cadet-3', nisn: '1234567892', fullName: 'Rizal Neno', status: 'lulus' },
   ];
 
   // cadet-1 already billed for Sarpras in Aug 2026 (within TA 2026/2027) and Komite in previous TA 2025/2026
@@ -1584,4 +1585,14 @@ test('chunkArray: memecah daftar jadi potongan <= ukuran, sisa di potongan terak
   assert.deepEqual(chunkArray([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
   assert.deepEqual(chunkArray([1, 2], 450), [[1, 2]]);
   assert.deepEqual(chunkArray(['a', 'b'], 0), [['a'], ['b']]);
+});
+
+test('isValidNisn: tepat 10 digit angka (format Dapodik)', () => {
+  assert.equal(isValidNisn('1234567890'), true);
+  assert.equal(isValidNisn(' 1234567890 '), true);
+  assert.equal(isValidNisn('123456789'), false);
+  assert.equal(isValidNisn('12345678901'), false);
+  assert.equal(isValidNisn('12345.67890'), false);
+  assert.equal(isValidNisn('123456789a'), false);
+  assert.equal(isValidNisn(''), false);
 });

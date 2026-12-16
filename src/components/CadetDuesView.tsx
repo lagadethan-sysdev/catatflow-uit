@@ -185,7 +185,7 @@ export function CadetDuesView() {
       if (
         q &&
         !c.fullName.toLowerCase().includes(q) &&
-        !c.nis.toLowerCase().includes(q) &&
+        !c.nisn.toLowerCase().includes(q) &&
         !c.className.toLowerCase().includes(q) &&
         !c.guardianName.toLowerCase().includes(q)
       ) {
@@ -637,7 +637,7 @@ export function CadetDuesView() {
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari nama taruna, NIS, kelas..."
+              placeholder="Cari nama taruna, NISN, kelas..."
               aria-label="Cari taruna atau tagihan"
               className="pl-9 pr-3 py-2 text-xs w-full bg-white border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
             />
@@ -973,7 +973,7 @@ export function CadetDuesView() {
                               >
                                 {cadet.fullName}
                               </button>
-                              <p className="text-[11px] text-slate-500 font-mono">{cadet.nis} · {cadet.className}</p>
+                              <p className="text-[11px] text-slate-500 font-mono">{cadet.nisn} · {cadet.className}</p>
                             </td>
                             <td className="py-2 px-2.5 font-medium text-slate-900">
                               {categoryMap.get(c.categoryId)?.name ?? c.categoryId}
@@ -1016,7 +1016,7 @@ export function CadetDuesView() {
                             <button type="button" onClick={() => setPaymentCardCadetId(cadet.id)} className="font-semibold text-xs text-slate-900 hover:text-[#0F3D73] text-left">
                               {cadet.fullName}
                             </button>
-                            <p className="text-[11px] text-slate-500">{cadet.nis} · {cadet.className}</p>
+                            <p className="text-[11px] text-slate-500">{cadet.nisn} · {cadet.className}</p>
                             <p className="text-[11px] text-slate-500">{categoryMap.get(c.categoryId)?.name ?? c.categoryId}</p>
                           </div>
                           <p className="num-amount text-sm font-bold text-amber-700 whitespace-nowrap">{formatIDR(c.balance)}</p>
@@ -1080,7 +1080,7 @@ export function CadetDuesView() {
                           </span>
                         )}
                         <p className="text-xs text-slate-500 mt-0.5">
-                          <span className="font-mono">{cadet.nis}</span> · {cadet.major}
+                          <span className="font-mono">{cadet.nisn}</span> · {cadet.major}
                         </p>
                       </td>
                       <td className="py-3 px-2.5 text-xs font-mono font-medium text-slate-700 whitespace-nowrap">
@@ -1214,7 +1214,7 @@ export function CadetDuesView() {
                         </p>
                       )}
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        <span className="font-mono">{cadet.nis}</span> · {cadet.className} · {cadet.major}
+                        <span className="font-mono">{cadet.nisn}</span> · {cadet.className} · {cadet.major}
                       </p>
                       <p className="text-[11px] text-slate-500">{cadet.guardianName}</p>
                     </div>

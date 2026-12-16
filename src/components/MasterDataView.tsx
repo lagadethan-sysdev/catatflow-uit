@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Building2, Pencil, Plus, Search, Trash2, UserPlus, X } from 'lucide-react';
+import { Building2, Download, Pencil, Plus, Search, Trash2, Upload, UserPlus, X } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import {
   Cadet,
@@ -12,6 +12,12 @@ import {
 } from '../types/finance';
 import { maskPhoneNumber } from '../utils/crypto';
 import { canPerformAction, effectiveMajorNames } from '../utils/financeRules';
+import {
+  buildCadetImportTemplate,
+  parseCadetCsv,
+  validateCadetImport,
+  type CadetImportResult,
+} from '../utils/cadetImport';
 import { TableScrollHint } from './TableScrollHint';
 
 const STATUS_LABELS: Record<CadetStatus, string> = {
@@ -37,6 +43,7 @@ export function MasterDataView() {
     renameMajor,
     addMajor,
     addCadet,
+    importCadets,
     updateCadet,
     deleteCadet,
   } = useFinance();
@@ -48,7 +55,7 @@ export function MasterDataView() {
   // Cadet modal state (Add / Edit)
   const [showCadetModal, setShowCadetModal] = useState(false);
   const [editingCadet, setEditingCadet] = useState<Cadet | null>(null);
-  const [cNis, setCNis] = useState('');
+  const [cNisn, setCNisn] = useState('');
   const [cEntryYear, setCEntryYear] = useState(String(new Date().getFullYear()));
   const [cName, setCName] = useState('');
   const [cClassId, setCClassId] = useState('');
@@ -56,6 +63,12 @@ export function MasterDataView() {
   const [cGuardian, setCGuardian] = useState('');
   const [cPhone, setCPhone] = useState('');
   const [cStatus, setCStatus] = useState<CadetStatus>('aktif');
+
+  // Import massal taruna dari CSV
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [importText, setImportText] = useState('');
+  const [importResult, setImportResult] = useState<CadetImportResult | null>(null);
+  const [importing, setImporting] = useState(false);
 
   // Class modal state (Add / Edit)
   const [showClassModal, setShowClassModal] = useState(false);
@@ -102,7 +115,7 @@ export function MasterDataView() {
         if (
           q &&
           !c.fullName.toLowerCase().includes(q) &&
-          !c.nis.toLowerCase().includes(q) &&
+          !c.nisn.toLowerCase().includes(q) &&
           !c.className.toLowerCase().includes(q) &&
           !c.major.toLowerCase().includes(q) &&
           !c.guardianName.toLowerCase().includes(q)
@@ -173,7 +186,7 @@ export function MasterDataView() {
   const openAddCadetModal = () => {
     const defaultClass = activeClasses[0] ?? classes[0];
     setEditingCadet(null);
-    setCNis('');
+    setCNisn('');
     setCEntryYear(String(new Date().getFullYear()));
     setCName('');
     setCClassId(defaultClass?.id ?? '');
@@ -189,7 +202,7 @@ export function MasterDataView() {
       classes.find((cls) => cls.id === cadet.classId) ??
       classes.find((cls) => cls.name === cadet.className);
     setEditingCadet(cadet);
-    setCNis(cadet.nis);
+    setCNisn(cadet.nisn);
     setCEntryYear(cadet.entryYear ? String(cadet.entryYear) : '');
     setCName(cadet.fullName);
     setCClassId(matchedClass?.id ?? '');
@@ -208,6 +221,45 @@ export function MasterDataView() {
     }
   };
 
+  const runImportCheck = (text: string) => {
+    setImportText(text);
+    if (!text.trim()) {
+      setImportResult(null);
+      return;
+    }
+    const existingNisns = new Set(cadets.map((c) => c.nisn));
+    setImportResult(validateCadetImport(parseCadetCsv(text), classes, existingNisns));
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    runImportCheck(await file.text());
+  };
+
+  const handleDownloadTemplate = () => {
+    const blob = new Blob([buildCadetImportTemplate()], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'template-impor-taruna.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleConfirmImport = async () => {
+    if (!importResult || importResult.valid.length === 0 || importing) return;
+    setImporting(true);
+    const count = await importCadets(importResult.valid);
+    setImporting(false);
+    if (count > 0) {
+      setShowImportModal(false);
+      setImportText('');
+      setImportResult(null);
+    }
+  };
+
   const handleCadetSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const entryYear = Number(cEntryYear);
@@ -218,7 +270,7 @@ export function MasterDataView() {
 
     const ok = editingCadet
       ? await updateCadet(editingCadet.id, {
-          nis: cNis,
+          nisn: cNisn,
           fullName: cName,
           classId: resolvedClassId,
           className: resolvedClassName,
@@ -229,7 +281,7 @@ export function MasterDataView() {
           status: cStatus,
         })
       : await addCadet({
-          nis: cNis,
+          nisn: cNisn,
           fullName: cName,
           classId: resolvedClassId,
           className: resolvedClassName,
@@ -377,6 +429,15 @@ export function MasterDataView() {
 
           <div className="flex flex-wrap items-center gap-2">
             {canManageMaster && subTab === 'taruna' && (
+              <>
+              <button
+                type="button"
+                onClick={() => setShowImportModal(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Upload className="w-4 h-4" aria-hidden="true" />
+                Impor Massal
+              </button>
               <button
                 type="button"
                 onClick={openAddCadetModal}
@@ -385,6 +446,7 @@ export function MasterDataView() {
                 <UserPlus className="w-4 h-4" aria-hidden="true" />
                 Tambah Taruna
               </button>
+              </>
             )}
             {canManageMaster && subTab === 'kelas' && (
               <button
@@ -422,7 +484,7 @@ export function MasterDataView() {
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={
                 subTab === 'taruna'
-                  ? 'Cari nama taruna, NIS, kelas...'
+                  ? 'Cari nama taruna, NISN, kelas...'
                   : subTab === 'kompetensi'
                     ? 'Cari kompetensi keahlian...'
                     : 'Cari nama kelas, wali kelas...'
@@ -454,7 +516,7 @@ export function MasterDataView() {
                   <tr key={cadet.id} className="hover:bg-slate-50/70">
                     <td className="py-3 px-2.5">
                       <p className="font-semibold text-slate-900 leading-snug">{cadet.fullName}</p>
-                      <p className="text-xs font-mono text-slate-500 mt-0.5">{cadet.nis}</p>
+                      <p className="text-xs font-mono text-slate-500 mt-0.5">{cadet.nisn}</p>
                     </td>
                     <td className="py-3 px-2.5 text-xs font-mono font-medium text-slate-800 whitespace-nowrap">
                       {cadet.className}
@@ -714,21 +776,21 @@ export function MasterDataView() {
             <form onSubmit={handleCadetSubmit} className="mt-4 space-y-3.5">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="mc-nis" className="block text-xs font-semibold text-slate-700 mb-1">
-                    NIS Taruna
+                  <label htmlFor="mc-nisn" className="block text-xs font-semibold text-slate-700 mb-1">
+                    NISN Taruna
                   </label>
                   <input
-                    id="mc-nis"
+                    id="mc-nisn"
                     required
-                    value={cNis}
-                    onChange={(e) => setCNis(e.target.value)}
-                    placeholder="2026.3001"
+                    value={cNisn}
+                    onChange={(e) => setCNisn(e.target.value)}
+                    placeholder="1234567890"
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono"
                   />
                 </div>
                 <div>
                   <label htmlFor="mc-class" className="block text-xs font-semibold text-slate-700 mb-1">
-                    Kelas (Master Data)
+                    Kelas
                   </label>
                   <select
                     id="mc-class"
@@ -816,7 +878,7 @@ export function MasterDataView() {
               </div>
               <div>
                 <label htmlFor="mc-phone" className="block text-xs font-semibold text-slate-700 mb-1">
-                  Nomor WhatsApp Wali (hanya Admin, Bendahara & Staf TU)
+                  Nomor WhatsApp Wali
                 </label>
                 <input
                   id="mc-phone"
@@ -847,6 +909,98 @@ export function MasterDataView() {
       )}
 
       {/* Add / Edit Class Modal */}
+      {showImportModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-import-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50"
+        >
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-200">
+              <h3 id="modal-import-title" className="text-base font-bold text-slate-900">
+                Impor Massal Taruna (CSV)
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowImportModal(false)}
+                aria-label="Tutup dialog impor massal"
+                className="p-1 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+            <p className="mt-3 text-xs text-slate-600 leading-relaxed">
+              Kolom wajib: <strong>NISN</strong> (10 digit), <strong>Nama</strong>, <strong>Kelas</strong> (harus sudah ada di tab Kelas), <strong>Wali</strong>.
+              Opsional: Tahun Masuk, No WhatsApp Wali. Baris bermasalah ditolak dan dilaporkan di bawah —
+              baris valid tetap bisa diimpor.
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleDownloadTemplate}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
+              >
+                <Download className="w-4 h-4" aria-hidden="true" />
+                Unduh Template CSV
+              </button>
+              <label className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer">
+                <Upload className="w-4 h-4" aria-hidden="true" />
+                Pilih File CSV
+                <input type="file" accept=".csv,text/csv" className="hidden" onChange={handleImportFile} />
+              </label>
+            </div>
+            <label htmlFor="import-csv-text" className="block text-xs font-semibold text-slate-700 mt-4 mb-1">
+              Atau tempel isi CSV di sini
+            </label>
+            <textarea
+              id="import-csv-text"
+              value={importText}
+              onChange={(e) => runImportCheck(e.target.value)}
+              rows={6}
+              placeholder={'NISN,Nama,Kelas,Tahun Masuk,Wali,No WhatsApp Wali\n1234567890,Nama Taruna,XII NKN-A,2024,Nama Wali,081234567890'}
+              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg font-mono"
+            />
+            {importResult && (
+              <div className="mt-3 space-y-2">
+                <p className="text-xs text-slate-700">
+                  Total baris: <strong>{importResult.total}</strong> · Valid:{' '}
+                  <strong className="text-emerald-700">{importResult.valid.length}</strong> · Bermasalah:{' '}
+                  <strong className="text-rose-700">{importResult.errors.length}</strong>
+                </p>
+                {importResult.errors.length > 0 && (
+                  <ul className="max-h-36 overflow-y-auto text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 space-y-1">
+                    {importResult.errors.slice(0, 20).map((err) => (
+                      <li key={`${err.line}-${err.message}`}>Baris {err.line}: {err.message}</li>
+                    ))}
+                    {importResult.errors.length > 20 && (
+                      <li>…dan {importResult.errors.length - 20} masalah lain.</li>
+                    )}
+                  </ul>
+                )}
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-4 mt-4 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setShowImportModal(false)}
+                className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmImport}
+                disabled={!importResult || importResult.valid.length === 0 || importing}
+                className="px-4 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#142F54] rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {importing ? 'Mengimpor…' : `Impor ${importResult?.valid.length ?? 0} Taruna`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {showClassModal && (
         <div
           role="dialog"

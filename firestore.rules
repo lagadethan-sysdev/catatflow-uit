@@ -259,9 +259,9 @@ service cloud.firestore {
     function isValidCadet(data) {
       // TEMUAN K-2: `guardianPhoneEnc` sudah dihapus dari dokumen `cadets`.
       // Nomor wali hidup di koleksi `cadetContacts` (lihat isValidCadetContact).
-      return data.keys().hasAll(['nis', 'fullName', 'className', 'major', 'guardianName', 'status', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['nis', 'fullName', 'classId', 'className', 'major', 'guardianName', 'entryYear', 'status', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
-        data.nis is string && data.nis.size() >= 4 && data.nis.size() <= 30 && data.nis.matches('^[a-zA-Z0-9.\\-]+$') &&
+      return data.keys().hasAll(['nisn', 'fullName', 'className', 'major', 'guardianName', 'status', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['nisn', 'fullName', 'classId', 'className', 'major', 'guardianName', 'entryYear', 'status', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.nisn is string && data.nisn.matches('^[0-9]{10}$') &&
         data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
         (!('classId' in data) || (data.classId is string && data.classId.size() <= 128)) &&
         data.className is string && data.className.size() >= 2 && data.className.size() <= 30 &&
@@ -804,7 +804,7 @@ service cloud.firestore {
             incoming().createdBy == existing().createdBy &&
             incoming().createdAt == existing().createdAt &&
             incoming().updatedAt == request.time &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['nis', 'fullName', 'classId', 'className', 'major', 'guardianName', 'entryYear', 'status', 'updatedAt'])) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['nisn', 'fullName', 'classId', 'className', 'major', 'guardianName', 'entryYear', 'status', 'updatedAt'])) ||
           // Jalur ganti nama kompetensi: hanya menyentuh `major` + `updatedAt`.
           (incoming().diff(existing()).affectedKeys().hasOnly(['major', 'updatedAt']) &&
             incoming().major is string && incoming().major.size() >= 2 && incoming().major.size() <= 60 &&

@@ -47,8 +47,10 @@ import {
   getTodayISO,
   isCadetFeeCategory,
   isKnownMajor,
+  isValidNisn,
 } from '../utils/financeRules';
 import { SeedBundle } from '../data/seedData';
+import type { CadetImportDraft } from '../utils/cadetImport';
 import {
   AddCadetInput,
   AddCategoryInput,
@@ -1327,7 +1329,7 @@ export function useMasterDataMutations({
         notifyError('Akses ditolak: hanya Admin Sistem yang berwenang mengelola master data taruna.');
         return false;
       }
-      const nis = input.nis.trim().slice(0, 30);
+      const nisn = input.nisn.trim().slice(0, 30);
       const fullName = input.fullName.trim().slice(0, 100);
       const selectedClass = input.classId ? classes.find((c) => c.id === input.classId) : undefined;
       const classId = selectedClass?.id ?? (input.classId?.trim() || '');
@@ -1338,8 +1340,12 @@ export function useMasterDataMutations({
       const guardianPhone = input.guardianPhone.trim();
       const normalizedPhone = normalizeGuardianPhone(guardianPhone);
 
-      if (nis.length < 4 || fullName.length < 2 || className.length < 2 || guardianName.length < 2 || !Number.isInteger(entryYear) || entryYear < 2000 || entryYear > 2100 || !isValidGuardianPhone(normalizedPhone)) {
-        notifyError('Lengkapi NIS, Nama Taruna, Kelas, Wali Murid, Tahun Masuk (2000–2100), dan No. WhatsApp yang valid (8–20 digit).');
+      if (!isValidNisn(nisn) || fullName.length < 2 || className.length < 2 || guardianName.length < 2 || !Number.isInteger(entryYear) || entryYear < 2000 || entryYear > 2100 || !isValidGuardianPhone(normalizedPhone)) {
+        notifyError('Lengkapi NISN (10 digit angka), Nama Taruna, Kelas, Wali Murid, Tahun Masuk (2000–2100), dan No. WhatsApp yang valid (8–20 digit).');
+        return false;
+      }
+      if (cadets.some((c) => c.nisn === nisn)) {
+        notifyError(`NISN ${nisn} sudah terdaftar untuk taruna lain.`);
         return false;
       }
 
@@ -1348,7 +1354,7 @@ export function useMasterDataMutations({
 
       const newCadet: Cadet = {
         id,
-        nis,
+        nisn,
         fullName,
         classId,
         className,
@@ -1367,7 +1373,7 @@ export function useMasterDataMutations({
         action: 'kelola_taruna',
         entityType: 'cadet',
         entityId: id,
-        summary: `Mendaftarkan Taruna ${fullName} (NIS ${nis}, Kelas ${className}); kontak wali disimpan terpisah di cadetContacts`,
+        summary: `Mendaftarkan Taruna ${fullName} (NISN ${nisn}, Kelas ${className}); kontak wali disimpan terpisah di cadetContacts`,
         amount: 0,
       };
       if (mode === 'cloud') {
@@ -1394,7 +1400,7 @@ export function useMasterDataMutations({
         const nextCadets = [newCadet, ...cadets];
         await commitDemoAudit({
           ...auditSpec,
-          summary: `Mendaftarkan Taruna ${fullName} (NIS ${nis}, Kelas ${className}); kontak wali disimpan di koleksi terpisah`,
+          summary: `Mendaftarkan Taruna ${fullName} (NISN ${nisn}, Kelas ${className}); kontak wali disimpan di koleksi terpisah`,
           persist: { cadets: nextCadets },
           apply: () => setCadets(nextCadets),
         });
@@ -1404,6 +1410,110 @@ export function useMasterDataMutations({
       return true;
     },
     [currentUser, classes, mode, cadets, commitCloudAudit, commitDemoAudit, notify, notifyError]
+  );
+
+  /**
+   * Impor massal taruna dari CSV terverifikasi UI (`validateCadetImport`).
+   * Divalidasi ulang di sini (NISN 10 digit + duplikat) agar pemanggil lain
+   * tidak bisa melewati gerbang. Cloud: batch per 450 tulisan, satu entri
+   * audit per batch; kegagalan di tengah jalan berhenti dan melaporkan
+   * jumlah yang sudah masuk. Demo: satu entri audit lokal.
+   */
+  const importCadets = useCallback(
+    async (drafts: CadetImportDraft[]): Promise<number> => {
+      if (!currentUser || !canPerformAction(currentUser.role, 'manage_master_data')) {
+        notifyError('Akses ditolak: hanya Admin Sistem yang berwenang mengimpor master data taruna.');
+        return 0;
+      }
+      if (drafts.length === 0) return 0;
+      const seen = new Set<string>();
+      const offender = drafts.find((d) => {
+        if (!isValidNisn(d.nisn) || seen.has(d.nisn) || cadets.some((c) => c.nisn === d.nisn)) return true;
+        seen.add(d.nisn);
+        return false;
+      });
+      if (offender) {
+        notifyError(`Impor dibatalkan: NISN ${offender.nisn} tidak valid (10 digit) atau sudah terdaftar.`);
+        return 0;
+      }
+
+      const nowIso = new Date().toISOString();
+      const newCadets: Cadet[] = drafts.map((draft) => ({
+        id: makeDocId('cadet'),
+        nisn: draft.nisn,
+        fullName: draft.fullName,
+        classId: draft.classId,
+        className: draft.className,
+        major: draft.major,
+        guardianName: draft.guardianName,
+        guardianPhonePlain: draft.guardianPhone,
+        ...(draft.entryYear !== undefined ? { entryYear: draft.entryYear } : {}),
+        status: 'aktif',
+        schoolId: SCHOOL_ID,
+        createdBy: currentUser.uid,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      }));
+
+      if (mode === 'demo') {
+        const nextCadets = [...newCadets, ...cadets];
+        await commitDemoAudit({
+          action: 'kelola_taruna',
+          entityType: 'cadet',
+          entityId: newCadets[0].id,
+          summary: `Impor massal ${newCadets.length} taruna dari CSV`,
+          amount: 0,
+          persist: { cadets: nextCadets },
+          apply: () => setCadets(nextCadets),
+        });
+        notify(`Impor massal berhasil: ${newCadets.length} taruna ditambahkan.`);
+        return newCadets.length;
+      }
+
+      const chunks = chunkArray(newCadets, 450);
+      let imported = 0;
+      try {
+        for (let i = 0; i < chunks.length; i += 1) {
+          const chunk = chunks[i];
+          const batch = writeBatch(db);
+          for (const cadet of chunk) {
+            const { id: _id, guardianPhonePlain: plain, ...payload } = cadet;
+            batch.set(doc(db, 'cadets', cadet.id), {
+              ...payload,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            if (plain) {
+              batch.set(doc(db, CADET_CONTACT_COLLECTION, cadet.id), {
+                ...buildCadetContactDoc(plain, currentUser.uid),
+                updatedAt: serverTimestamp(),
+              });
+            }
+          }
+          const entry = await buildAuditLogEntry(
+            currentUser,
+            'kelola_taruna',
+            'cadet',
+            chunk[0].id,
+            `Impor massal taruna: ${chunk.length} data (batch ${i + 1}/${chunks.length})`,
+            0
+          );
+          stageAuditLog(batch, entry);
+          await batch.commit();
+          imported += chunk.length;
+        }
+      } catch (err) {
+        rollbackAuditChainHead();
+        handleFirestoreError(err, OperationType.CREATE, 'cadets');
+        if (imported > 0) {
+          notify(`Impor parsial: ${imported} dari ${newCadets.length} taruna berhasil masuk sebelum gagal.`);
+        }
+        return imported;
+      }
+      notify(`Impor massal berhasil: ${imported} taruna ditambahkan.`);
+      return imported;
+    },
+    [currentUser, mode, cadets, commitDemoAudit, notify, notifyError]
   );
 
   const updateCadet = useCallback(
@@ -1425,7 +1535,7 @@ export function useMasterDataMutations({
         }
       }
 
-      const nis = input.nis.trim().slice(0, 30);
+      const nisn = input.nisn.trim().slice(0, 30);
       const fullName = input.fullName.trim().slice(0, 100);
       const selectedClass = input.classId ? classes.find((c) => c.id === input.classId) : undefined;
       const classId = selectedClass?.id ?? (input.classId?.trim() || existingCadet.classId || '');
@@ -1435,8 +1545,12 @@ export function useMasterDataMutations({
       const entryYear = Number(input.entryYear);
       const newPhone = input.guardianPhone?.trim() || '';
 
-      if (nis.length < 4 || fullName.length < 2 || className.length < 2 || guardianName.length < 2 || !Number.isInteger(entryYear) || entryYear < 2000 || entryYear > 2100) {
-        notifyError('Lengkapi NIS, Nama Taruna, Kelas, Nama Wali Murid, dan Tahun Masuk (2000–2100) dengan benar.');
+      if (!isValidNisn(nisn) || fullName.length < 2 || className.length < 2 || guardianName.length < 2 || !Number.isInteger(entryYear) || entryYear < 2000 || entryYear > 2100) {
+        notifyError('Lengkapi NISN (10 digit angka), Nama Taruna, Kelas, Nama Wali Murid, dan Tahun Masuk (2000–2100) dengan benar.');
+        return false;
+      }
+      if (cadets.some((c) => c.id !== cadetId && c.nisn === nisn)) {
+        notifyError(`NISN ${nisn} sudah terdaftar untuk taruna lain.`);
         return false;
       }
 
@@ -1457,7 +1571,7 @@ export function useMasterDataMutations({
         action: 'kelola_taruna',
         entityType: 'cadet',
         entityId: cadetId,
-        summary: `Memperbarui master data Taruna ${fullName} (NIS ${nis}, Kelas ${className})`,
+        summary: `Memperbarui master data Taruna ${fullName} (NISN ${nisn}, Kelas ${className})`,
         amount: 0,
       };
       if (mode === 'cloud') {
@@ -1468,7 +1582,7 @@ export function useMasterDataMutations({
           ...auditSpec,
           writes: (batch) => {
             batch.update(doc(db, 'cadets', cadetId), {
-              nis,
+              nisn,
               fullName,
               classId,
               className,
@@ -1496,7 +1610,7 @@ export function useMasterDataMutations({
           c.id === cadetId
             ? {
                 ...c,
-                nis,
+                nisn,
                 fullName,
                 classId,
                 className,
@@ -1541,7 +1655,7 @@ export function useMasterDataMutations({
         action: 'kelola_taruna',
         entityType: 'cadet',
         entityId: cadetId,
-        summary: `Menghapus master data Taruna ${target.fullName} (NIS ${target.nis})`,
+        summary: `Menghapus master data Taruna ${target.fullName} (NISN ${target.nisn})`,
         amount: 0,
       };
       if (mode === 'cloud') {
@@ -1625,5 +1739,5 @@ export function useMasterDataMutations({
     [currentUser, cadets, invoices, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
-  return { updateStandardCadetCohortAmount, addCategory, updateCategory, toggleCategoryActive, deleteCategory, syncStandardCadetFeeCategories, addFundSource, updateFundSourceDetails, updateFundSourceOpeningBalance, toggleFundSourceActive, deleteFundSource, addClass, updateClass, toggleClassActive, deleteClass, renameMajor, addMajor, addCadet, updateCadet, deleteCadet, updateCadetStatus };
+  return { updateStandardCadetCohortAmount, addCategory, updateCategory, toggleCategoryActive, deleteCategory, syncStandardCadetFeeCategories, addFundSource, updateFundSourceDetails, updateFundSourceOpeningBalance, toggleFundSourceActive, deleteFundSource, addClass, updateClass, toggleClassActive, deleteClass, renameMajor, addMajor, addCadet, importCadets, updateCadet, deleteCadet, updateCadetStatus };
 }

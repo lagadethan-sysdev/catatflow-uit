@@ -321,7 +321,7 @@ export async function exportArrearsReportPDF(
           })
           .join('; ') || 'Lunas';
       return {
-        nis: cadet.nis,
+        nisn: cadet.nisn,
         name: cadet.fullName,
         className: cadet.className,
         guardian: cadet.guardianName,
@@ -342,7 +342,7 @@ export async function exportArrearsReportPDF(
     bodyStyles: { fontSize: 7.5 },
     head: [
       [
-        'NIS',
+        'NISN',
         'Nama Taruna',
         'Kelas',
         'Wali Murid',
@@ -353,7 +353,7 @@ export async function exportArrearsReportPDF(
       ],
     ],
     body: rows.map((r) => [
-      r.nis,
+      r.nisn,
       r.name,
       r.className,
       r.guardian,
@@ -395,7 +395,7 @@ export async function exportPaymentReceiptPDF(params: {
   const remaining = getInvoiceRemaining(invoice);
 
   const bodyRows: string[][] = [
-    ['Nama Taruna / NIS', `${invoice.cadetName} (${invoice.cadetNis})`],
+    ['Nama Taruna / NISN', `${invoice.cadetName} (${invoice.cadetNis})`],
     ['Kelas / Jurusan', `${invoice.className}${cadet ? ` · ${cadet.major}` : ''}`],
     ['Nama Wali Murid', cadet?.guardianName ?? '-'],
     ['Jenis Iuran & Periode', `${invoice.categoryName} (${formatMonthLabel(invoice.periodMonth)})`],
@@ -722,7 +722,7 @@ export async function exportCadetPaymentCardPDF(
     theme: 'grid',
     bodyStyles: { fontSize: 8.5 },
     body: [
-      ['Nama Taruna', cadet.fullName, 'NIS', cadet.nis],
+      ['Nama Taruna', cadet.fullName, 'NISN', cadet.nisn],
       ['Kelas', cadet.className, 'Jurusan', cadet.major],
       ['Orang Tua / Wali', cadet.guardianName, 'Status Kelayakan', clearance.statusLabel],
       ['Total Tagihan Bersih', formatIDR(clearance.totalBilled), 'Total Beasiswa/Keringanan', formatIDR(clearance.totalDiscount)],
@@ -795,7 +795,7 @@ export async function exportCadetPaymentCardPDF(
 
   const finalY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 190;
   renderSignatureBlock(doc, finalY, signerName);
-  doc.save(`Kartu_Pembayaran_${cadet.nis}_${cadet.fullName.replace(/\s+/g, '_')}.pdf`);
+  doc.save(`Kartu_Pembayaran_${cadet.nisn}_${cadet.fullName.replace(/\s+/g, '_')}.pdf`);
 }
 
 export async function exportClearanceCertificatePDF(
@@ -827,7 +827,7 @@ export async function exportClearanceCertificatePDF(
     bodyStyles: { fontSize: 10, cellPadding: 2.5 },
     body: [
       ['Nama Taruna', `: ${cadet.fullName}`],
-      ['NIS', `: ${cadet.nis}`],
+      ['NISN', `: ${cadet.nisn}`],
       ['Kelas / Kompetensi Keahlian', `: ${cadet.className} / ${cadet.major}`],
       ['Nama Orang Tua / Wali', `: ${cadet.guardianName}`],
       ['Total Tunggakan Aktif', `: ${formatIDR(clearance.totalArrears)}`],
@@ -850,7 +850,7 @@ export async function exportClearanceCertificatePDF(
   doc.text(split, 14, afterTable + 8);
 
   renderSignatureBlock(doc, afterTable + 24, signerName);
-  doc.save(`Surat_Kelayakan_${purpose.replace(/\s+/g, '_')}_${cadet.nis}.pdf`);
+  doc.save(`Surat_Kelayakan_${purpose.replace(/\s+/g, '_')}_${cadet.nisn}.pdf`);
 }
 
 export async function exportWeeklyBankReconciliationPDF(

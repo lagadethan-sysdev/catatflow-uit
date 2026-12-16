@@ -371,7 +371,7 @@ export async function buildInitialSeedData(actorUid = 'demo-admin'): Promise<See
   const rawCadets: Array<Omit<Cadet, 'guardianPhonePlain'> & { phone: string }> = [
     {
       id: 'cadet-01',
-      nis: '2024.1001',
+      nisn: '9800000001',
       fullName: 'Yohanes Gabriel Bili',
       classId: 'cls-xii-nkn-a',
       className: 'XII NKN-A',
@@ -387,7 +387,7 @@ export async function buildInitialSeedData(actorUid = 'demo-admin'): Promise<See
     },
     {
       id: 'cadet-02',
-      nis: '2024.1002',
+      nisn: '9800000002',
       fullName: 'Maria Oktaviani Neno',
       classId: 'cls-xii-nkn-a',
       className: 'XII NKN-A',
@@ -403,7 +403,7 @@ export async function buildInitialSeedData(actorUid = 'demo-admin'): Promise<See
     },
     {
       id: 'cadet-03',
-      nis: '2024.1003',
+      nisn: '9800000003',
       fullName: 'Daud Samuel Koa',
       classId: 'cls-xii-tkn-a',
       className: 'XII TKN-A',
@@ -419,7 +419,7 @@ export async function buildInitialSeedData(actorUid = 'demo-admin'): Promise<See
     },
     {
       id: 'cadet-04',
-      nis: '2025.2004',
+      nisn: '9800000004',
       fullName: 'Rizaldy Putra Mauk',
       classId: 'cls-xi-nkn-b',
       className: 'XI NKN-B',
@@ -435,7 +435,7 @@ export async function buildInitialSeedData(actorUid = 'demo-admin'): Promise<See
     },
     {
       id: 'cadet-05',
-      nis: '2025.2005',
+      nisn: '9800000005',
       fullName: 'Fransiskus Xaverius Tefa',
       classId: 'cls-xi-tkn-a',
       className: 'XI TKN-A',
@@ -451,7 +451,7 @@ export async function buildInitialSeedData(actorUid = 'demo-admin'): Promise<See
     },
     {
       id: 'cadet-06',
-      nis: '2025.2006',
+      nisn: '9800000006',
       fullName: 'Aurelia Cinta Lay',
       classId: 'cls-xi-ap-a',
       className: 'XI AP-A',

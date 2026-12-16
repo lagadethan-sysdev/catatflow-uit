@@ -267,7 +267,7 @@ export function useFinanceData({
             const d = docSnap.data();
             return {
               id: docSnap.id,
-              nis: String(d.nis ?? ''),
+              nisn: String(d.nisn ?? ''),
               fullName: String(d.fullName ?? ''),
               classId: String(d.classId ?? ''),
               className: String(d.className ?? ''),

@@ -204,3 +204,12 @@ test('gate kompetensi: addClass & updateClass wajib menolak major tak terdaftar'
     );
   }
 });
+
+test('importCadets: NISN divalidasi ulang, batch di-chunk, cloud beraudit per batch', () => {
+  const block = blocks.find((b) => b.name === 'importCadets');
+  assert.ok(block, 'Fungsi importCadets harus tetap ada.');
+  assert.match(block.body, /isValidNisn\(d\.nisn\)/, 'Impor wajib menolak NISN bukan 10 digit di server/layer mutasi.');
+  assert.match(block.body, /chunkArray\(newCadets, 450\)/, 'Impor massal wajib memotong batch (batas 500 tulis Firestore).');
+  assert.match(block.body, /buildAuditLogEntry\(/, 'Setiap batch impor cloud wajib membangun entri audit.');
+  assert.match(block.body, /stageAuditLog\(batch, entry\)/, 'Entri audit impor wajib distaging ke batch yang sama.');
+});

@@ -647,7 +647,7 @@ function fundSourceDocFixed(createdBy = adminUid) {
 
 function cadetDocFixed(createdBy = adminUid) {
   return {
-    nis: '12345',
+    nisn: '1234567890',
     fullName: 'Taruna Uji',
     className: 'XII-1',
     major: 'Nautika Kapal Niaga',
@@ -1008,12 +1008,12 @@ test('Master data: legacy cadet without entry year DITERIMA, invalid supplied ye
   await seedUser(adminUid, adminEmail, 'admin', 'Admin Uji');
   const db = verified(adminUid, adminEmail).firestore();
   await assertSucceeds(setDoc(doc(db, 'cadets', 'cadet-legacy-year'), {
-    nis: '12346', fullName: 'Legacy Tahun', className: 'XII-1', major: 'Nautika Kapal Niaga',
+    nisn: '1234567891', fullName: 'Legacy Tahun', className: 'XII-1', major: 'Nautika Kapal Niaga',
     guardianName: 'Wali Uji', status: 'aktif', schoolId: SCHOOL_ID, createdBy: adminUid,
     createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
   }));
   await assertFails(setDoc(doc(db, 'cadets', 'cadet-tahun-invalid'), {
-    nis: '12347', fullName: 'Tahun Invalid', className: 'XII-1', major: 'Nautika Kapal Niaga',
+    nisn: '1234567892', fullName: 'Tahun Invalid', className: 'XII-1', major: 'Nautika Kapal Niaga',
     guardianName: 'Wali Uji', entryYear: '2024', status: 'aktif', schoolId: SCHOOL_ID,
     createdBy: adminUid, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
   }));
@@ -1023,7 +1023,7 @@ test('Tarif cohort: nilai tahun masuk bukan integer DITOLAK', async () => {
   await seedUser(adminUid, adminEmail, 'admin', 'Admin Uji');
   const db = verified(adminUid, adminEmail).firestore();
   await assertFails(setDoc(doc(db, 'cadets', 'cadet-tahun-invalid'), {
-    nis: '12346', fullName: 'Tahun Invalid', className: 'XII-1', major: 'Nautika Kapal Niaga', guardianName: 'Wali Uji', entryYear: '2024', status: 'aktif', schoolId: SCHOOL_ID, createdBy: adminUid, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    nisn: '1234567891', fullName: 'Tahun Invalid', className: 'XII-1', major: 'Nautika Kapal Niaga', guardianName: 'Wali Uji', entryYear: '2024', status: 'aktif', schoolId: SCHOOL_ID, createdBy: adminUid, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
   }));
 });
 
@@ -1151,7 +1151,7 @@ test('Master data: admin DITERIMA membuat kelas, taruna, dan kontak wali', async
   );
   await assertFails(
     setDoc(doc(db, 'cadets', 'cadet-no-entry-year'), {
-      nis: '12346', fullName: 'Tanpa Tahun', className: 'XII-1', major: 'Nautika Kapal Niaga',
+      nisn: '1234567891', fullName: 'Tanpa Tahun', className: 'XII-1', major: 'Nautika Kapal Niaga',
       guardianName: 'Wali Uji', status: 'aktif', schoolId: SCHOOL_ID, createdBy: adminUid,
       entryYear: '2024', createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),

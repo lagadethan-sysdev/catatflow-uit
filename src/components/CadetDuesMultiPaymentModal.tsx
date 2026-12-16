@@ -98,7 +98,7 @@ export function CadetDuesMultiPaymentModal({
             >
               <option value="">— Pilih taruna —</option>
               {cadets.map((c) => (
-                <option key={c.id} value={c.id}>{c.fullName} · {c.nis} · {c.className}</option>
+                <option key={c.id} value={c.id}>{c.fullName} · {c.nisn} · {c.className}</option>
               ))}
             </select>
           </div>
