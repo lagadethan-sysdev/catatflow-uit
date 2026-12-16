@@ -3,7 +3,6 @@ import { useCallback } from 'react';
 import {
   doc,
   serverTimestamp,
-  updateDoc,
   writeBatch,
 } from 'firebase/firestore';
 import {
@@ -163,12 +162,24 @@ export function useSettingsMutations({
 
       if (mode === 'cloud') {
         try {
-          await updateDoc(doc(db, 'staffInvites', inviteId), {
+          const entry = await buildAuditLogEntry(
+            currentUser,
+            'ubah_peran',
+            'staffInvite',
+            inviteId,
+            `Memperbarui akun pra-registrasi ${target.displayName} (${target.email}) menjadi ${role} (${active ? 'Aktif' : 'Nonaktif'})`,
+            0
+          );
+          const batch = writeBatch(db);
+          batch.update(doc(db, 'staffInvites', inviteId), {
             role,
             active,
             updatedAt: serverTimestamp(),
           });
+          stageAuditLog(batch, entry);
+          await batch.commit();
         } catch (err) {
+          rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.UPDATE, `staffInvites/${inviteId}`);
         }
       } else {

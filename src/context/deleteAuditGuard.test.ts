@@ -156,3 +156,44 @@ test('updateFundSourceDetails cloud menulis nama/keterangan dan audit dalam satu
   assert.match(block.body, /batch\.update\(doc\(db,\s*'fundSources'/, 'Perubahan detail wajib lewat batch.');
   assert.match(block.body, /commitCloudAudit\(/, 'Perubahan detail wajib lewat helper beraudit.');
 });
+
+// Audit ponytail sesi registry kompetensi: lima jalur cloud menulis perubahan
+// master data dengan updateDoc telanjang (demo-nya beraudit, cloud tidak),
+// lolos karena guard ini semula hanya mengunci jalur hapus. Aturan diperluas:
+// tidak boleh ada updateDoc/setDoc telanjang di semua sumber mutasi, dan
+// jalur ubah master-data wajib lewat batch beraudit.
+test('tidak ada updateDoc/setDoc telanjang di sumber mutasi', () => {
+  assert.equal(
+    /(^|[^.\w])(updateDoc|setDoc)\s*\(/.test(source),
+    false,
+    'Semua tulis cloud wajib lewat writeBatch + audit log (commitCloudAudit / stageAuditLog), bukan updateDoc/setDoc telanjang.'
+  );
+});
+
+test('jalur ubah master-data cloud wajib batch beraudit (commitCloudAudit)', () => {
+  for (const name of ['toggleCategoryActive', 'toggleFundSourceActive', 'toggleClassActive', 'updateClass']) {
+    const block = blocks.find((b) => b.name === name);
+    assert.ok(block, `Fungsi ${name} harus tetap ada.`);
+    assert.match(block.body, /commitCloudAudit\(/, `${name}: perubahan cloud wajib lewat helper beraudit.`);
+    assert.match(block.body, /batch\.(update|set)\(doc\(db,/, `${name}: perubahan cloud wajib lewat batch.`);
+  }
+});
+
+test('updateStaffInvite cloud menulis invite dan audit dalam satu batch', () => {
+  const block = blocks.find((b) => b.name === 'updateStaffInvite');
+  assert.ok(block, 'Fungsi updateStaffInvite harus tetap ada.');
+  assert.match(block.body, /buildAuditLogEntry\(/, 'updateStaffInvite wajib membangun entri audit.');
+  assert.match(block.body, /stageAuditLog\(batch,/, 'Entri audit wajib distaging ke batch yang sama.');
+});
+
+test('gate kompetensi: addClass & updateClass wajib menolak major tak terdaftar', () => {
+  for (const name of ['addClass', 'updateClass']) {
+    const block = blocks.find((b) => b.name === name);
+    assert.ok(block, `Fungsi ${name} harus tetap ada.`);
+    assert.match(
+      block.body,
+      /isKnownMajor\(major, majors, classes, cadets\)/,
+      `${name}: kelas hanya boleh memakai kompetensi yang sudah terdaftar (tab Kompetensi Keahlian).`
+    );
+  }
+});

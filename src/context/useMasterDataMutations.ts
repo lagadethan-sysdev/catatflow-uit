@@ -4,7 +4,6 @@ import {
   doc,
   deleteField,
   serverTimestamp,
-  updateDoc,
   writeBatch,
 } from 'firebase/firestore';
 import type { WriteBatch } from 'firebase/firestore';
@@ -421,14 +420,18 @@ export function useMasterDataMutations({
         amount: 0,
       };
       if (mode === 'cloud') {
-        try {
-          await updateDoc(doc(db, 'categories', categoryId), {
-            active: nextActive,
-            updatedAt: serverTimestamp(),
-          });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `categories/${categoryId}`);
-        }
+        await commitCloudAudit({
+          actor: currentUser,
+          operation: OperationType.UPDATE,
+          errorPath: `categories/${categoryId}`,
+          ...auditSpec,
+          writes: (batch) => {
+            batch.update(doc(db, 'categories', categoryId), {
+              active: nextActive,
+              updatedAt: serverTimestamp(),
+            });
+          },
+        });
       } else {
         const nextCategories = categories.map((c) =>
           c.id === categoryId ? { ...c, active: nextActive, updatedAt: new Date().toISOString() } : c
@@ -810,14 +813,18 @@ export function useMasterDataMutations({
         amount: 0,
       };
       if (mode === 'cloud') {
-        try {
-          await updateDoc(doc(db, 'fundSources', fundId), {
-            active: nextActive,
-            updatedAt: serverTimestamp(),
-          });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `fundSources/${fundId}`);
-        }
+        await commitCloudAudit({
+          actor: currentUser,
+          operation: OperationType.UPDATE,
+          errorPath: `fundSources/${fundId}`,
+          ...auditSpec,
+          writes: (batch) => {
+            batch.update(doc(db, 'fundSources', fundId), {
+              active: nextActive,
+              updatedAt: serverTimestamp(),
+            });
+          },
+        });
       } else {
         const nextFunds = fundSources.map((f) =>
           f.id === fundId ? { ...f, active: nextActive, updatedAt: new Date().toISOString() } : f
@@ -1056,18 +1063,22 @@ export function useMasterDataMutations({
         amount: 0,
       };
       if (mode === 'cloud') {
-        try {
-          await updateDoc(doc(db, 'classes', classId), {
-            name,
-            gradeLevel: input.gradeLevel,
-            major,
-            homeroomTeacher,
-            academicYear,
-            updatedAt: serverTimestamp(),
-          });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `classes/${classId}`);
-        }
+        await commitCloudAudit({
+          actor: currentUser,
+          operation: OperationType.UPDATE,
+          errorPath: `classes/${classId}`,
+          ...auditSpec,
+          writes: (batch) => {
+            batch.update(doc(db, 'classes', classId), {
+              name,
+              gradeLevel: input.gradeLevel,
+              major,
+              homeroomTeacher,
+              academicYear,
+              updatedAt: serverTimestamp(),
+            });
+          },
+        });
       } else {
         const nextClasses = classes.map((c) =>
           c.id === classId
@@ -1113,14 +1124,18 @@ export function useMasterDataMutations({
         amount: 0,
       };
       if (mode === 'cloud') {
-        try {
-          await updateDoc(doc(db, 'classes', classId), {
-            active: nextActive,
-            updatedAt: serverTimestamp(),
-          });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `classes/${classId}`);
-        }
+        await commitCloudAudit({
+          actor: currentUser,
+          operation: OperationType.UPDATE,
+          errorPath: `classes/${classId}`,
+          ...auditSpec,
+          writes: (batch) => {
+            batch.update(doc(db, 'classes', classId), {
+              active: nextActive,
+              updatedAt: serverTimestamp(),
+            });
+          },
+        });
       } else {
         const nextClasses = classes.map((c) =>
           c.id === classId ? { ...c, active: nextActive, updatedAt: new Date().toISOString() } : c
