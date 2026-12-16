@@ -112,7 +112,7 @@ ter-deploy live di `2afee78`.
 
 ```bash
 npm run lint                 # tsc --noEmit + eslint
-npm test                     # 158 unit (tsx --test) — termasuk guard mutationFlowGuard, effectiveMajorNames, cadetImport
+npm test                     # 160 unit (tsx --test) — termasuk guard mutationFlowGuard, effectiveMajorNames, cadetImport
 npx playwright test          # 29 passed + 4 skipped bawaan
 npm run build                # bundle check + stamp versi
 npm run test:rules:emulator  # 122 (butuh Java 21:

@@ -60,6 +60,11 @@ auditLogs, clearances, counters, meta`.
 8. **NISN 10 digit Dapodik**: field `cadets.nisn` wajib `^[0-9]{10}$` (divalidasi
    `isValidNisn` di mutasi + rules); duplikat NISN antar-taruna ditolak. Impor massal
    (`importCadets`) hanya menerima baris hasil `validateCadetImport` dan memvalidasi ulang.
+9. **Batch Firestore ≤500 tulisan — hitung tulisan, bukan dokumen**: taruna
+   ber-kontak wali = 2 tulisan (`cadets` + `cadetContacts`). `importCadets` memotong
+   chunk pada 449 tulisan (dikunci `deleteAuditGuard`); seed cloud satu batch dijaga
+   test ≤449 (`financeContextUtils.test`). Setiap loop penulis baru wajib menyebut
+   tulisan-per-item-nya.
 
 ## Perintah verifikasi
 
