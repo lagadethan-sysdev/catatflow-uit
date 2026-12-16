@@ -6,7 +6,9 @@ import { Timestamp } from 'firebase/firestore';
  * perilaku dijaga identik agar pemanggil lama tidak berubah.
  */
 
-export const DEMO_STORAGE_KEY = 'sikeu_maritim_kupang_demo_v8';
+// v9: field taruna nis -> nisn (10 digit). Data demo v8 lama tidak punya
+// `nisn`; naikkan versi agar demo dibangun ulang dari seed terbaru.
+export const DEMO_STORAGE_KEY = 'sikeu_maritim_kupang_demo_v9';
 export const DEMO_STORAGE_ERROR =
   'Data demo gagal disimpan di browser (penyimpanan penuh atau diblokir). Perubahan tetap ada selama tab ini terbuka; ekspor data penting sebelum menutup tab.';
 

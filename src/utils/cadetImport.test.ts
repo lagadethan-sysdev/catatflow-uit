@@ -86,6 +86,13 @@ test('validateCadetImport: header wajib hilang = satu error global', () => {
   assert.match(errors[0].message, /Header wajib/);
 });
 
+test('parseCadetCsv: BOM UTF-8 dari Excel tidak merusak header pertama', () => {
+  const rows = parseCadetCsv('\uFEFFNISN,Nama,Kelas,Wali\n1234567890,Budi,X TK-B,Anton');
+  const { valid, errors } = validateCadetImport(rows, CLASSES, new Set());
+  assert.deepEqual(errors, []);
+  assert.equal(valid.length, 1);
+});
+
 test('buildCadetImportTemplate: header + contoh baris NISN 10 digit', () => {
   const tpl = buildCadetImportTemplate();
   assert.match(tpl, /NISN,Nama,Kelas/);

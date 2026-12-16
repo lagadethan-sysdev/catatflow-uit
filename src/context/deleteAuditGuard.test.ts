@@ -209,7 +209,9 @@ test('importCadets: NISN divalidasi ulang, batch di-chunk, cloud beraudit per ba
   const block = blocks.find((b) => b.name === 'importCadets');
   assert.ok(block, 'Fungsi importCadets harus tetap ada.');
   assert.match(block.body, /isValidNisn\(d\.nisn\)/, 'Impor wajib menolak NISN bukan 10 digit di server/layer mutasi.');
-  assert.match(block.body, /chunkArray\(newCadets, 450\)/, 'Impor massal wajib memotong batch (batas 500 tulis Firestore).');
+  assert.match(block.body, /guardianPhonePlain \? 2 : 1/, 'Taruna ber-kontak wali = 2 tulisan Firestore; chunk impor wajib menghitungnya.');
+  assert.match(block.body, /plannedWrites \+ writes > 449/, 'Batch impor wajib berhenti sebelum batas 500 tulis Firestore (449 + 1 entri audit).');
+  assert.doesNotMatch(block.body, /chunkArray\(newCadets, 450\)/, 'Chunk 450 taruna bisa 900 tulisan — melebihi batas batch Firestore.');
   assert.match(block.body, /buildAuditLogEntry\(/, 'Setiap batch impor cloud wajib membangun entri audit.');
   assert.match(block.body, /stageAuditLog\(batch, entry\)/, 'Entri audit impor wajib distaging ke batch yang sama.');
 });

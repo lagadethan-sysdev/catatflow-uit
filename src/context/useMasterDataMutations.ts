@@ -1415,9 +1415,11 @@ export function useMasterDataMutations({
   /**
    * Impor massal taruna dari CSV terverifikasi UI (`validateCadetImport`).
    * Divalidasi ulang di sini (NISN 10 digit + duplikat) agar pemanggil lain
-   * tidak bisa melewati gerbang. Cloud: batch per 450 tulisan, satu entri
-   * audit per batch; kegagalan di tengah jalan berhenti dan melaporkan
-   * jumlah yang sudah masuk. Demo: satu entri audit lokal.
+   * tidak bisa melewati gerbang. Cloud: batch berisi maks 449 tulisan
+   * (taruna ber-kontak wali dihitung 2: cadets + cadetContacts; sisa slot
+   * untuk entri audit) — batas aman di bawah 500 tulis/batch Firestore.
+   * Kegagalan di tengah jalan berhenti dan melaporkan jumlah yang sudah
+   * masuk. Demo: satu entri audit lokal.
    */
   const importCadets = useCallback(
     async (drafts: CadetImportDraft[]): Promise<number> => {
@@ -1470,7 +1472,20 @@ export function useMasterDataMutations({
         return newCadets.length;
       }
 
-      const chunks = chunkArray(newCadets, 450);
+      const chunks: Cadet[][] = [];
+      let currentChunk: Cadet[] = [];
+      let plannedWrites = 0;
+      for (const cadet of newCadets) {
+        const writes = cadet.guardianPhonePlain ? 2 : 1;
+        if (plannedWrites + writes > 449 && currentChunk.length > 0) {
+          chunks.push(currentChunk);
+          currentChunk = [];
+          plannedWrites = 0;
+        }
+        currentChunk.push(cadet);
+        plannedWrites += writes;
+      }
+      if (currentChunk.length > 0) chunks.push(currentChunk);
       let imported = 0;
       try {
         for (let i = 0; i < chunks.length; i += 1) {

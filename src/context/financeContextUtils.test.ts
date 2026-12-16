@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Timestamp } from 'firebase/firestore';
 import { DEMO_STORAGE_ERROR, DEMO_STORAGE_KEY, makeDocId, toIsoString } from './financeContextUtils';
+import { buildInitialSeedData } from '../data/seedData';
 
 /**
  * Characterization test: mengunci perilaku lama FinanceContext.tsx sebelum
@@ -11,9 +12,28 @@ import { DEMO_STORAGE_ERROR, DEMO_STORAGE_KEY, makeDocId, toIsoString } from './
 
 const ISO_NOW = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
+// Kunci hanya boleh naik versi bila bentuk data demo berubah tidak kompatibel
+// (v9: field taruna nis -> nisn). Naik versi = data demo lama dibuang & di-seed ulang.
 test('kunci penyimpanan demo tidak berubah', () => {
-  assert.equal(DEMO_STORAGE_KEY, 'sikeu_maritim_kupang_demo_v8');
+  assert.equal(DEMO_STORAGE_KEY, 'sikeu_maritim_kupang_demo_v9');
   assert.ok(DEMO_STORAGE_ERROR.includes('penyimpanan penuh atau diblokir'));
+});
+
+test('seed cloud satu batch: total tulisan aman di bawah batas 500 Firestore', async () => {
+  // seedCloudData menulis semua koleksi master dalam SATU batch (+1 entri audit).
+  // Batas Firestore 500 tulis/batch: bila seed tumbuh melewati anggaran ini,
+  // seedCloudData wajib dipecah per batch (pelajaran importCadets: taruna
+  // ber-kontak = 2 tulisan; di sini cadets + cadetContacts dihitung dua-duanya).
+  const seed = await buildInitialSeedData('test-uid');
+  const totalWrites =
+    seed.majors.length +
+    seed.classes.length +
+    seed.categories.length +
+    seed.fundSources.length +
+    seed.cadets.length +
+    seed.cadetContacts.length +
+    1; // entri audit
+  assert.ok(totalWrites <= 449, `Seed kini ${totalWrites} tulisan — pecah seedCloudData per batch sebelum melewati 449.`);
 });
 
 test('toIsoString meneruskan string apa adanya', () => {

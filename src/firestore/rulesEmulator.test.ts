@@ -1027,6 +1027,21 @@ test('Tarif cohort: nilai tahun masuk bukan integer DITOLAK', async () => {
   }));
 });
 
+test('Master data: NISN bukan 10 digit DITOLAK rules saat buat taruna', async () => {
+  await seedUser(adminUid, adminEmail, 'admin', 'Admin Uji');
+  const db = verified(adminUid, adminEmail).firestore();
+  const docWithNisn = (nisn: string) => ({
+    ...cadetDocFixed(),
+    nisn,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  for (const badNisn of ['123456789', '12345678901', '12345.67890', '123456789a', '']) {
+    await assertFails(setDoc(doc(db, 'cadets', `cadet-nisn-${badNisn || 'kosong'}`), docWithNisn(badNisn)));
+  }
+  await assertSucceeds(setDoc(doc(db, 'cadets', 'cadet-nisn-valid'), docWithNisn('1234567890')));
+});
+
 test('Invoice: bendahara DITERIMA membuat tagihan', async () => {
   await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
   await seedAt('categories/cat-uji', categoryDocFixed());
