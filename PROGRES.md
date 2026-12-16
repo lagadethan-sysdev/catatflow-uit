@@ -7,7 +7,7 @@ kode/`git status`, percaya kode lalu perbaiki dokumen ini pada slice yang sama.
 
 ## Snapshot (2026-12-16, sesudah slice NISN + impor massal)
 
-- HEAD ter-commit: `d6f742c` (NISN + impor massal) + commit docs ini. Tidak pernah push.
+- HEAD ter-commit: `d6f742c` (NISN + impor massal), `2afee78` (docs), `fdf694d` (docs deploy) + commit docs HANDOFF/KONTEKS ini. Tidak pernah push.
 - Live: stamp `2afee78-1797394431760` — deploy hosting+rules slice NISN/impor terverifikasi (`/version.json` + HTTP 200).
 - Working tree: bersih kecuali commit docs PROGRES ini.
 - Verifikasi slice ini: `npm run lint` bersih; `npm test` **158/158**; `npm run build` sukses; emulator rules lulus (exit 0, rules berubah: pola NISN); Playwright **29 passed + 4 skipped**.

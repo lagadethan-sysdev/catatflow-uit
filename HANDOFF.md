@@ -6,18 +6,22 @@ guard `mutationFlowGuard`, evidence rules di `AGENTS.md`, slider tab arus kas
 ter-deploy live** (lihat Status rilis). Sesi master data sesudahnya menambah
 registry kompetensi keahlian (`majors`), fix audit cloud + guard diperluas,
 dan fix audit ponytail — semua **sudah ter-deploy live** di `4f3a86c`.
+Sesi terakhir: NISN 10 digit Dapodik (`d6f742c`) + impor massal taruna CSV,
+ter-deploy live di `2afee78`.
 
 ## Status rilis
 
 - **Live**: `https://sikeu-maritim-kupang.web.app` — stamp
-  `659e7ee-1797391765879` (terverifikasi dari `/version.json` + HTTP 200;
-  deploy terakhir fix tombol Ubah Nama). Stamp menunjuk **commit kode yang ter-deploy**; commit
+  `2afee78-1797394431760` (terverifikasi dari `/version.json` + HTTP 200;
+  deploy terakhir NISN + impor massal taruna). Stamp menunjuk **commit kode yang ter-deploy**; commit
   docs setelahnya (termasuk dokumen ini) memang membuat HEAD != stamp live
   dan tidak perlu deploy.
 - **Sudah ter-deploy live**: `7c27212`, `d1d9b8b`, `1d8dadb`, `f58ec6c`
   s.d. `659e7ee` (deploy penuh hosting + rules: registry `majors`, fix tombol Ubah Nama,
   fix audit cloud, guard diperluas, signOut terlihat, `makeDocId` crypto, seed
-  lazy, rename batch) dan `e92bbc6` (deploy hosting). Fix rules `/counters`
+  lazy, rename batch), `e92bbc6` (deploy hosting), dan `d6f742c` (deploy penuh:
+  NISN 10 digit di field/rules/seed/label + impor massal CSV `importCadets`).
+  Fix rules `/counters`
   (`d1d9b8b`) dan rules `majors` kini **efektif di produksi**. Deploy kode baru
   berikutnya tetap perlu izin eksplisit pengguna.
 - Git: `main` belum pernah push. Jumlah ahead sengaja tidak ditulis di sini
@@ -108,7 +112,7 @@ dan fix audit ponytail — semua **sudah ter-deploy live** di `4f3a86c`.
 
 ```bash
 npm run lint                 # tsc --noEmit + eslint
-npm test                     # 141 unit (tsx --test) — termasuk guard mutationFlowGuard + effectiveMajorNames
+npm test                     # 158 unit (tsx --test) — termasuk guard mutationFlowGuard, effectiveMajorNames, cadetImport
 npx playwright test          # 29 passed + 4 skipped bawaan
 npm run build                # bundle check + stamp versi
 npm run test:rules:emulator  # 122 (butuh Java 21:
