@@ -66,7 +66,11 @@ import {
   getCurrentMonthISO,
   getTodayISO,
 } from '../utils/financeRules';
-import { buildInitialSeedData, SeedBundle } from '../data/seedData';
+import type { SeedBundle } from '../data/seedData';
+
+// seedData (dataset demo, besar) dimuat lazy: hanya saat masuk mode demo atau
+// seed cloud, bukan di bundle awal semua pengguna.
+const loadSeedData = () => import('../data/seedData');
 import {
   AccessBlockInfo,
   AppMode,
@@ -284,7 +288,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         candidate.categories.length > 0 &&
         candidate.fundSources.length > 0;
       if (!isComplete) {
-        bundle = await buildInitialSeedData('demo-admin');
+        bundle = await (await loadSeedData()).buildInitialSeedData('demo-admin');
       } else {
         bundle = candidate;
       }
@@ -482,7 +486,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     }
     setLoadingData(true);
     try {
-      const seed = await buildInitialSeedData(currentUser.uid);
+      const seed = await (await loadSeedData()).buildInitialSeedData(currentUser.uid);
 
       // Admin seeds master data strictly owned by Admin: classes, majors, categories, fundSources, and cadets
       const batch = writeBatch(db);
