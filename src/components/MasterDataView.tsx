@@ -158,7 +158,7 @@ export function MasterDataView() {
   }, [classes, cadets, majors]);
 
   const majorOptions = useMemo(() => {
-    const names = new Set<string>(DEFAULT_CADET_MAJORS);
+    const names = new Set<string>();
     for (const row of majorRows) names.add(row.name);
     if (cMajor) names.add(cMajor);
     if (clsMajor) names.add(clsMajor);
@@ -664,17 +664,15 @@ export function MasterDataView() {
                     </td>
                     {canManageMaster && (
                       <td className="py-3 px-2.5 text-right whitespace-nowrap">
-                        {(row.classes > 0 || row.cadets > 0 || row.terdaftar) && (
-                          <button
-                            type="button"
-                            onClick={() => openRenameMajorModal(row.name)}
-                            aria-label={`Ubah nama kompetensi keahlian ${row.name}`}
-                            className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-[#0F3D73] hover:bg-slate-100 rounded-md transition-colors"
-                          >
-                            <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                            Ubah Nama
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => openRenameMajorModal(row.name)}
+                          aria-label={`Ubah nama kompetensi keahlian ${row.name}`}
+                          className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-[#0F3D73] hover:bg-slate-100 rounded-md transition-colors"
+                        >
+                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                          Ubah Nama
+                        </button>
                       </td>
                     )}
                   </tr>

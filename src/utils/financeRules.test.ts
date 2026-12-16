@@ -1564,12 +1564,19 @@ test('effectiveMajorNames: registry ∪ default ∪ major terpakai kelas/taruna 
     [{ major: 'Kompetensi Lama' }]
   );
   assert.ok(names.includes('Kompetensi Baru')); // terdaftar, belum dipakai kelas mana pun
-  assert.ok(names.includes('Teknika Kapal Niaga')); // bawaan/default
+  assert.ok(names.includes('Teknika Kapal Niaga')); // terpakai kelas → sah meski registry terisi
   assert.ok(names.includes('Kompetensi Lama')); // legacy terpakai, tetap sah
+  assert.equal(names.includes('Agribisnis Perikanan'), false); // bawaan tak terpakai gugur begitu registry terisi
   assert.equal(new Set(names).size, names.length); // tanpa duplikat
   assert.equal(isKnownMajor('Kompetensi Baru', [{ name: 'Kompetensi Baru' }], [], []), true);
   assert.equal(isKnownMajor('Belum Terdaftar', [], [], []), false);
   assert.equal(isKnownMajor('  Kompetensi Baru  ', [{ name: 'Kompetensi Baru' }], [], []), true);
+  // Registry masih kosong (produksi belum seed/tambah): semua bawaan tampil sebagai saran.
+  const defaultsOnly = effectiveMajorNames([], [], []);
+  assert.ok(defaultsOnly.includes('Nautika Kapal Niaga'));
+  assert.ok(defaultsOnly.includes('Teknika Kapal Niaga'));
+  assert.ok(defaultsOnly.includes('Agribisnis Perikanan'));
+  assert.equal(isKnownMajor('Nautika Kapal Niaga', [], [], []), true);
 });
 
 test('chunkArray: memecah daftar jadi potongan <= ukuran, sisa di potongan terakhir', () => {

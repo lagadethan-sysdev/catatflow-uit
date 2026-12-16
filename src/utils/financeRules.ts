@@ -2109,18 +2109,29 @@ export function buildAnnualFeeInvoiceDrafts(
 
 /**
  * Daftar kompetensi keahlian yang sah dipakai kelas/taruna: registry `majors`
- * (admin menambah dulu di tab Kompetensi Keahlian) ∪ bawaan ∪ nama yang sudah
- * terpakai kelas/taruna (legacy grandfathered agar data lama tidak invalid).
+ * (admin menambah dulu di tab Kompetensi Keahlian) ∪ nama yang sudah terpakai
+ * kelas/taruna (legacy grandfathered agar data lama tidak invalid). Bawaan
+ * `DEFAULT_CADET_MAJORS` hanya disertakan selama registry masih kosong.
  */
 export function effectiveMajorNames(
   majors: ReadonlyArray<{ name: string }>,
   classes: ReadonlyArray<{ major: string }>,
   cadets: ReadonlyArray<{ major: string }>
 ): string[] {
-  const names = new Set<string>(DEFAULT_CADET_MAJORS);
+  const names = new Set<string>();
+  let hasRegistered = false;
   for (const m of majors) {
     const name = m.name.trim();
-    if (name) names.add(name);
+    if (name) {
+      names.add(name);
+      hasRegistered = true;
+    }
+  }
+  // Bawaan hanya saran selama registry kosong. Begitu admin mendaftarkan satu
+  // kompetensi, registry jadi otoritatif: bawaan tak terpakai gugur (bisa
+  // ditambahkan lagi lewat form), dan rename bawaan tidak meninggalkan nama lama.
+  if (!hasRegistered) {
+    for (const name of DEFAULT_CADET_MAJORS) names.add(name);
   }
   for (const c of classes) {
     const name = c.major.trim();
