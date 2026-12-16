@@ -86,7 +86,7 @@ kode baru (§1.3).
 | Kerangka (sidebar/header/main) | Grid + `minmax(0, …)` | Sudah: §3. `minmax(0,…)` wajib agar teks panjang tidak memaksa kolom melar |
 | Grid kartu statistik / daftar | `repeat(auto-fill/auto-fit, minmax(min(100%, Xrem), 1fr))` untuk **kode baru** | Jumlah kolom dihitung browser; tanpa media query per jumlah kolom |
 | Toolbar & baris aksi | Flex wrap (`flex-wrap`, `gap`) | Tombol aksi utama tidak boleh terpotong; bungkus ke baris berikut di layar sempit |
-| Tab bar dengan banyak tab | **Slider satu baris** `overflow-x-auto` di bawah `xl`, grid hanya di `xl` | Pelajaran nyata `e92bbc6`: tab Arus Kas tidak boleh wrap dua baris di HP; label panjang tetap terbaca sebagai geseran. Terkunci `e2e/cashflow-tabs.spec.ts` |
+| Tab bar dengan banyak tab | **Slider satu baris** `overflow-x-auto` hanya di `<sm`; **grid 2 kolom** di `sm–xl`; grid 4 kolom di `xl` | Pelajaran nyata `e92bbc6` (HP) + keluhan tablet 1024: label 4 tab (±691px) terpotong di konten ±654px bila tetap slider sampai `xl`. Grid 2 kolom menjaga label utuh di tablet; slider hanya untuk HP sempit. Terkunci `e2e/cashflow-tabs.spec.ts` |
 | Tabel data | Container `overflow-x-auto` + `TableScrollHint` | Scroll hanya di dalam container tabel; tidak pernah di body (§5.3) |
 | Teks panjang tak terstruktur | `min-w-0` pada anak flex/grid + `overflow-wrap` seperlunya | Bug klasik flex: item menolak mengecil → overflow |
 | Media/bukti foto | `max-width: 100%; height: auto` | Bukti transaksi (`proofFiles`) tidak boleh melebarkan layout |
@@ -140,7 +140,7 @@ Periksa per lebar:
 
 - [ ] Tidak ada horizontal scroll pada body (scroll hanya di container tabel/tab)
 - [ ] Tidak ada teks/kartu terpotong atau bertabrakan, termasuk di nilai antara breakpoint
-- [ ] Tab bar: satu baris dapat digeser di bawah `xl`, tidak wrap dua baris
+- [ ] Tab bar: slider satu baris hanya di `<sm`; mulai `sm` label utuh (grid 2 kolom, ≥`xl` 4 kolom) — tidak ada label terpotong di tengah kata pada lebar mana pun
 - [ ] Tabel panjang: scrollable di dalam container-nya saja, ada `TableScrollHint` bila relevan
 - [ ] Nominal tetap tabular rata; tidak ada kolom bergeser saat angka berubah
 - [ ] Zoom 150%/200% tidak merusak layout

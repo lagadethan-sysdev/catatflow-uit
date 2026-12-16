@@ -47,3 +47,37 @@ test('slider tab arus kas tidak tumpang tindih di lebar 360px', async ({ page })
   }
   expect(tumpangTindih).toEqual([]);
 });
+
+test('tab Laporan Tahun Ajaran utuh tidak terpotong di lebar tablet', async ({ page }) => {
+  await masukModePratinjau(page);
+  await bukaBagian(page, /Arus Kas/);
+
+  // Di 768px (tanpa sidebar) dan 1024px (konten nyata ±654px setelah sidebar)
+  // keempat label sebaris (±691px) tidak muat: tab terakhir dulu terpotong
+  // di tengah kata ("Laporan Tahun Aja"). Semua tab wajib utuh di dalam wadah.
+  for (const w of [768, 1024]) {
+    await page.setViewportSize({ width: w, height: 800 });
+    await page.waitForTimeout(350);
+    const hasil = await page.evaluate(() => {
+      const btn = [...document.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('Laporan Tahun Ajaran')
+      );
+      const wadah = btn?.parentElement;
+      if (!btn || !wadah) return null;
+      const wr = wadah.getBoundingClientRect();
+      return {
+        wadahKanan: wr.right,
+        wadahKiri: wr.left,
+        tab: [...wadah.querySelectorAll(':scope > button')].map((b) => {
+          const r = b.getBoundingClientRect();
+          return { nama: b.textContent?.trim() ?? '', kiri: r.left, kanan: r.right };
+        }),
+      };
+    });
+    expect(hasil, `wadah tab tidak ditemukan @${w}px`).not.toBeNull();
+    for (const t of hasil?.tab ?? []) {
+      expect(t.kanan, `"${t.nama}" terpotong kanan @${w}px`).toBeLessThanOrEqual((hasil?.wadahKanan ?? 0) + 1);
+      expect(t.kiri, `"${t.nama}" terpotong kiri @${w}px`).toBeGreaterThanOrEqual((hasil?.wadahKiri ?? 0) - 1);
+    }
+  }
+});

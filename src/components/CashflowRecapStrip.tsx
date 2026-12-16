@@ -15,13 +15,13 @@ export function CashflowRecapStrip({ recap, selectedMonth }: Props) {
   return (
     <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
       <div className="bg-white border border-slate-200 rounded-xl p-5">
-        <p className="text-xs font-medium text-slate-500">Total Pemasukan · {formatMonthLabel(selectedMonth)}</p>
+        <p className="text-xs font-medium text-slate-500">Masuk {formatMonthLabel(selectedMonth)}</p>
         <p className="text-xl font-bold num-amount text-emerald-700 mt-1.5">
           {formatIDR(recap.monthIncome)}
         </p>
       </div>
       <div className="bg-white border border-slate-200 rounded-xl p-5">
-        <p className="text-xs font-medium text-slate-500">Total Pengeluaran · {formatMonthLabel(selectedMonth)}</p>
+        <p className="text-xs font-medium text-slate-500">Keluar {formatMonthLabel(selectedMonth)}</p>
         <p className="text-xl font-bold num-amount text-slate-700 mt-1.5">
           {formatIDR(recap.monthExpense)}
         </p>

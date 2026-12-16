@@ -7,9 +7,9 @@ kode/`git status`, percaya kode lalu perbaiki dokumen ini pada slice yang sama.
 
 ## Snapshot (2026-12-16, sesudah deploy guard layout anti-meluber)
 
-- HEAD ter-commit: `f253191` (fix layout) + commit docs deploy ini. Tidak pernah push.
-- Live: stamp `f253191-1797418040677` — deploy hosting slice layout terverifikasi (`/version.json` cocok + HTTP 200).
-- Verifikasi slice ini: `npm run lint` bersih; `npm test` **161/161**; emulator rules **123/123**; Playwright **32 passed + 4 skipped** (build penuh jalan via webServer Playwright).
+- HEAD ter-commit: `f253191` (fix layout) + `f76ed11` (docs deploy) + commit slice tab/label ini. Tidak pernah push.
+- Live: stamp `f253191-1797418040677` — slice tab/label BELUM ter-deploy (menunggu permintaan deploy).
+- Verifikasi slice ini: `npm run lint` bersih; `npm test` **161/161**; Playwright **35 passed + 4 skipped** (build penuh jalan via webServer Playwright).
 
 ## Sedang berjalan
 
@@ -17,6 +17,7 @@ Tidak ada. Slice layout ter-deploy. Berikutnya antrean #1 (seed produksi).
 
 ## Selesai (terbaru dulu)
 
+- Fix tab slider + label ringkasan: tab "Laporan Tahun Ajaran" terpotong di tengah kata pada tablet 768/1024px (label 4 tab ±691px vs konten nyata 670/654px) — slider kini hanya `<sm`, grid 2 kolom `sm–xl`, grid 4 `xl` (`CashflowToolbar`), dikunci test baru di `cashflow-tabs.spec.ts` (768+1024 utuh). Label kartu dipadatkan: "Total Pemasukan · Desember 2026"→"Masuk Desember 2026", "Total Pengeluaran"→"Keluar" (`CashflowRecapStrip`). DESAIN §5/§8 diperbarui.
 - Ter-deploy stamp `f253191-1797418040677` (hosting) — fix layout anti-meluber + label kartu "Surplus / (Defisit)" aktif di produksi.
 - Fix layout anti-meluber: akar masalah terbukti dari pengukuran — ambang tabel↔kartu lama (`sm`/`lg`) mengabaikan sidebar 240px + padding shell (±370px), sehingga di tablet 1024px konten nyata ±654px dan semua tabel lists (transaksi, buku bank, rekonsiliasi, laporan TA, tagihan, kelayakan, panjar, anggaran, tutup buku, histori) harus digeser dengan kolom nominal terpotong di tepi. Ambang tiap tabel dinaikkan ke titik konten pertama muat penuh (`xl` untuk arus kas/panjar/histori#1, `min-[1400px]` tagihan/anggaran/tutup-buku#2, `min-[1600px]` kelayakan 1212px); kartu + `TableScrollHint` diselaraskan seambang. Dua overflow body @320 diperbaiki di sumbernya (select rekening bank `min-w-0` di `CashflowView`, footer kartu panjar `flex-wrap`). Label kartu ringkasan "Surplus / (Defisit) · Saldo Total" → "Surplus / (Defisit)". Dikunci guard baru `e2e/layout-overflow.spec.ts` (semua bagian × 320–1600: tanpa overflow body; ≥1024 tanpa tabel-terseret). Aturan ambang dicatat di DESAIN.md §5.6/§8.
 - `DESAIN.md` dibuat (docs): acuan layout proporsional project diadaptasi dari dokumen riset lampiran user — prinsip fluid/breakpoint-struktur, token nyata project (font self-hosted, primer `#0F3D73`, tabular global), shell aktual (Sidebar/header/main 1440), aturan lokal (slider tab di bawah `xl`, scroll hanya dalam container tabel), checklist QA dipetakan ke project Playwright yang ada (390/1024/1280), utang token dicatat jujur (§9). Ditautkan dari `KONTEKS.md`; hierarchy tetap kalah dari `AGENTS.md`.

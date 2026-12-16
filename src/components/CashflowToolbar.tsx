@@ -70,9 +70,11 @@ export function CashflowToolbar({
   return (
     <>
     <div className="flex flex-col gap-3 pb-5 border-b border-slate-200">
-      {/* Di layar kecil keempat label tidak muat 2 kolom (overflow + tumpang
-          tindih). Jadikan slider geser satu baris; grid 4 kolom hanya di xl. */}
-      <div className="flex gap-1 overflow-x-auto p-1 bg-slate-100 rounded-lg [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden xl:grid xl:grid-cols-4">
+      {/* Keempat label sebaris butuh ±691px; konten nyata di tablet 1024px hanya
+          ±654px (sidebar+padding) sehingga tab terakhir terpotong di tepi slider.
+          Karena itu: slider geser hanya di <sm, grid 2 kolom di sm–xl (label utuh),
+          grid 4 kolom di xl+. */}
+      <div className="flex gap-1 overflow-x-auto p-1 bg-slate-100 rounded-lg [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:grid sm:grid-cols-2 xl:grid-cols-4">
         <button
           type="button"
           onClick={() => setViewTab('transaksi')}
