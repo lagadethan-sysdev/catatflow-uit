@@ -21,6 +21,7 @@ export function toIsoString(value: unknown): string {
 }
 
 export function makeDocId(prefix: string): string {
-  const rand = Math.random().toString(36).slice(2, 8);
+  // crypto.randomUUID: acak kuat tersedia di konteks aman (https/localhost).
+  const rand = crypto.randomUUID().replaceAll('-', '').slice(0, 6);
   return `${prefix}-${Date.now().toString(36)}-${rand}`;
 }
