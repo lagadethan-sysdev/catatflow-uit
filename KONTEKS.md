@@ -3,7 +3,8 @@
 Konteks stabil proyek. Dibaca di awal setiap sesi, bersama `PROGRES.md`
 (status hidup) dan `AGENTS.md` (protokol kerja). File ini hanya berubah bila
 arsitektur, invarian, atau perintah berubah. `HANDOFF.md` adalah arsip sesi
-lama — bukan sumber status live. Kebutuhan produk (as-is) ada di `PRD.md`.
+lama — bukan sumber status live. Kebutuhan produk (as-is) ada di `PRD.md`;
+acuan layout/ukuran layar ada di `DESAIN.md`.
 
 ## Identitas
 
