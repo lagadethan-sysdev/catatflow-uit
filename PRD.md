@@ -25,7 +25,7 @@ Firestore Rules.
   ditelusur siapa, kapan, dan dari nilai berapa ke berapa.
 - Data pribadi wali (nomor WhatsApp) tidak boleh bocor ke peran yang hanya
   membaca laporan.
-- Pendataan awal taruna dalam jumlah besar (orde ±270) harus bisa dilakukan
+- Pendataan awal taruna dalam jumlah besar (orde 300) harus bisa dilakukan
   sekali jalan (impor massal), bukan input satu per satu.
 
 ## 3. Tujuan & non-tujuan
@@ -78,7 +78,7 @@ Ketentuan akses:
   kompetensi (turunan kelas), tahun masuk, nama wali, status
   (`aktif`, `pkl_kapal`, `pindah`, `lulus`). Nomor WhatsApp wali disimpan di
   koleksi terpisah `cadetContacts/{id}` — bukan di dokumen taruna.
-- **Impor massal taruna (±270 baris)**: dialog Impor Massal menerima file CSV
+- **Impor massal taruna (300 baris)**: dialog Impor Massal menerima file CSV
   (koma atau titik koma khas Excel Indonesia, unduh template disediakan) atau
   tempelan teks. Kolom wajib: NISN, Nama, Kelas (harus sudah ada di tab Kelas),
   Wali; opsional: Tahun Masuk, No WhatsApp Wali. Setiap baris divalidasi
@@ -200,7 +200,7 @@ Detail invarian per koleksi: `security_spec.md`.
 
 ## 9. Metrik keberhasilan
 
-- Pendataan awal ±270 taruna selesai lewat impor massal (bukan input manual),
+- Pendataan awal 300 taruna selesai lewat impor massal (bukan input manual),
   dengan laporan error per baris yang dapat diperbaiki di file sumber.
 - Tidak ada nomor kuitansi dobel dan tidak ada pembayaran ganda dari
   klik-ganda/retry (idempotensi + counter server).
