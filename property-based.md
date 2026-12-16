@@ -4,6 +4,11 @@ Versi terisi dari lampiran `property-based.md` yang sudah diselaraskan dengan re
 Placeholder `[NAMA FUNGSI]` dan `[INPUT → OUTPUT]` dipertahankan supaya bisa dipakai ulang;
 blok konteks di bawah sudah final — jangan diubah lagi.
 
+> **Status (diperbarui):** fast-check **sudah terpasang** (`devDependency ^4.11.0`) dan contoh
+> terisi `getCadetCategoryAmount` sudah diimplementasikan di
+> `src/utils/financeRules.property.test.ts` (terdaftar di skrip `npm test`). Baris
+> “belum terpasang / minta izin install” di bawah adalah sisa konteks historis — abaikan.
+
 ---
 
 ## Blok prompt siap pakai
@@ -16,7 +21,7 @@ Konteks:
 - **Fungsi signature:** [INPUT → OUTPUT] — salin persis dari deklarasi asli.
 - **Bahasa:** TypeScript (ESM). Test runner: `node:test` via `tsx --test`, sama seperti skrip `npm test` yang sudah ada.
 - **Lokasi file tes:** satu file `<namaFungsi>.test.ts` di folder yang sama dengan file sumbernya, lalu **daftarkan namanya ke skrip `test` di `package.json`** (daftar itu eksplisit, tidak auto-discovery).
-- **Library PBT:** fast-check. Belum terpasang di repo ini — butuh izin install `npm i -D fast-check` sebelum eksekusi.
+- **Library PBT:** fast-check (sudah terpasang, `^4.11.0`).
 - **Sumber fungsi:** `src/utils/financeRules.ts`, `src/types/finance.ts`, `src/services/*.ts`.
 - **Gaya:** komentar tiap properti dalam Bahasa Indonesia dan menjelaskan *mengapa properti itu wajib benar* (menyangkut uang, invoice, atau jejak audit). Nama variabel/fungsi Inggris. Tidak ada `console.log`.
 
@@ -98,13 +103,13 @@ Requirements:
 | `getInvoiceDiscount/NetAmount/Remaining` | Invarian: `0 ≤ discount ≤ total`, `net ≥ 0`, `remaining ≥ 0`, `remaining ≤ net`. |
 | `applyInstallmentPayment(inv, amount)` | Invarian: hasil valid → `paidAmount` naik, `remaining` turun, tak pernah negatif. Boundary: nominal ≤ 0 / melebihi sisa / cicilan tak diizinkan → `valid: false` tanpa mengubah state. |
 | `planMultiPayment(...)` | Invarian: `allocatedTotal + titipanAmount === totalAmount` (uang tidak hilang/muncul). FIFO: invoice lama dilunasi sebelum baru dalam kategori yang sama. |
-| `nextReferenceNo(prefix, month, refs)` | Monoton: hasil selalu > semua nomor sebelumnya dengan prefix sama; idempotence pada kumpulan referensi yang tak berubah. |
+| `nextReferenceNo(prefix, month, refs)` | Monoton: hasil selalu > semua nomor sebelumnya dengan prefix sama; idempotence pada kumpulan referensi yang tak berubah. Catatan: jalur cloud kini memakai `claimReferenceNo` (dokumen counter server, `src/services/referenceCounter.ts`); fungsi murni ini adalah fallback mode demo. |
 
 ---
 
 ## Prasyarat & trade-off
 
-- **fast-check belum terpasang** (`package.json` tidak memuatnya). Install = menambah devDependency → minta izin dulu, alasan: generator + shrinker bawaan menulis property test 1000 kasus jauh lebih pendek dan terbaca daripada PRNG manual.
-- **Jika izin install ditolak:** pakai PRNG ber-seed (mis. mulberry32) dengan 100 kasus dan cetak seed saat gagal — trade-off: tanpa shrinker, failure case harus diselidiki manual.
+- **fast-check sudah terpasang** (`devDependency ^4.11.0`) dan dipakai `src/utils/financeRules.property.test.ts`. Generator + shrinker bawaan menulis property test 1000 kasus jauh lebih pendek dan terbaca daripada PRNG manual.
+- **Alternatif lama (tidak dipakai):** PRNG ber-seed (mis. mulberry32) dengan 100 kasus dan cetak seed saat gagal — trade-off: tanpa shrinker, failure case harus diselidiki manual.
 - **Round-trip** tidak berlaku untuk resolver tarif & formatter tanpa inverse → eksplisit diganti idempotence/independensi (tercatat di tiap contoh).
 - **Properti yang tidak diformulasikan:** kebocoran uang lintas fungsi (mis. `planMultiPayment` vs saldo titipan di Firestore) — sifatnya integrasi, diuji di tes emulator, bukan PBT murni.

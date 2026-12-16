@@ -6,8 +6,9 @@ guard `mutationFlowGuard`, evidence rules di `AGENTS.md`, slider tab arus kas
 ter-deploy live** (lihat Status rilis). Sesi master data sesudahnya menambah
 registry kompetensi keahlian (`majors`), fix audit cloud + guard diperluas,
 dan fix audit ponytail — semua **sudah ter-deploy live** di `4f3a86c`.
-Sesi terakhir: NISN 10 digit Dapodik (`d6f742c`) + impor massal taruna CSV,
-ter-deploy live di `2afee78`.
+Sesi terakhir: NISN 10 digit Dapodik (`d6f742c`) + impor massal taruna CSV
+(ter-deploy di `2afee78`), lalu audit ponytail (`001a442`: batch impor dihitung
+dari tulisan) ter-deploy hosting di `4f06122`.
 
 ## Status rilis
 
@@ -60,10 +61,10 @@ ter-deploy live di `2afee78`.
    resmi — rename kategori aman (ID preset stabil), tetapi kategori iuran
    taruna buatan admin dengan ID lain tidak dikenali (diperlakukan pemasukan
    umum). Ganti ke flag kategori bila itu dibutuhkan.
-2. **#7** `makeDocId` keamanan acak lemah untuk ID dokumen kecil (bukan
-   token rahasia).
-3. **#8** 6× `console.error` tanpa user feedback — khususnya `signOut`
-   gagal = admin tak tahu sesi masih aktif (perbaikan kecil, layak).
+2. ~~**#7** `makeDocId` keamanan acak lemah~~ ✅ `1c0a258`: `makeDocId` memakai
+   `crypto.randomUUID`.
+3. ~~**#8** `signOut` gagal tanpa user feedback~~ ✅ `164b8a6`: `signOut` kini
+   `notifyError` + berhenti (tidak reload diam-diam).
 4. **#9** Nomor referensi bisa "terbakar" bila transaksi setelah claim
    gagal (tradeoff terdokumentasi: claim terpisah vs payload rebuild).
 5. **Enforcement rantai audit server-side** (`meta/chainHead` + rules) sudah
@@ -84,6 +85,13 @@ ter-deploy live di `2afee78`.
   dokumen lama, atau buat baru untuk nama bawaan/legacy). Rules `majors`
   admin-only seperti `classes`. Belum ada `deleteMajor` (disengaja: rename
   sudah menutup kebutuhan ganti nama; major tak terpakai tidak berbahaya).
+- **NISN & impor massal taruna**: field `cadets.nisn` wajib tepat 10 digit
+  (`isValidNisn` di mutasi + regex `^[0-9]{10}$` di rules); duplikat NISN ditolak.
+  Impor massal CSV lewat util murni `src/utils/cadetImport.ts` (`parseCadetCsv` +
+  `validateCadetImport`) dan mutasi `importCadets` — **chunk dihitung dari jumlah
+  tulisan, bukan dokumen** (taruna ber-kontak wali = 2 tulisan; maks 449/batch +
+  entri audit), dikunci `deleteAuditGuard`. Seed cloud satu batch dijaga test
+  total tulisan ≤449 di `financeContextUtils.test`.
 - **Slider tab arus kas**: `CashflowToolbar` memakai grid hanya di `xl:`;
   di bawah `xl` tab Eksekutif/Umum/Bulanan/Tahunan menjadi slider
   `overflow-x-auto` satu baris (`e92bbc6`). Label tab tahunan persis
@@ -116,7 +124,7 @@ npm run lint                 # tsc --noEmit + eslint
 npm test                     # 160 unit (tsx --test) — termasuk guard mutationFlowGuard, effectiveMajorNames, cadetImport
 npx playwright test          # 29 passed + 4 skipped bawaan
 npm run build                # bundle check + stamp versi
-npm run test:rules:emulator  # 122 (butuh Java 21:
+npm run test:rules:emulator  # 123 (butuh Java 21:
   # /c/Program Files/Eclipse Adoptium/jdk-21.0.13.10002-hotspot/bin/java)
 ```
 

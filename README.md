@@ -4,11 +4,13 @@ Sistem Informasi Keuangan SMK Maritim Nusantara Kupang. Aplikasi React + TypeScr
 
 > Repo ini adalah salinan kerja hasil audit. ringkasan temuan dan status perbaikannya ada di `AUDIT-catatflow-uit.md` di folder induk.
 
+Master data: kompetensi keahlian terdaftar dulu di tab Kompetensi Keahlian (koleksi `majors`) baru boleh dipakai kelas; taruna memakai NISN 10 digit Dapodik; ±ratusan taruna bisa diimpor massal dari CSV (tombol Impor Massal, template CSV dapat diunduh di dialognya).
+
 ## Prasyarat
 
 - Node.js 18 atau lebih baru, dengan `npm`
 - Java 21 bila ingin menjalankan emulator Firestore
-- Akun Google dengan akses ke project Firebase `probable-mantra-5drm3`
+- Akun Google dengan akses ke project Firebase `sikeu-maritim-kupang` (lihat `.firebaserc`)
 - Firebase CLI bila ingin men-deploy aturan Firestore
 
 ## Menjalankan secara lokal
@@ -40,14 +42,15 @@ Gunakan `localhost`, bukan `127.0.0.1` atau alamat IP WiFi, karena domain yang d
 |---|---|
 | `npm run dev` | Menjalankan Vite dev server di port 3000 |
 | `npm run build` | Membuat bundle produksi di `dist/` |
-| `npm run lint` | `tsc --noEmit` dengan `strict: true` |
-| `npm test` | 47 test unit dengan `node:test` + `tsx` |
+| `npm run lint` | `tsc --noEmit` (strict) + ESLint untuk `src` dan `firestore.rules` |
+| `npm test` | 160 test unit/guard dengan `node:test` + `tsx` |
 | `npm run test:rules` | ESLint khusus `firestore.rules` |
-| `npm run test:rules:emulator` | 57 skenario Firestore Emulator (butuh Java 21) |
+| `npm run test:e2e` | Playwright (29 passed + 4 skipped bawaan) |
+| `npm run test:rules:emulator` | 123 skenario Firestore Emulator (butuh Java 21) |
 
-Catatan: `npm run lint` **bukan** ESLint pada kode `src`; pemeriksaan ESLint saat ini hanya untuk aturan Firestore. Lihat temuan M-1 di laporan audit.
+Catatan: `npm run lint` kini mencakup ESLint pada kode `src` (temuan lama M-1 sudah tertutup).
 
-Dari 57 skenario emulator, 45 menguji alur aplikasi dan 12 adalah payload “Dirty Dozen” persis dari `security_spec.md` §2 (`DD-01`…`DD-12`). Semuanya lulus; ke-12 payload memang sudah ditolak oleh `firestore.rules`, jadi tidak perlu ada perubahan aturan.
+Dari 123 skenario emulator, 12 adalah payload “Dirty Dozen” persis dari `security_spec.md` §2 (`DD-01`…`DD-12`); sisanya menguji alur aplikasi. Semuanya lulus; ke-12 payload memang sudah ditolak oleh `firestore.rules`, jadi tidak perlu ada perubahan aturan.
 
 ## Onboarding staf — wajib dibaca
 

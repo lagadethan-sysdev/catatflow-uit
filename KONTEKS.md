@@ -42,7 +42,7 @@ lama — bukan sumber status live.
 `users, staffInvites, classes, majors, categories, fundSources, cadets,
 cadetContacts, invoices, cashflows, paymentAllocations, cadetCredits,
 bankStatements, budgets, monthlyClosings, cashAdvances, calendarDeadlines,
-auditLogs, clearances, counters, meta`.
+auditLogs, clearances, counters, meta, proofFiles`.
 
 ## Invarian penting (pelajaran dari bug nyata)
 
