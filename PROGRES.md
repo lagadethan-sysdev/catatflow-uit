@@ -18,6 +18,7 @@ Tidak ada. Fix audit `001a442` ter-deploy. Berikutnya antrean #1 (seed produksi)
 
 ## Selesai (terbaru dulu)
 
+- Domain site key App Check dilengkapi (konsol, 2026-12-16): `sikeu-maritim-kupang.firebaseapp.com` ditambahkan ke Domain list site key reCAPTCHA Enterprise (sebelumnya hanya `.web.app`) — akar penyebab *invalid requests* 10% pada metrik App Check. Kode aplikasi sudah benar (Enterprise + auto-refresh); perubahan domain berpropagasi ≤30 menit, tanpa deploy. Enforcement tetap monitor sampai metrik bersih (antrean #4).
 - `PRD.md` dibuat (docs): Product Requirements Document keadaan saat ini — peran, modul per layar, model data, 9 invarian, NFR, metrik, risiko terbuka & roadmap; ditautkan dari `KONTEKS.md`.
 - `001a442` fix(import) audit ponytail: chunk `importCadets` dihitung dari tulisan (maks 449; bug lama: 450 taruna ber-WA = ±900 tulisan > batas 500, impor gagal total) + guard AST; test emulator NISN ditolak rules; test BOM CSV Excel; guard total tulisan seed cloud ≤449 (kini 38); kunci demo v8→v9. Unit 160/160, emulator + Playwright hijau. Ter-deploy (hosting), stamp live `4f06122-1797396102262`.
 - `d6f742c` feat(master-data): field `nis`→`nisn` 10 digit Dapodik di seluruh kode + rules `^[0-9]{10}$` + seed demo (`98…`) + label UI/PDF; `isValidNisn` di `addCadet`/`updateCadet` + cek duplikat NISN; label "Kelas (Master Data)"→"Kelas" dan keterangan peran dihapus dari label WhatsApp. Impor massal taruna CSV: `src/utils/cadetImport.ts` (parse koma/titik-koma, alias header, validasi per baris), mutasi `importCadets` (chunk per batch + audit per batch + `cadetContacts`; chunk kemudian dihitung dari tulisan di `001a442`), modal Impor Massal (template CSV + pratinjau error), guard `importCadets`. Ter-deploy, stamp live `2afee78-1797394431760`.
@@ -41,6 +42,7 @@ Tidak ada. Fix audit `001a442` ter-deploy. Berikutnya antrean #1 (seed produksi)
 1. Seed produksi via tombol "Muat Master Data Awal" — database produksi masih kosong kecuali `users`; seed kini juga menulis registry `majors`.
 2. Audit ponytail #6: rules belum bisa menegakkan kompetensi-terdaftar di server (perlu ID `majors` berbasis nama) — tunda sampai dibutuhkan.
 3. Sisa HANDOFF nice-to-have #9 (nomor referensi terbakar bila transaksi gagal setelah claim) — tradeoff terdokumentasi, tanpa perubahan perilaku.
+4. Enforce App Check di Firebase Console — setelah metrik *invalid requests* bersih beberapa hari (mode monitor saja sampai saat itu).
 
 ## Keputusan tercatat
 

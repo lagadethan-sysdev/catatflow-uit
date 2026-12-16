@@ -222,6 +222,11 @@ Detail invarian per koleksi: `security_spec.md`.
    nama koleksi; penegakan server menunggu ID `majors` berbasis nama.
 4. **Enforce App Check masih manual** di Firebase Console setelah metrik
    Verified terlihat (T-5); tanpa itu Firestore menerima klien tak terverifikasi.
+   Daftar domain site key sudah dilengkapi 2026-12-16 (`web.app` +
+   `firebaseapp.com`) — domain yang hilang adalah penyebab *invalid requests*
+   pada metrik App Check; propagasi perubahan domain ±30 menit. Sisa noise
+   invalid sesekali (token basi di antara refresh) adalah perilaku normal
+   reCAPTCHA web dan alasan enforce ditunda sampai metrik bersih beberapa hari.
 5. **Belum ada pengaman “admin terakhir”** (T-4).
 6. **Nomor referensi bisa terbakar** bila transaksi gagal setelah claim —
    tradeoff terdokumentasi (tidak dipakai ulang), bukan bug.
@@ -232,7 +237,7 @@ Detail invarian per koleksi: `security_spec.md`.
 
 1. Seed produksi + pendataan riil (impor massal taruna).
 2. Penegakan kompetensi-terdaftar di Firestore Rules (ID `majors` berbasis nama).
-3. Aktivasi enforce App Check setelah site key & metrik Verified siap.
+3. Aktivasi enforce App Check setelah metrik Verified bersih beberapa hari berturut-turut (domain site key sudah lengkap).
 4. Pengaman admin-terakhir (T-4) bila dibutuhkan operasional.
 
 ## 12. Referensi
