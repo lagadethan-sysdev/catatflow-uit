@@ -5,30 +5,26 @@ setiap slice sebelum laporan final. Isi wajib: snapshot git, yang sedang
 berjalan, yang selesai, antrean, keputusan. Bila dokumen bertentangan dengan
 kode/`git status`, percaya kode lalu perbaiki dokumen ini pada slice yang sama.
 
-## Snapshot (2026-12-16, sesi fix audit cloud)
+## Snapshot (2026-12-16, sesudah fix audit + antrean audit ponytail)
 
-- HEAD ter-commit: `4095e0d` (docs handoff) di atas `f58ec6c` (feat majors). Ahead `origin/main`: 74. Tidak pernah push.
-- Live: stamp `e92bbc6-1797328188072` — fitur `majors` + fix audit di bawah **belum deploy**.
-- Working tree: 3 file berubah, belum commit — lihat "Sedang berjalan".
-- Verifikasi sesi ini (setelah edit terakhir): `npm run lint` bersih; `npm test` **145/145**; `npm run build` sukses (stamp `4095e0d-1797390472439`); guard `deleteAuditGuard` 12/12. Emulator rules 122/122 dan Playwright 29 passed + 4 skipped dijalankan pada sesi fitur `majors` (tree kode identik untuk rules/UI; slice ini hanya menyentuh jalur tulis client).
+- HEAD ter-commit: `abedda7` (rename batch) + commit docs ini. Ahead `origin/main`: 80 + commit docs ini. Tidak pernah push.
+- Live: stamp `e92bbc6-1797328188072` — semua commit sesudahnya (`majors`, fix audit, dll.) **belum deploy**.
+- Working tree: bersih kecuali commit docs PROGRES ini.
+- Verifikasi sesi ini (setelah edit terakhir): `npm run lint` bersih; `npm test` **147/147**; `npm run build` sukses (bundle check lolos); Playwright **29 passed + 4 skipped** (termasuk jalur seed lazy). Emulator rules 122/122 dari sesi fitur `majors` — rules tidak berubah sejak itu.
 
 ## Sedang berjalan
 
-**Slice: fix audit cloud + perluas guard (temuan audit ponytail #1 & #2).**
-Latar: review menemukan 5 mutasi cloud menulis tanpa audit log (demo-nya
-beraudit) dan lolos karena guard semula hanya mengunci jalur hapus.
-
-- Kode selesai: `toggleCategoryActive`, `toggleFundSourceActive`, `updateClass`,
-  `toggleClassActive` kini lewat `commitCloudAudit`; `updateStaffInvite` kini
-  batch + `stageAuditLog`. Import `updateDoc` yang tak terpakai dibersihkan.
-- Guard selesai: 4 test baru di `deleteAuditGuard.test.ts` — larangan
-  `updateDoc`/`setDoc` telanjang di semua sumber mutasi, batch beraudit untuk
-  4 jalur ubah master-data, audit `updateStaffInvite`, dan gate `isKnownMajor`
-  di `addClass`/`updateClass`. RED terbukti dulu (gagal di kode lama), lalu GREEN.
-- Belum: commit (menunggu izin eksplisit user) dan deploy bersama fitur `majors`.
+Tidak ada. Slice terakhir (`abedda7` rename batch + commit docs ini) selesai
+terverifikasi; berikutnya menunggu izin deploy (lihat Antrean #1).
 
 ## Selesai (terbaru dulu)
 
+- `abedda7` fix(master-data): rename kompetensi memecah batch 450 (`chunkArray` + guard).
+- `543bfdf` perf(bundle): seed demo lazy-load, keluar dari chunk utama.
+- `1c0a258` fix(id): `makeDocId` memakai `crypto.randomUUID`.
+- `164b8a6` fix(auth): `signOut` gagal kini `notifyError` + berhenti (tidak reload diam-diam).
+- `0e0e84f` docs: `KONTEKS.md` + `PROGRES.md` + kewajiban anti-putaran di `AGENTS.md`.
+- `c319b3e` fix(audit): 5 jalur cloud master-data kini batch beraudit; guard diperluas (temuan audit #1 & #2). RED→GREEN.
 - `f58ec6c` feat(master-data): registry kompetensi `majors` — kompetensi terdaftar
   dulu baru kelas boleh dibuat; rules admin-only; seed menulis registry.
 - `4095e0d` docs(handoff): status rilis & catatan registry dibereskan.
@@ -38,14 +34,11 @@ beraudit) dan lolos karena guard semula hanya mengunci jalur hapus.
 
 ## Antrean berikutnya
 
-1. Commit slice audit-cloud di atas bila user mengizinkan, lalu **deploy hosting+rules**
-   (fitur `majors` + rules-nya + fix audit aktif bersamaan). Verifikasi stamp live berubah.
-2. Audit ponytail #3: seed demo di chunk utama — lazy-load `seedData` via dynamic import.
-3. Audit ponytail #4 / HANDOFF #8: `signOut` gagal wajib `notifyError`, bukan hanya `console.error`.
-4. Audit ponytail #5: `renameMajor` satu batch — pecah ±400 bila satu jurusan > ±498 dokumen.
-5. Audit ponytail #6: rules belum bisa menegakkan kompetensi-terdaftar di server (perlu ID `majors` berbasis nama) — tunda sampai dibutuhkan.
-6. Audit ponytail #7 / HANDOFF #7: `makeDocId` pakai `crypto.randomUUID`.
-7. Seed produksi via tombol "Muat Master Data Awal" — database produksi masih kosong kecuali `users`.
+1. **Deploy hosting+rules** bila user mengizinkan: fitur `majors` + rules-nya,
+   fix audit/guard sesi ini, dan fix kecil ikut aktif bersamaan. Verifikasi stamp live berubah ke HEAD terbaru.
+2. Audit ponytail #6: rules belum bisa menegakkan kompetensi-terdaftar di server (perlu ID `majors` berbasis nama) — tunda sampai dibutuhkan.
+3. Seed produksi via tombol "Muat Master Data Awal" — database produksi masih kosong kecuali `users`.
+4. Sisa HANDOFF nice-to-have #9 (nomor referensi terbakar bila transaksi gagal setelah claim) — tradeoff terdokumentasi, tanpa perubahan perilaku.
 
 ## Keputusan tercatat
 
