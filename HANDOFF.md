@@ -1,18 +1,27 @@
 # HANDOFF — SiKeu Maritim (audit-catatflow)
 
-Terakhir diperbarui: sesi setelah `d1d9b8b`, dilanjutkan sesi guard
-(fix review ulang #2 + #3, guard test `mutationFlowGuard`, evidence rules di
-`AGENTS.md`) — commit sesi guard ini belum di-deploy.
+Terakhir diperbarui: sesi guard + UI (fix review ulang #2 + #3 di `1d8dadb`,
+guard `mutationFlowGuard`, evidence rules di `AGENTS.md`, slider tab arus kas
++ label "Laporan Tahun Ajaran" tanpa kurung di `e92bbc6`) — **sudah
+ter-deploy live** (lihat Status rilis). Sesi master data sesudahnya menambah
+registry kompetensi keahlian (`majors`) di working tree — **belum
+commit/deploy**.
 
 ## Status rilis
 
-- **Live**: `https://sikeu-maritim-kupang.web.app` — stamp `f8118e1-1797240653587`
-  (Firestore rules sudah termasuk blok `/counters`).
-- **Commit `7c27212` (refactor pisah alur pembayaran), `d1d9b8b` (fix
-  rules counter), dan commit sesi guard berikutnya BELUM di-deploy** —
-  deploy perlu izin eksplisit pengguna.
-  Selama belum deploy, rules `/counters` produksi masih versi lama yang
-  bolong (lihat Review ulang #1).
+- **Live**: `https://sikeu-maritim-kupang.web.app` — stamp
+  `e92bbc6-1797328188072` (terverifikasi dari `/version.json` + HTTP 200 saat
+  deploy sesi UI). Stamp menunjuk **commit kode yang ter-deploy**; commit
+  docs setelahnya (termasuk dokumen ini) memang membuat HEAD != stamp live
+  dan tidak perlu deploy.
+- **Sudah ter-deploy live**: `7c27212`, `d1d9b8b`, `1d8dadb` (deploy penuh
+  hosting + rules), dan `e92bbc6` (deploy hosting; rules tidak berubah di
+  commit itu). Fix rules `/counters` (`d1d9b8b`) kini **efektif di produksi**
+  — blok `/counters` produksi bukan lagi versi bolong lama. Deploy kode baru
+  berikutnya tetap perlu izin eksplisit pengguna.
+- **Working tree (belum commit/deploy)**: registry kompetensi keahlian —
+  koleksi `majors` baru + rules-nya. Bila nanti deploy, rules `majors` wajib
+  ikut (`--only hosting,firestore:rules`) sebelum fitur dipakai di cloud.
 - Git: `main` belum pernah push. Jumlah ahead sengaja tidak ditulis di sini
   (angka itu basi oleh commit docs itu sendiri) — hitung via
   `git rev-list --count origin/main..HEAD`.
@@ -39,13 +48,15 @@ Terakhir diperbarui: sesi setelah `d1d9b8b`, dilanjutkan sesi guard
 | # | Temuan | Status |
 |---|---|---|
 | 1 | Must: rules `/counters` — auditor bisa menulis (`isAuthorizedStaff` meloloskan auditor) & `seq` bisa diset sembarang (reset ke 1 → nomor kuitansi dobel) | ✅ `d1d9b8b`: tulis `isOperationalActor()`, create `seq == 1`, update `seq == lama + 1`, id wajib = `ref-{prefix}-{yyyymm}`; +3 tes emulator, guard `counterGuard` diperketat |
-| 2 | Should: `await claimReferenceNo(...)` berada DI LUAR `try` di 7 situs (cashflow, advance, payment) → gagal offline/permission tanpa `notifyError`, fungsi tak mengembalikan nilai gagal | ✅ sesi guard: ketujuh claim dibungkus `try`/`catch` di tempat + `notifyError` + return gagal (`false` / `{ ok: false, error }`); dikunci guard AST `mutationFlowGuard` (tes gagal bila ada claim di luar `try`, harus tepat 7 situs) |
-| 3 | Should: alur cicilan cek freshness tagihan SEBELUM cek replay idempotensi → retry setelah commit sukses selalu error "Tagihan berubah" (cabang replay mati). Alur multi & refund sudah benar | ✅ sesi guard: di cicilan, `transaction.get(txRef)` + `decideIdempotentReplay` kini SEBELUM cek freshness (tagihan segar tetap dibaca lebih dulu untuk `updatedInvoice` jalur replay); dikunci guard urutan di `mutationFlowGuard` untuk ketiga transaksi payment |
+| 2 | Should: `await claimReferenceNo(...)` berada DI LUAR `try` di 7 situs (cashflow, advance, payment) → gagal offline/permission tanpa `notifyError`, fungsi tak mengembalikan nilai gagal | ✅ `1d8dadb`: ketujuh claim dibungkus `try`/`catch` di tempat + `notifyError` + return gagal (`false` / `{ ok: false, error }`); dikunci guard AST `mutationFlowGuard` (tes gagal bila ada claim di luar `try`, harus tepat 7 situs) |
+| 3 | Should: alur cicilan cek freshness tagihan SEBELUM cek replay idempotensi → retry setelah commit sukses selalu error "Tagihan berubah" (cabang replay mati). Alur multi & refund sudah benar | ✅ `1d8dadb`: di cicilan, `transaction.get(txRef)` + `decideIdempotentReplay` kini SEBELUM cek freshness (tagihan segar tetap dibaca lebih dulu untuk `updatedInvoice` jalur replay); dikunci guard urutan di `mutationFlowGuard` untuk ketiga transaksi payment |
 
 ### Nice-to-have BELUM dikerjakan (keterbatasan jujur, jangan dilupakan)
 
-1. **#6** `isCadetFeeCategory` masih deteksi lewat preset category — kena
-   rename kategori (belum ada mekanisme ID-stabil untuk preset).
+1. **#6** `isCadetFeeCategory` mengenali kategori iuran taruna dari ID preset
+   resmi — rename kategori aman (ID preset stabil), tetapi kategori iuran
+   taruna buatan admin dengan ID lain tidak dikenali (diperlakukan pemasukan
+   umum). Ganti ke flag kategori bila itu dibutuhkan.
 2. **#7** `makeDocId` keamanan acak lemah untuk ID dokumen kecil (bukan
    token rahasia).
 3. **#8** 6× `console.error` tanpa user feedback — khususnya `signOut`
@@ -61,6 +72,23 @@ Terakhir diperbarui: sesi setelah `d1d9b8b`, dilanjutkan sesi guard
 
 ## Arsitektur & pola penting
 
+- **Registry kompetensi keahlian (`majors`)**: kompetensi harus terdaftar dulu
+  baru boleh dipakai kelas baru. Daftar sah = `effectiveMajorNames`
+  (registry `majors` ∪ `DEFAULT_CADET_MAJORS` ∪ `major` yang sudah terpakai
+  kelas/taruna — legacy grandfathered) di `src/utils/financeRules.ts`;
+  `addClass`/`updateClass` menolak nama tak dikenal. Kelas/taruna tetap
+  menyimpan string `major`; `renameMajor` menyinkronkan registry (update
+  dokumen lama, atau buat baru untuk nama bawaan/legacy). Rules `majors`
+  admin-only seperti `classes`. Belum ada `deleteMajor` (disengaja: rename
+  sudah menutup kebutuhan ganti nama; major tak terpakai tidak berbahaya).
+- **Slider tab arus kas**: `CashflowToolbar` memakai grid hanya di `xl:`;
+  di bawah `xl` tab Eksekutif/Umum/Bulanan/Tahunan menjadi slider
+  `overflow-x-auto` satu baris (`e92bbc6`). Label tab tahunan persis
+  "Laporan Tahun Ajaran" tanpa kurung; label periode aktual di tempat lain
+  (mis. `formatAcademicYearPeriod`, label anggaran) tidak diubah.
+- **Evidence rules**: `AGENTS.md` kini mewajibkan bukti untuk klaim selesai
+  (perintah/observasi aktual) dan protokol kelengkapan review — klaim tanpa
+  bukti dianggap belum terverifikasi.
 - **Komposisi hook mutasi**: `useInvoiceMutations` memanggil
   `usePaymentMutations` lalu spread hasilnya ke `return` → `FinanceContext`
   tetap memanggil satu hook dengan destruktur sama. Kontrak input gabungan:
@@ -82,10 +110,10 @@ Terakhir diperbarui: sesi setelah `d1d9b8b`, dilanjutkan sesi guard
 
 ```bash
 npm run lint                 # tsc --noEmit + eslint
-npm test                     # 140 unit (tsx --test) — 138 lama + 2 guard mutationFlowGuard
-npx playwright test          # 26 passed + 4 skipped bawaan
+npm test                     # 141 unit (tsx --test) — termasuk guard mutationFlowGuard + effectiveMajorNames
+npx playwright test          # 29 passed + 4 skipped bawaan
 npm run build                # bundle check + stamp versi
-npm run test:rules:emulator  # 121 (butuh Java 21:
+npm run test:rules:emulator  # 122 (butuh Java 21:
   # /c/Program Files/Eclipse Adoptium/jdk-21.0.13.10002-hotspot/bin/java)
 ```
 
@@ -94,11 +122,12 @@ hosting,firestore:rules` — stempel build harus berubah ke commit terbaru.
 
 ## Langkah berikutnya yang masuk akal
 
-1. **Deploy commit terbaru** (hosting + rules) bila user mengizinkan — fix
-   rules counter (`d1d9b8b`) dan fix mutasi sesi guard baru efektif setelah
-   deploy. Pastikan stamp build berubah ke commit terbaru.
+1. **Commit + deploy fitur registry kompetensi** (bila user mengizinkan):
+   hosting + rules sekaligus — rules `majors` harus aktif di produksi sebelum
+   admin menambah kompetensi dari cloud. Pastikan stamp build berubah ke
+   commit terbaru.
 2. Nice-to-have #8 (signOut gagal tak terlihat) — kecil, berdampak nyata.
 3. Seed data awal via tombol "Muat Master Data Awal" (kini ada dialog
-   konfirmasi) — produksi masih kosong.
+   konfirmasi; seed juga menulis registry `majors`) — produksi masih kosong.
 4. Jangan sentuh enforcement rantai audit server-side tanpa persetujuan
    eksplisit; jalur pengganti yang disepakati adalah transaksi server penuh.
