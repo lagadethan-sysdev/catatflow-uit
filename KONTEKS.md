@@ -52,8 +52,8 @@ auditLogs, clearances, counters, meta`.
 3. Transaksi payment: cek replay idempotensi SEBELUM freshness tagihan.
 4. Counter nomor referensi: hanya peran operasional, `seq` naik tepat satu.
 5. **Kompetensi dulu, baru kelas**: `addClass`/`updateClass` menolak nama di luar
-   `effectiveMajorNames` (registry `majors` ∪ `DEFAULT_CADET_MAJORS` ∪ nama yang
-   sudah terpakai kelas/taruna). Kelas/taruna tetap menyimpan string `major`.
+   `effectiveMajorNames` (registry `majors` ∪ nama yang sudah terpakai kelas/taruna;
+   bawaan `DEFAULT_CADET_MAJORS` hanya selama registry kosong). Kelas/taruna tetap menyimpan string `major`.
 6. Transaksi uang tidak dihapus; pembalikan lewat `createContraCashflow`.
 7. Mode demo harus berperilaku sama dengan cloud (termasuk audit) agar guard/contoh tidak menipu.
 

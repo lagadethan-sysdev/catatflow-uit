@@ -7,17 +7,18 @@ kode/`git status`, percaya kode lalu perbaiki dokumen ini pada slice yang sama.
 
 ## Snapshot (2026-12-16, sesudah fix audit + antrean audit ponytail)
 
-- HEAD ter-commit: `4f3a86c` (docs progres) + commit docs deploy ini. Ahead `origin/main`: 81 + commit docs ini. Tidak pernah push.
-- Live: stamp `4f3a86c-1797391231915` — deploy hosting+rules terverifikasi (`/version.json` + HTTP 200).
+- HEAD ter-commit: `659e7ee` (fix tombol Ubah Nama) + commit docs ini. Ahead `origin/main`: 83 + commit docs ini. Tidak pernah push.
+- Live: stamp `659e7ee-1797391765879` — deploy hosting+rules terverifikasi (`/version.json` + HTTP 200).
 - Working tree: bersih kecuali commit docs PROGRES ini.
 - Verifikasi sesi ini (setelah edit terakhir): `npm run lint` bersih; `npm test` **147/147**; `npm run build` sukses (bundle check lolos); Playwright **29 passed + 4 skipped** (termasuk jalur seed lazy). Emulator rules 122/122 dari sesi fitur `majors` — rules tidak berubah sejak itu.
 
 ## Sedang berjalan
 
-Tidak ada. Deploy `4f3a86c` selesai; berikutnya antrean #1 (seed produksi).
+Tidak ada. Fix tombol Ubah Nama (`659e7ee`) selesai terverifikasi & ter-deploy; berikutnya antrean #1 (seed produksi).
 
 ## Selesai (terbaru dulu)
 
+- `659e7ee` fix(master-data): tombol Ubah Nama selalu tampil untuk admin; bawaan `DEFAULT_CADET_MAJORS` hanya disertakan selama registry `majors` kosong (rename bawaan tidak menyisakan nama lama). Ter-deploy, stamp live `659e7ee-1797391765879`.
 - Deploy live `4f3a86c-1797391231915` (hosting + rules) — fitur `majors` + fix audit aktif di produksi.
 - `abedda7` fix(master-data): rename kompetensi memecah batch 450 (`chunkArray` + guard).
 - `543bfdf` perf(bundle): seed demo lazy-load, keluar dari chunk utama.

@@ -10,12 +10,12 @@ dan fix audit ponytail — semua **sudah ter-deploy live** di `4f3a86c`.
 ## Status rilis
 
 - **Live**: `https://sikeu-maritim-kupang.web.app` — stamp
-  `4f3a86c-1797391231915` (terverifikasi dari `/version.json` + HTTP 200 saat
-  deploy sesi master-data+audit). Stamp menunjuk **commit kode yang ter-deploy**; commit
+  `659e7ee-1797391765879` (terverifikasi dari `/version.json` + HTTP 200;
+  deploy terakhir fix tombol Ubah Nama). Stamp menunjuk **commit kode yang ter-deploy**; commit
   docs setelahnya (termasuk dokumen ini) memang membuat HEAD != stamp live
   dan tidak perlu deploy.
 - **Sudah ter-deploy live**: `7c27212`, `d1d9b8b`, `1d8dadb`, `f58ec6c`
-  s.d. `4f3a86c` (deploy penuh hosting + rules di `4f3a86c`: registry `majors`,
+  s.d. `659e7ee` (deploy penuh hosting + rules: registry `majors`, fix tombol Ubah Nama,
   fix audit cloud, guard diperluas, signOut terlihat, `makeDocId` crypto, seed
   lazy, rename batch) dan `e92bbc6` (deploy hosting). Fix rules `/counters`
   (`d1d9b8b`) dan rules `majors` kini **efektif di produksi**. Deploy kode baru
@@ -72,8 +72,8 @@ dan fix audit ponytail — semua **sudah ter-deploy live** di `4f3a86c`.
 
 - **Registry kompetensi keahlian (`majors`)**: kompetensi harus terdaftar dulu
   baru boleh dipakai kelas baru. Daftar sah = `effectiveMajorNames`
-  (registry `majors` ∪ `DEFAULT_CADET_MAJORS` ∪ `major` yang sudah terpakai
-  kelas/taruna — legacy grandfathered) di `src/utils/financeRules.ts`;
+  (registry `majors` ∪ `major` yang sudah terpakai kelas/taruna — legacy
+  grandfathered; bawaan hanya selama registry kosong) di `src/utils/financeRules.ts`;
   `addClass`/`updateClass` menolak nama tak dikenal. Kelas/taruna tetap
   menyimpan string `major`; `renameMajor` menyinkronkan registry (update
   dokumen lama, atau buat baru untuk nama bawaan/legacy). Rules `majors`
