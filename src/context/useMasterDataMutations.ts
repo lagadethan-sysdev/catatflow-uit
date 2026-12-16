@@ -41,6 +41,7 @@ import {
 
 import {
   canPerformAction,
+  chunkArray,
   evaluateCadetClearance,
   formatIDR,
   getTodayISO,
@@ -1234,35 +1235,56 @@ export function useMasterDataMutations({
         // karena satu dokumen lama di luar cakupan aturan.
         const classTargets = classes.filter((c) => c.major === from);
         const cadetTargets = cadets.filter((c) => c.major === from);
-        // shortcut: satu batch; cukup untuk skala sekolah. Pecah bila data > 500 dokumen.
+        const registryDoc = majors.find((m) => m.name === from);
+        const writeRegistry = (batch: WriteBatch) => {
+          // Sinkronkan registry: update dokumen lama, atau buat baru untuk nama
+          // bawaan/legacy yang belum punya dokumen.
+          if (registryDoc) {
+            batch.update(doc(db, 'majors', registryDoc.id), { name: to, updatedAt: serverTimestamp() });
+          } else {
+            batch.set(doc(db, 'majors', makeDocId('major')), {
+              name: to,
+              schoolId: SCHOOL_ID,
+              createdBy: currentUser.uid,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        };
+        // Batch Firestore maks 500 tulis: potong 450/batch. Batch pertama (berisi
+        // audit + registry) lewat commitCloudAudit; sisanya batch biasa berurutan.
+        // Bila batch lanjutan gagal, rename berhenti di tengah — entri audit batch
+        // pertama sudah mencatat maksud rename untuk ditelusuri manual.
+        const targets = [
+          ...classTargets.map((c) => ({ collection: 'classes', id: c.id })),
+          ...cadetTargets.map((c) => ({ collection: 'cadets', id: c.id })),
+        ];
+        const chunks = chunkArray(targets, 450);
+        const [firstChunk = [], ...restChunks] = chunks;
+        const writeTargets = (batch: WriteBatch, list: typeof targets) => {
+          list.forEach((t) =>
+            batch.update(doc(db, t.collection, t.id), { major: to, updatedAt: serverTimestamp() })
+          );
+        };
         await commitCloudAudit({
           actor: currentUser,
           operation: OperationType.UPDATE,
           errorPath: 'classes/cadets (kompetensi keahlian)',
           ...auditSpec,
           writes: (batch) => {
-            classTargets.forEach((c) =>
-              batch.update(doc(db, 'classes', c.id), { major: to, updatedAt: serverTimestamp() })
-            );
-            cadetTargets.forEach((c) =>
-              batch.update(doc(db, 'cadets', c.id), { major: to, updatedAt: serverTimestamp() })
-            );
-            // Sinkronkan registry: update dokumen lama, atau buat baru untuk nama
-            // bawaan/legacy yang belum punya dokumen.
-            const registryDoc = majors.find((m) => m.name === from);
-            if (registryDoc) {
-              batch.update(doc(db, 'majors', registryDoc.id), { name: to, updatedAt: serverTimestamp() });
-            } else {
-              batch.set(doc(db, 'majors', makeDocId('major')), {
-                name: to,
-                schoolId: SCHOOL_ID,
-                createdBy: currentUser.uid,
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp(),
-              });
-            }
+            writeTargets(batch, firstChunk);
+            writeRegistry(batch);
           },
         });
+        for (const chunk of restChunks) {
+          const batch = writeBatch(db);
+          writeTargets(batch, chunk);
+          try {
+            await batch.commit();
+          } catch (err) {
+            handleFirestoreError(err, OperationType.UPDATE, 'classes/cadets (kompetensi keahlian)');
+          }
+        }
       } else {
         const nowIso = new Date().toISOString();
         const nextClasses = classes.map((c) =>

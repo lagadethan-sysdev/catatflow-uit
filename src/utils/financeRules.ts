@@ -2142,3 +2142,13 @@ export function isKnownMajor(
 ): boolean {
   return effectiveMajorNames(majors, classes, cadets).includes(name.trim());
 }
+
+/** Pecah daftar jadi potongan-potongan <= `size` (mis. batch Firestore maks 500 tulis). */
+export function chunkArray<T>(items: readonly T[], size: number): T[][] {
+  const step = Math.max(1, Math.floor(size));
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += step) {
+    chunks.push(items.slice(i, i + step));
+  }
+  return chunks;
+}

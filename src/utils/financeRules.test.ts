@@ -29,6 +29,7 @@ import {
   computeMonthlyRecap,
   computeWeeklyBankReconciliation,
   emailToInviteId,
+  chunkArray,
   effectiveMajorNames,
   evaluateCadetClearance,
   formatAcademicYearPeriod,
@@ -1569,4 +1570,11 @@ test('effectiveMajorNames: registry ∪ default ∪ major terpakai kelas/taruna 
   assert.equal(isKnownMajor('Kompetensi Baru', [{ name: 'Kompetensi Baru' }], [], []), true);
   assert.equal(isKnownMajor('Belum Terdaftar', [], [], []), false);
   assert.equal(isKnownMajor('  Kompetensi Baru  ', [{ name: 'Kompetensi Baru' }], [], []), true);
+});
+
+test('chunkArray: memecah daftar jadi potongan <= ukuran, sisa di potongan terakhir', () => {
+  assert.deepEqual(chunkArray([], 450), []);
+  assert.deepEqual(chunkArray([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
+  assert.deepEqual(chunkArray([1, 2], 450), [[1, 2]]);
+  assert.deepEqual(chunkArray(['a', 'b'], 0), [['a'], ['b']]);
 });

@@ -186,6 +186,13 @@ test('updateStaffInvite cloud menulis invite dan audit dalam satu batch', () => 
   assert.match(block.body, /stageAuditLog\(batch,/, 'Entri audit wajib distaging ke batch yang sama.');
 });
 
+test('renameMajor cloud memecah batch besar via chunkArray (batas 500 tulis Firestore)', () => {
+  const block = blocks.find((b) => b.name === 'renameMajor');
+  assert.ok(block, 'Fungsi renameMajor harus tetap ada.');
+  assert.match(block.body, /chunkArray\(targets, 450\)/, 'Rename kompetensi wajib memotong target per batch.');
+  assert.match(block.body, /commitCloudAudit\(/, 'Batch pertama rename wajib beraudit.');
+});
+
 test('gate kompetensi: addClass & updateClass wajib menolak major tak terdaftar', () => {
   for (const name of ['addClass', 'updateClass']) {
     const block = blocks.find((b) => b.name === name);
