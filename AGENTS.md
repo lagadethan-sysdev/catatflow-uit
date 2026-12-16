@@ -135,6 +135,13 @@ Do not create many tiny pass-through files only to satisfy a line count. Cohesio
 - If logging is requested as separate work, log only operational metadata such as operation, collection, error code, role, and correlation ID.
 - Never log personal or secret data such as emails, names, phone numbers, account numbers, tokens, or unnecessary financial details.
 
+## Konteks & progres — anti putaran (wajib)
+
+- At slice start, read `KONTEKS.md` (stable context: architecture, invariants, commands) and `PROGRES.md` (living state) before preflight. If either contradicts the code or `git status`, trust the code and fix the doc in the same slice.
+- Update `PROGRES.md` in every slice that changes code, findings, or next steps — before the final report. Record HEAD/live stamp, working-tree state, what changed, checks run with counts, and the next step. No slice ends with `PROGRES.md` stale.
+- Change `KONTEKS.md` only when architecture, invariants, or commands change. `HANDOFF.md` is a historical archive, not the live status source.
+- A new write path or mutation type must extend the matching guard test in the same slice. Guards only cover what they assert; a presence-only assertion ("symbol exists somewhere") is not coverage of per-path behavior.
+
 ## Verification and commits
 
 For each completed slice, run at minimum:
@@ -169,6 +176,7 @@ A slice is done only when all are true:
 - Every claim in the handoff/report traces to an artifact from this session or is labeled `inferred`/`not checked`; all counts are copied from commands run in this session.
 - For review slices: the site inventory is complete with zero unexplained sites (or open findings listed), and the adversarial Pass 2 was done.
 - Verification was re-run after the last edit; counts come from that final run, and git status/ahead were recomputed after the last commit.
+- `PROGRES.md` updated (snapshot, checks with counts, next step) and consistent with `git status`.
 
 ## Stop conditions
 
