@@ -7,9 +7,9 @@ kode/`git status`, percaya kode lalu perbaiki dokumen ini pada slice yang sama.
 
 ## Snapshot (2026-12-17, audit TECH-STACK + penyelarasan dokumen)
 
-- HEAD ter-commit: `c0fe239` (docs progres: deploy 6cff2e3 terverifikasi live) — belum ada commit baru; perubahan docs masih di working tree (`KONTEKS.md`, `PROGRES.md`, `PRD.md`, `README.md` modified; `TECH-STACK.md` untracked). Tidak pernah push; `origin/main` tertinggal 103 commit (hanya remote, tanpa divergence). Tidak ada merge/rebase/diff tertunda.
+- HEAD ter-commit: `62bf4af` (docs tech-stack: peta teknologi + selaraskan angka/versi/klaim pure module) — working tree bersih setelah commit ini. Tidak pernah push; `origin/main` tertinggal 104 commit (hanya remote, tanpa divergence). Tidak ada merge/rebase/diff tertunda.
 - Live: stamp `6cff2e3-1797420861495` (dari `dist/version.json`; status produksi tidak dicek ulang di sesi ini).
-- Verifikasi 2026-12-17: `npx tsc --noEmit` exit 0; ESLint `src` + `firestore.rules` exit 0; `npm test` **161 pass, 0 fail** (2x dijalankan, hasil sama). Emulator rules & Playwright tidak dijalankan di sesi ini.
+- Verifikasi sebelum commit ini (2026-12-17, kode tidak berubah): `npx tsc --noEmit` exit 0; ESLint `src` + `firestore.rules` exit 0; `npm test` **161 pass, 0 fail** (2x dijalankan, hasil sama). Emulator rules & Playwright tidak dijalankan di sesi ini.
 
 ## Sedang berjalan
 
