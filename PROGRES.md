@@ -5,17 +5,19 @@ setiap slice sebelum laporan final. Isi wajib: snapshot git, yang sedang
 berjalan, yang selesai, antrean, keputusan. Bila dokumen bertentangan dengan
 kode/`git status`, percaya kode lalu perbaiki dokumen ini pada slice yang sama.
 
-## Snapshot (2026-12-17, pemutusan siklus regresi: guard kelas bug repo-wide + fix batch rekening koran)
+## Snapshot (2026-12-17, guard angka test di dokumen; sebelumnya pemutusan siklus regresi)
 
 - Git: working tree bersih (`git status --porcelain` kosong); tanpa divergence dari `origin/main` (`git rev-list --count HEAD..origin/main` = 0); belum pernah push. HEAD dan jumlah commit di depan `origin/main` sengaja tidak dicatat: keduanya berubah saat commit dokumen ini mendarat (AGENTS.md evidence rule 6). Ukur ulang di awal sesi dengan `git rev-parse --short HEAD` dan `git rev-list --count origin/main..HEAD`.
 - Live: stamp `6cff2e3-1797420861495` (tercatat dari sesi 2026-12-17 sebelumnya; tidak dicek ulang ke produksi pada slice ini — `not checked`).
-- Verifikasi di sesi ini (dijalankan ulang setelah edit terakhir): `npm run lint` exit 0; `npm test` **171 pass, 0 fail** (+6 guard kelas bug di `src/context/regressionClassGuard.test.ts`, terbukti RED pada `3f9c8c8` dengan 3 gagal sebelum fix); `npm run build` exit 0, 36 chunk JS ≤ 1100 KiB (chunk utama 1.078,21 kB); `npm run test:rules:emulator` **125 pass, 0 fail**; `npm run test:e2e` **38 ok, 4 skipped, 0 fail** dari 42 kasus (teardown `vite preview` menggantung di sandbox Windows setelah kasus ke-42 selesai dan dihentikan manual).
+- Verifikasi di sesi ini (dijalankan ulang setelah edit terakhir): `npm run lint` exit 0; `npm test` **174 pass, 0 fail** (slice docs guard: +3 `docsCountsGuard.test.ts`; sebelumnya 171 pass termasuk 6 guard kelas bug di `src/context/regressionClassGuard.test.ts`, terbukti RED pada `3f9c8c8` dengan 3 gagal sebelum fix); `npm run build` exit 0, 36 chunk JS ≤ 1100 KiB (chunk utama 1.078,21 kB); `npm run test:rules:emulator` **125 pass, 0 fail**; `npm run test:e2e` **38 ok, 4 skipped, 0 fail** dari 42 kasus (teardown `vite preview` menggantung di sandbox Windows setelah kasus ke-42 selesai dan dihentikan manual).
 
 ## Sedang berjalan
 
 Tidak ada. Slice guard anti-regresi repo-wide + chunk batch rekening koran selesai. Berikutnya antrean #1 (seed produksi).
 
 ## Selesai (terbaru dulu)
+
+- Koreksi temuan ponytail-review #1 (angka test di dokumen pernah basi 3×: 160→161→171): guard baru `src/utils/docsCountsGuard.test.ts` menghitung dari sumbernya — unit = jumlah `test(` di daftar file script `npm test`, skenario = jumlah `test(` di `rulesEmulator.test.ts`, Playwright = jumlah deklarasi test `e2e/*.spec.ts` × jumlah project di `playwright.config.ts` — lalu memaksa SEMUA kemunculan pola "N test unit"/"N unit + guard", "N skenario", "N passed + M skipped" di README/PRD/TECH-STACK sama. Terbukti RED (README 173 vs 174) → GREEN 3/3. Angka dokumen 171→174 (termasuk 3 test guard ini); PROGRES sebagai log riwayat sengaja tidak dipindai. Lint bersih; unit 174/174.
 
 - Pemutusan siklus regresi (guard kelas bug seluruh `src/` + penutupan sisa situs): (1) Helper murni `chunkByWrites` (`MAX_DATA_WRITES_PER_BATCH = 449`) di `src/utils/financeRules.ts` dipakai bersama oleh tagihan massal dan dua loop `writeBatch` rekening koran yang sebelumnya belum dipotong di `src/context/useProofBankMutations.ts` (`addBankStatementMutations`: 1 tulis/baris + 1 audit per potongan; `matchAllBankSuggestions`: 3 tulis/pasangan — dulu >166 pasangan menabrak batas 500 tulis Firestore). (2) Urutan `setPaymentAllocations`/`setCadetCredits` di 3 jalur demo `src/context/useInvoiceMutations.ts` dipindah ke setelah `await appendDemoAudit` agar tidak merender state terbelah. (3) Kode mati pasca-`handleFirestoreError` (`never`) pada `importCadets` (`src/context/useMasterDataMutations.ts`) dibereskan dengan menyertakan jumlah impor parsial di argumen error. (4) Guard kelas bug baru `src/context/regressionClassGuard.test.ts` memindai seluruh `src/` untuk 3 kelas bug (loop `writeBatch` wajib terpotong per tulisan, setter demo wajib setelah `await` + ikut `persistDemo` + `SeedBundle` punya restore & backfill di `FinanceContext.tsx`, serta larangan kode setelah `handleFirestoreError`). (5) Ketiga kelas bug dan invarian dicatat di `AGENTS.md` + `KONTEKS.md`; angka test diselaraskan ke 171 di seluruh dokumen.
 
