@@ -7,7 +7,7 @@ kode/`git status`, percaya kode lalu perbaiki dokumen ini pada slice yang sama.
 
 ## Snapshot (2026-12-17, audit TECH-STACK + penyelarasan dokumen)
 
-- HEAD ter-commit: `6cc611d` (docs progres: snapshot HEAD 62bf4af); `AGENTS.md` modified di working tree (tambahan 3 bagian: Hard constraints, Mandatory verification before finishing, Coding/bug-fix/code review discipline — belum di-commit). Tidak pernah push; `origin/main` tertinggal 105 commit (hanya remote, tanpa divergence). Tidak ada merge/rebase/diff tertunda.
+- HEAD ter-commit: `b46d9f4` (docs agents: hard constraints, mandatory verification, coding/bug-fix/code review discipline) — working tree bersih setelah commit ini. Tidak pernah push; `origin/main` tertinggal 106 commit (hanya remote, tanpa divergence). Tidak ada merge/rebase/diff tertunda.
 - Live: stamp `6cff2e3-1797420861495` (dari `dist/version.json`; status produksi tidak dicek ulang di sesi ini).
 - Verifikasi sebelum commit ini (2026-12-17, kode tidak berubah): `npx tsc --noEmit` exit 0; ESLint `src` + `firestore.rules` exit 0; `npm test` **161 pass, 0 fail** (2x dijalankan, hasil sama). Emulator rules & Playwright tidak dijalankan di sesi ini.
 
