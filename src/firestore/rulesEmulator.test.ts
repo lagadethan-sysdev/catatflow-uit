@@ -1907,6 +1907,24 @@ test('DD-10 Terminal State Violation: staf DITOLAK mengubah invoice yang sudah l
   );
 });
 
+test('DD-10b: bendahara DITERIMA mengoreksi invoice lunas pada periode terbuka (keringanan)', async () => {
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+  await seedAt('categories/cat-uji', categoryDocFixed());
+  await seedAt(
+    `invoices/${invoiceId}`,
+    invoiceDocFixed({ paidAmount: 500000, status: 'lunas' }, bendaharaUid)
+  );
+
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
+  await assertSucceeds(
+    updateDoc(doc(db, 'invoices', invoiceId), {
+      paidAmount: 400000,
+      status: 'cicilan',
+      updatedAt: serverTimestamp(),
+    })
+  );
+});
+
 test('DD-11 Identity Spoofing: recordedBy milik orang lain DITOLAK', async () => {
   await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
   await seedAt('categories/cat-uji', categoryDocFixed());
@@ -2061,6 +2079,21 @@ test('Model B: bendahara DITERIMA menambah paidAmount invoice periode TERTUTUP (
       paidAmount: 250000,
       status: 'cicilan',
       notes: 'Pembayaran multi Rp150.000 (TUNAI) tgl 2026-12-04',
+      updatedAt: serverTimestamp(),
+    })
+  );
+});
+
+test('Model B: bendahara DITOLAK menurunkan paidAmount pada invoice periode tertutup', async () => {
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+  await seedAt('categories/cat-uji', categoryDocFixed());
+  await seedAt(`invoices/${invoiceId}`, invoiceDocFixed({ status: 'cicilan', paidAmount: 250000 }, bendaharaUid));
+  await seedAt('monthlyClosings/close-2026-12', closingDocFixed('closed'));
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
+  await assertFails(
+    updateDoc(doc(db, 'invoices', invoiceId), {
+      paidAmount: 100000,
+      status: 'cicilan',
       updatedAt: serverTimestamp(),
     })
   );

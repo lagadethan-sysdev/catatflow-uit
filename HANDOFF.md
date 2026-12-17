@@ -1,6 +1,6 @@
 # HANDOFF — SiKeu Maritim (audit-catatflow)
 
-Terakhir diperbarui: 2026-12-17 (sinkronisasi 161 unit, 38+4 Playwright, stamp live `6cff2e3`); sebelumnya sesi guard + UI (fix review ulang #2 + #3 di `1d8dadb`,
+Terakhir diperbarui: 2026-12-17 (sinkronisasi 161 unit, 38+4 Playwright, 125 emulator, stamp live `6cff2e3`); sebelumnya sesi guard + UI (fix review ulang #2 + #3 di `1d8dadb`,
 guard `mutationFlowGuard`, evidence rules di `AGENTS.md`, slider tab arus kas
 + label "Laporan Tahun Ajaran" tanpa kurung di `e92bbc6`) — **sudah
 ter-deploy live** (lihat Status rilis). Sesi master data sesudahnya menambah
@@ -124,7 +124,7 @@ npm run lint                 # tsc --noEmit + eslint
 npm test                     # 161 unit (161 pass, 0 fail; dijalankan 2026-12-17, tsx --test) — termasuk guard mutationFlowGuard, effectiveMajorNames, cadetImport
 npx playwright test          # 38 passed + 4 skipped (dijalankan 2026-12-17)
 npm run build                # bundle check + stamp versi
-npm run test:rules:emulator  # 123 (butuh Java 21:
+npm run test:rules:emulator  # 125 (butuh Java 21:
   # /c/Program Files/Eclipse Adoptium/jdk-21.0.13.10002-hotspot/bin/java)
 ```
 

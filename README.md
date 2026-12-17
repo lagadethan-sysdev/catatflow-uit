@@ -46,11 +46,11 @@ Gunakan `localhost`, bukan `127.0.0.1` atau alamat IP WiFi, karena domain yang d
 | `npm test` | 161 test unit/guard dengan `node:test` + `tsx` |
 | `npm run test:rules` | ESLint khusus `firestore.rules` |
 | `npm run test:e2e` | Playwright (38 passed + 4 skipped bawaan) |
-| `npm run test:rules:emulator` | 123 skenario Firestore Emulator (butuh Java 21) |
+| `npm run test:rules:emulator` | 125 skenario Firestore Emulator (butuh Java 21) |
 
 Catatan: `npm run lint` kini mencakup ESLint pada kode `src` (temuan lama M-1 sudah tertutup).
 
-Dari 123 skenario emulator, 12 adalah payload “Dirty Dozen” persis dari `security_spec.md` §2 (`DD-01`…`DD-12`); sisanya menguji alur aplikasi. Semuanya lulus; ke-12 payload memang sudah ditolak oleh `firestore.rules`, jadi tidak perlu ada perubahan aturan.
+Dari 125 skenario emulator, 12 adalah payload “Dirty Dozen” persis dari `security_spec.md` §2 (`DD-01`…`DD-12`); sisanya menguji alur aplikasi. Semuanya lulus; ke-12 payload memang sudah ditolak oleh `firestore.rules`, jadi tidak perlu ada perubahan aturan.
 
 ## Onboarding staf — wajib dibaca
 

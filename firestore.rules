@@ -873,9 +873,9 @@ service cloud.firestore {
           (isBendahara() &&
             isPeriodOpen('close-' + existing().periodMonth) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['totalAmount', 'discountAmount', 'discountReason', 'paidAmount', 'dueDate', 'status', 'allowInstallment', 'waSentCount', 'lastWaSentAt', 'notes', 'updatedAt'])) ||
-          // Action: Record installment payment by Bendahara only (blocked once terminal status == 'lunas').
-          // Staf tidak boleh menaikkan paidAmount tanpa cashflow; rules tidak bisa
-          // memaksa keduanya ditulis bersama, jadi hak ini eksklusif Bendahara.
+          // Action: cicilan/lunas oleh bendahara pada periode terbuka.
+          // Staf tidak boleh menaikkan paidAmount tanpa cashflow; pengecualian
+          // tunai ada di branch berikutnya, pelunasan periode tertutup di branch Model B.
           (isBendahara() &&
             isPeriodOpen('close-' + existing().periodMonth) &&
             existing().status != 'lunas' &&

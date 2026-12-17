@@ -1,6 +1,6 @@
 # TECH STACK — SiKeu Maritim
 
-Peta teknologi proyek per keadaan kode saat ini (disusun per HEAD `c0fe239`).
+Peta teknologi proyek per 2026-12-17; sumber versi dibaca langsung dari berkas konfigurasi yang disebut di bawah (tanpa anchor commit).
 Sumber kebenaran versi: `package.json`, `firebase.json`, `vite.config.ts`,
 `tsconfig.json`. Dokumen ini hanya peta teknologi — konteks stabil ada di
 `KONTEKS.md`, kebutuhan produk di `PRD.md`, keamanan di `security_spec.md`,
@@ -69,7 +69,7 @@ Mode **pratinjau/demo** berjalan lokal (`localStorage`, seed dari
 | Alat | Cakupan |
 |---|---|
 | `node:test` via `tsx`, dijalankan `npm test` | 161 unit + guard. Termasuk property-based dengan **fast-check** 4.11 di `financeRules.property.test.ts`. Guard test membaca sumber (AST/teks) mengunci pola aliran mutasi, counter, audit, App Check |
-| `@firebase/rules-unit-testing` 6.0 + Firestore Emulator | 123 skenario rules (`src/firestore/rulesEmulator.test.ts`), termasuk 12 payload “Dirty Dozen” `security_spec.md` §2. Jalan lewat `emulators:exec` (butuh Java 21) |
+| `@firebase/rules-unit-testing` 6.0 + Firestore Emulator | 125 skenario rules (`src/firestore/rulesEmulator.test.ts`), termasuk 12 payload “Dirty Dozen” `security_spec.md` §2. Jalan lewat `emulators:exec` (butuh Java 21) |
 | Playwright 1.65 (Chromium) | 38 passed + 4 skipped. Tiga proyek viewport: desktop-1280, desktop-1024, mobile-390 (Pixel 5). `webServer` Playwright menjalankan build penuh + `vite preview` — yang diuji bundel produksi |
 | ESLint 10 + `typescript-eslint` 8.74 + `@firebase/eslint-plugin-security-rules` | `npm run lint` = `tsc --noEmit` (strict) + ESLint untuk `src` **dan** `firestore.rules` |
 
