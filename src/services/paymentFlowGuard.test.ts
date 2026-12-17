@@ -54,6 +54,18 @@ test('pembayaran: kunci idempotensi membuat retry tidak dobel', () => {
   assert.match(spec, /idempotency key/i);
 });
 
+test('demo pembayaran: alokasi dan saldo titipan ikut tersimpan', () => {
+  const persistLines = paymentBody().split('\n').filter((line) => line.includes('persistDemo('));
+  assert.ok(
+    persistLines.some((line) => /paymentAllocations: nextAllocations/.test(line) && /cadetCredits: nextCreditsList/.test(line)),
+    'Pembayaran multi demo wajib menyimpan alokasi dan saldo titipan.'
+  );
+  assert.ok(
+    persistLines.some((line) => /cadetCredits: nextCredits\b/.test(line)),
+    'Refund titipan demo wajib menyimpan saldo kredit yang sudah dikurangi.'
+  );
+});
+
 test('pembayaran: bukti dan audit ikut commit atomik, kepala rantai setelah sukses', () => {
   const body = paymentBody();
   assert.match(body, /transaction\.set\(doc\(db, PROOF_COLLECTION, txId\)/);

@@ -747,7 +747,7 @@ export function usePaymentMutations({
         setPaymentAllocations(nextAllocations);
         setCadetCredits(nextCreditsList);
         setAuditLogs(nextLogs);
-        persistDemo({ invoices: nextInvoices, cashflows: nextCashflows, auditLogs: nextLogs });
+        persistDemo({ invoices: nextInvoices, cashflows: nextCashflows, paymentAllocations: nextAllocations, cadetCredits: nextCreditsList, auditLogs: nextLogs });
       }
 
       notify(
@@ -951,7 +951,7 @@ export function usePaymentMutations({
         setCadetCredits(nextCredits);
         setCashflows(nextCashflows);
         setAuditLogs(nextLogs);
-        persistDemo({ cashflows: nextCashflows, auditLogs: nextLogs });
+        persistDemo({ cashflows: nextCashflows, cadetCredits: nextCredits, auditLogs: nextLogs });
       }
 
       notify(

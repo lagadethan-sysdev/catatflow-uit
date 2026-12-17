@@ -33,6 +33,18 @@ test('tagihan massal di-chunk per tulisan, bukan per jumlah invoice', () => {
   assert.equal(new Set(chunks.flat().map((group) => group.invoice.id)).size, ids.length);
 });
 
+test('demo tagihan menyimpan alokasi dan saldo titipan, bukan hanya state', () => {
+  for (const name of ['addInvoice', 'generateMonthlySppInvoices', 'generateAnnualCadetInvoices']) {
+    const start = invoiceSource.indexOf(`const ${name} = useCallback(`);
+    assert.notEqual(start, -1, `Fungsi ${name} harus tetap ada.`);
+    const next = invoiceSource.indexOf('\n  const ', start + 1);
+    const body = invoiceSource.slice(start, next === -1 ? undefined : next);
+    const persistLine = body.split('\n').find((line) => line.includes('persistDemo('));
+    assert.match(persistLine ?? '', /paymentAllocations: nextAllocations/, `${name}: alokasi titipan wajib tersimpan di demo.`);
+    assert.match(persistLine ?? '', /cadetCredits: nextCredits/, `${name}: saldo titipan wajib tersimpan di demo.`);
+  }
+});
+
 test('kedua jalur tagihan massal memakai helper chunk beraudit', () => {
   for (const name of ['generateMonthlySppInvoices', 'generateAnnualCadetInvoices']) {
     const start = invoiceSource.indexOf(`const ${name} = useCallback(`);

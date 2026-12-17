@@ -7,6 +7,7 @@ import {
 } from 'firebase/firestore';
 
 import {
+  CadetCredit,
   Invoice,
   PaymentAllocation,
   SCHOOL_ID,
@@ -50,6 +51,23 @@ type BulkInvoiceApplied = {
   allocations: PaymentAllocation[];
   creditUpdates: Array<{ creditId: string; newBalance: number }>;
 };
+
+/** Mode demo: alokasi dan saldo titipan harus ikut tersimpan, bukan hanya di state. */
+function nextDemoTitipanState(
+  applied: BulkInvoiceApplied,
+  paymentAllocations: PaymentAllocation[],
+  cadetCredits: CadetCredit[]
+) {
+  const balanceById = new Map(applied.creditUpdates.map((update) => [update.creditId, update.newBalance]));
+  const nowIso = new Date().toISOString();
+  return {
+    nextAllocations: [...applied.allocations, ...paymentAllocations],
+    nextCredits: cadetCredits.map((credit) => {
+      const balance = balanceById.get(credit.id);
+      return balance === undefined ? credit : { ...credit, balance, updatedAt: nowIso };
+    }),
+  };
+}
 
 /**
  * Tulis tagihan massal per potongan <=449 tulisan data + 1 entri audit.
@@ -333,8 +351,9 @@ export function useInvoiceMutations({
         }
       } else {
         const nextInvoices = [appliedInv, ...invoices];
-        if (titipanApplied.allocations.length > 0) setPaymentAllocations((prev) => [...titipanApplied.allocations, ...prev]);
-        if (titipanApplied.creditUpdates.length > 0) setCadetCredits((prev) => prev.map((c) => titipanApplied.creditUpdates.find((u) => u.creditId === c.id)?.newBalance !== undefined ? { ...c, balance: (titipanApplied.creditUpdates.find((u) => u.creditId === c.id)?.newBalance ?? c.balance) } : c));
+        const { nextAllocations, nextCredits } = nextDemoTitipanState(titipanApplied, paymentAllocations, cadetCredits);
+        setPaymentAllocations(nextAllocations);
+        setCadetCredits(nextCredits);
         const nextLogs = await appendDemoAudit(
           auditLogs,
           'buat_tagihan',
@@ -345,12 +364,12 @@ export function useInvoiceMutations({
         );
         setInvoices(nextInvoices);
         setAuditLogs(nextLogs);
-        persistDemo({ invoices: nextInvoices, auditLogs: nextLogs });
+        persistDemo({ invoices: nextInvoices, paymentAllocations: nextAllocations, cadetCredits: nextCredits, auditLogs: nextLogs });
       }
       notify(`Tagihan ${cat.name} untuk ${cadet.fullName} berhasil dibuat.`);
       return true;
     },
-    [currentUser, cadets, categories, mode, invoices, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, cadets, categories, mode, invoices, paymentAllocations, cadetCredits, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
   const applyInvoiceDiscount = useCallback(
@@ -508,8 +527,9 @@ export function useInvoiceMutations({
         if (!ok) return 0;
       } else {
         const nextInvoices = [...appliedCreated, ...invoices];
-        if (titipanApplied.allocations.length > 0) setPaymentAllocations((prev) => [...titipanApplied.allocations, ...prev]);
-        if (titipanApplied.creditUpdates.length > 0) setCadetCredits((prev) => prev.map((c) => titipanApplied.creditUpdates.find((u) => u.creditId === c.id)?.newBalance !== undefined ? { ...c, balance: (titipanApplied.creditUpdates.find((u) => u.creditId === c.id)?.newBalance ?? c.balance) } : c));
+        const { nextAllocations, nextCredits } = nextDemoTitipanState(titipanApplied, paymentAllocations, cadetCredits);
+        setPaymentAllocations(nextAllocations);
+        setCadetCredits(nextCredits);
         const nextLogs = await appendDemoAudit(
           auditLogs,
           'buat_tagihan',
@@ -520,13 +540,13 @@ export function useInvoiceMutations({
         );
         setInvoices(nextInvoices);
         setAuditLogs(nextLogs);
-        persistDemo({ users, categories, cadets, invoices: nextInvoices, cashflows, budgets, auditLogs: nextLogs });
+        persistDemo({ users, categories, cadets, invoices: nextInvoices, cashflows, budgets, paymentAllocations: nextAllocations, cadetCredits: nextCredits, auditLogs: nextLogs });
       }
 
       notify(`${created.length} tagihan ${sppCat.name} (${formatIDR(amount)}) untuk periode ${periodMonth} berhasil diterbitkan.`);
       return created.length;
     },
-    [currentUser, categories, cadets, invoices, mode, auditLogs, users, cashflows, budgets, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, categories, cadets, invoices, mode, paymentAllocations, cadetCredits, auditLogs, users, cashflows, budgets, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
   const generateAnnualCadetInvoices = useCallback(
@@ -591,8 +611,9 @@ export function useInvoiceMutations({
         if (!ok) return 0;
       } else {
         const nextInvoices = [...appliedCreated, ...invoices];
-        if (titipanApplied.allocations.length > 0) setPaymentAllocations((prev) => [...titipanApplied.allocations, ...prev]);
-        if (titipanApplied.creditUpdates.length > 0) setCadetCredits((prev) => prev.map((c) => titipanApplied.creditUpdates.find((u) => u.creditId === c.id)?.newBalance !== undefined ? { ...c, balance: (titipanApplied.creditUpdates.find((u) => u.creditId === c.id)?.newBalance ?? c.balance) } : c));
+        const { nextAllocations, nextCredits } = nextDemoTitipanState(titipanApplied, paymentAllocations, cadetCredits);
+        setPaymentAllocations(nextAllocations);
+        setCadetCredits(nextCredits);
         const nextLogs = await appendDemoAudit(
           auditLogs,
           'buat_tagihan',
@@ -603,13 +624,13 @@ export function useInvoiceMutations({
         );
         setInvoices(nextInvoices);
         setAuditLogs(nextLogs);
-        persistDemo({ invoices: nextInvoices, auditLogs: nextLogs });
+        persistDemo({ invoices: nextInvoices, paymentAllocations: nextAllocations, cadetCredits: nextCredits, auditLogs: nextLogs });
       }
 
       notify(`${created.length} tagihan iuran tahunan TA ${ayLabel} (${formatIDR(totalIssued)}) berhasil diterbitkan.`);
       return created.length;
     },
-    [currentUser, cadets, categories, invoices, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, cadets, categories, invoices, mode, paymentAllocations, cadetCredits, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
   const logWhatsAppSent = useCallback(

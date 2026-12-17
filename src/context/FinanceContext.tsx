@@ -216,6 +216,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           cadets: partial.cadets ?? cadets,
           // Mode demo tidak memakai `cadetContacts`: nomor sudah di `guardianPhonePlain`.
           cadetContacts: partial.cadetContacts ?? [],
+          paymentAllocations: partial.paymentAllocations ?? paymentAllocations,
+          cadetCredits: partial.cadetCredits ?? cadetCredits,
           invoices: partial.invoices ?? invoices,
           cashflows: partial.cashflows ?? cashflows,
           bankStatements: partial.bankStatements ?? bankStatements,
@@ -241,6 +243,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       categories,
       fundSources,
       cadets,
+      paymentAllocations,
+      cadetCredits,
       invoices,
       cashflows,
       bankStatements,
@@ -298,6 +302,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       if (!Array.isArray(bundle.staffInvites)) {
         bundle.staffInvites = [];
       }
+      // Bundle lama belum menyimpan alokasi/titipan: backfill kosong, jangan
+      // membuang seluruh bundle demo yang sudah ada.
+      if (!Array.isArray(bundle.paymentAllocations)) {
+        bundle.paymentAllocations = [];
+      }
+      if (!Array.isArray(bundle.cadetCredits)) {
+        bundle.cadetCredits = [];
+      }
       // Bundle demo lama belum punya registry `majors`: backfill dari bawaan + yang terpakai.
       if (!Array.isArray(bundle.majors)) {
         const nowIso = new Date().toISOString();
@@ -328,6 +340,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         ...cadet,
         entryYear: Number.isInteger(cadet.entryYear) && Number(cadet.entryYear) >= 2000 && Number(cadet.entryYear) <= 2100 ? Number(cadet.entryYear) : undefined,
       })));
+      setPaymentAllocations(bundle.paymentAllocations);
+      setCadetCredits(bundle.cadetCredits);
       setInvoices(bundle.invoices);
       setCashflows(bundle.cashflows);
       setBankStatements(bundle.bankStatements);

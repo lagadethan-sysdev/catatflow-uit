@@ -4,6 +4,7 @@ import {
   BOOTSTRAP_ADMIN_EMAIL,
   Budget,
   Cadet,
+  CadetCredit,
   CalendarDeadline,
   CashAdvance,
   Cashflow,
@@ -13,6 +14,7 @@ import {
   Invoice,
   MasterMajor,
   MonthlyClosing,
+  PaymentAllocation,
   SCHOOL_ID,
   SchoolClass,
   StaffInvite,
@@ -53,6 +55,9 @@ export interface SeedBundle {
   cadets: Cadet[];
   /** Nomor wali untuk koleksi `cadetContacts` (temuan K-2), terpisah dari `cadets`. */
   cadetContacts: Array<{ cadetId: string; phone: string }>;
+  /** Parity demo dengan Firestore: alokasi pembayaran dan saldo titipan ikut tersimpan. */
+  paymentAllocations: PaymentAllocation[];
+  cadetCredits: CadetCredit[];
   invoices: Invoice[];
   cashflows: Cashflow[];
   bankStatements: BankStatementMutation[];
@@ -1666,6 +1671,8 @@ export async function buildInitialSeedData(actorUid = 'demo-admin'): Promise<See
     fundSources,
     cadets,
     cadetContacts,
+    paymentAllocations: [],
+    cadetCredits: [],
     invoices,
     cashflows,
     bankStatements,
