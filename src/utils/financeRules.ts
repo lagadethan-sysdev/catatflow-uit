@@ -2166,7 +2166,36 @@ export function chunkArray<T>(items: readonly T[], size: number): T[][] {
 }
 
 /** Cadangan tulis untuk entri audit: 449 tulis data + 1 audit < batas 500 Firestore. */
-export const BULK_INVOICE_WRITES_PER_CHUNK = 449;
+export const MAX_DATA_WRITES_PER_BATCH = 449;
+export const BULK_INVOICE_WRITES_PER_CHUNK = MAX_DATA_WRITES_PER_BATCH;
+
+/**
+ * Potong daftar berdasarkan jumlah TULISAN per item, bukan jumlah item
+ * (KONTEKS invarian 9). `writesOf` wajib menghitung semua tulisan item itu,
+ * termasuk entri audit per item bila ada. Item tunggal yang melebihi `cap`
+ * tetap jadi potongan sendiri — pemanggil yang menjamin itu tidak terjadi.
+ */
+export function chunkByWrites<T>(
+  items: readonly T[],
+  writesOf: (item: T) => number,
+  cap: number = MAX_DATA_WRITES_PER_BATCH
+): T[][] {
+  const chunks: T[][] = [];
+  let chunk: T[] = [];
+  let writes = 0;
+  for (const item of items) {
+    const itemWrites = writesOf(item);
+    if (writes + itemWrites > cap && chunk.length > 0) {
+      chunks.push(chunk);
+      chunk = [];
+      writes = 0;
+    }
+    chunk.push(item);
+    writes += itemWrites;
+  }
+  if (chunk.length > 0) chunks.push(chunk);
+  return chunks;
+}
 
 export interface BulkInvoiceWriteGroup {
   invoice: Invoice;
@@ -2192,21 +2221,11 @@ export function buildBulkInvoiceWriteChunks(applied: {
     creditUpdate: creditByKey.get(`${invoice.cadetId}__${invoice.categoryId}`),
   }));
 
-  const chunks: BulkInvoiceWriteGroup[][] = [];
-  let chunk: BulkInvoiceWriteGroup[] = [];
-  let writes = 0;
-  for (const group of groups) {
-    const groupWrites = 1 + (group.allocation ? 1 : 0) + (group.creditUpdate ? 1 : 0);
-    if (writes + groupWrites > BULK_INVOICE_WRITES_PER_CHUNK && chunk.length > 0) {
-      chunks.push(chunk);
-      chunk = [];
-      writes = 0;
-    }
-    chunk.push(group);
-    writes += groupWrites;
-  }
-  if (chunk.length > 0) chunks.push(chunk);
-  return chunks;
+  return chunkByWrites(
+    groups,
+    (group) => 1 + (group.allocation ? 1 : 0) + (group.creditUpdate ? 1 : 0),
+    BULK_INVOICE_WRITES_PER_CHUNK
+  );
 }
 
 /** NISN Dapodik: tepat 10 digit angka. */

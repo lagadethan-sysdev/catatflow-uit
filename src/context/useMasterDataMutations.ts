@@ -1519,11 +1519,9 @@ export function useMasterDataMutations({
         }
       } catch (err) {
         rollbackAuditChainHead();
-        handleFirestoreError(err, OperationType.CREATE, 'cadets');
-        if (imported > 0) {
-          notify(`Impor parsial: ${imported} dari ${newCadets.length} taruna berhasil masuk sebelum gagal.`);
-        }
-        return imported;
+        // handleFirestoreError melempar (never): kode setelahnya tidak pernah
+        // jalan, jadi jumlah yang sudah masuk wajib ikut di pesan errornya.
+        handleFirestoreError(err, OperationType.CREATE, `cadets (impor parsial: ${imported} dari ${newCadets.length} taruna sudah masuk sebelum gagal)`);
       }
       notify(`Impor massal berhasil: ${imported} taruna ditambahkan.`);
       return imported;

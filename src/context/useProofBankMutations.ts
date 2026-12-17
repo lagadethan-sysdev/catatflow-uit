@@ -31,6 +31,7 @@ import {
   canPerformAction,
   canMatchBankStatement,
   canVerifyBankTransfer,
+  chunkByWrites,
   formatIDR,
   getTodayISO,
   ParsedBankStatementDraft,
@@ -344,29 +345,38 @@ export function useProofBankMutations({
       const summaryText = `Mengimpor ${created.length} baris mutasi rekening koran bank (${created[0].fundSourceName}) untuk rekonsiliasi mingguan`;
 
       if (mode === 'cloud') {
+        // 1 tulisan per baris; tiap potongan <=449 baris + 1 entri audit sendiri
+        // agar CSV rekening koran besar tidak menabrak batas 500 tulis/batch.
+        const chunks = chunkByWrites(created, () => 1);
+        let saved = 0;
         try {
-          const batch = writeBatch(db);
-          for (const st of created) {
-            const { id: stId, ...payload } = st;
-            batch.set(doc(db, 'bankStatements', stId), {
-              ...payload,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
+          for (let i = 0; i < chunks.length; i += 1) {
+            const chunk = chunks[i];
+            const batch = writeBatch(db);
+            for (const st of chunk) {
+              const { id: stId, ...payload } = st;
+              batch.set(doc(db, 'bankStatements', stId), {
+                ...payload,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            }
+            const importLog = await buildAuditLogEntry(
+              currentUser,
+              'rekonsiliasi_bank',
+              'bankStatement',
+              chunk[0].id,
+              chunks.length > 1 ? `${summaryText} (batch ${i + 1}/${chunks.length}, ${chunk.length} baris)` : summaryText,
+              chunk.reduce((sum, s) => sum + s.amount, 0)
+            );
+            stageAuditLog(batch, importLog);
+            await batch.commit();
+            saved += chunk.length;
           }
-          const importLog = await buildAuditLogEntry(
-            currentUser,
-            'rekonsiliasi_bank',
-            'bankStatement',
-            created[0].id,
-            summaryText,
-            totalNominal
-          );
-          stageAuditLog(batch, importLog);
-          await batch.commit();
         } catch (err) {
           rollbackAuditChainHead();
-          handleFirestoreError(err, OperationType.CREATE, 'bankStatements');
+          // handleFirestoreError melempar (never): info parsial harus ikut di pesannya.
+          handleFirestoreError(err, OperationType.CREATE, `bankStatements (${saved}/${created.length} baris sudah tersimpan sebelum gagal)`);
         }
       } else {
         const nextStatements = [...created, ...bankStatements];
@@ -523,35 +533,42 @@ export function useProofBankMutations({
       const nowIso = new Date().toISOString();
 
       if (mode === 'cloud') {
+        // 3 tulisan per pasangan (mutasi + kas + entri audit sendiri): >166
+        // pasangan dalam satu batch melewati batas 500 — potong per tulisan.
+        const chunks = chunkByWrites(validated, () => 3);
+        let matched = 0;
         try {
-          const batch = writeBatch(db);
-          for (const { stmt, tx } of validated) {
-            batch.update(doc(db, 'bankStatements', stmt.id), {
-              matchedCashflowId: tx.id,
-              updatedAt: serverTimestamp(),
-            });
-            batch.update(doc(db, 'cashflows', tx.id), {
-              bankReconciled: true,
-              bankStatementRef: stmt.statementRef,
-              bankReconciledAt: today,
-              bankReconciledBy: currentUser.displayName,
-              updatedAt: serverTimestamp(),
-            });
-            const matchLog = await buildAuditLogEntry(
-              currentUser,
-              'rekonsiliasi_bank',
-              'bankStatement',
-              stmt.id,
-              `Mencocokkan mutasi rek. koran ${stmt.statementRef} (${formatIDR(stmt.amount)}) dengan buku bank ${tx.referenceNo}`,
-              stmt.amount
-            );
-            stageAuditLog(batch, matchLog);
+          for (const chunk of chunks) {
+            const batch = writeBatch(db);
+            for (const { stmt, tx } of chunk) {
+              batch.update(doc(db, 'bankStatements', stmt.id), {
+                matchedCashflowId: tx.id,
+                updatedAt: serverTimestamp(),
+              });
+              batch.update(doc(db, 'cashflows', tx.id), {
+                bankReconciled: true,
+                bankStatementRef: stmt.statementRef,
+                bankReconciledAt: today,
+                bankReconciledBy: currentUser.displayName,
+                updatedAt: serverTimestamp(),
+              });
+              const matchLog = await buildAuditLogEntry(
+                currentUser,
+                'rekonsiliasi_bank',
+                'bankStatement',
+                stmt.id,
+                `Mencocokkan mutasi rek. koran ${stmt.statementRef} (${formatIDR(stmt.amount)}) dengan buku bank ${tx.referenceNo}`,
+                stmt.amount
+              );
+              stageAuditLog(batch, matchLog);
+            }
+            await batch.commit();
+            matched += chunk.length;
           }
-          await batch.commit();
         } catch (err) {
           rollbackAuditChainHead();
-          handleFirestoreError(err, OperationType.UPDATE, 'bankStatements');
-          return 0;
+          // handleFirestoreError melempar (never): info parsial harus ikut di pesannya.
+          handleFirestoreError(err, OperationType.UPDATE, `bankStatements (${matched}/${validated.length} pasangan sudah dicocokkan sebelum gagal)`);
         }
       } else {
         const statementById = new Map(validated.map((v) => [v.stmt.id, v]));

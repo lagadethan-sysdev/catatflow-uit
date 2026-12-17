@@ -352,8 +352,6 @@ export function useInvoiceMutations({
       } else {
         const nextInvoices = [appliedInv, ...invoices];
         const { nextAllocations, nextCredits } = nextDemoTitipanState(titipanApplied, paymentAllocations, cadetCredits);
-        setPaymentAllocations(nextAllocations);
-        setCadetCredits(nextCredits);
         const nextLogs = await appendDemoAudit(
           auditLogs,
           'buat_tagihan',
@@ -363,6 +361,8 @@ export function useInvoiceMutations({
           netAmount
         );
         setInvoices(nextInvoices);
+        setPaymentAllocations(nextAllocations);
+        setCadetCredits(nextCredits);
         setAuditLogs(nextLogs);
         persistDemo({ invoices: nextInvoices, paymentAllocations: nextAllocations, cadetCredits: nextCredits, auditLogs: nextLogs });
       }
@@ -528,8 +528,6 @@ export function useInvoiceMutations({
       } else {
         const nextInvoices = [...appliedCreated, ...invoices];
         const { nextAllocations, nextCredits } = nextDemoTitipanState(titipanApplied, paymentAllocations, cadetCredits);
-        setPaymentAllocations(nextAllocations);
-        setCadetCredits(nextCredits);
         const nextLogs = await appendDemoAudit(
           auditLogs,
           'buat_tagihan',
@@ -539,6 +537,8 @@ export function useInvoiceMutations({
           created.length * amount
         );
         setInvoices(nextInvoices);
+        setPaymentAllocations(nextAllocations);
+        setCadetCredits(nextCredits);
         setAuditLogs(nextLogs);
         persistDemo({ users, categories, cadets, invoices: nextInvoices, cashflows, budgets, paymentAllocations: nextAllocations, cadetCredits: nextCredits, auditLogs: nextLogs });
       }
@@ -612,8 +612,6 @@ export function useInvoiceMutations({
       } else {
         const nextInvoices = [...appliedCreated, ...invoices];
         const { nextAllocations, nextCredits } = nextDemoTitipanState(titipanApplied, paymentAllocations, cadetCredits);
-        setPaymentAllocations(nextAllocations);
-        setCadetCredits(nextCredits);
         const nextLogs = await appendDemoAudit(
           auditLogs,
           'buat_tagihan',
@@ -623,6 +621,8 @@ export function useInvoiceMutations({
           totalIssued
         );
         setInvoices(nextInvoices);
+        setPaymentAllocations(nextAllocations);
+        setCadetCredits(nextCredits);
         setAuditLogs(nextLogs);
         persistDemo({ invoices: nextInvoices, paymentAllocations: nextAllocations, cadetCredits: nextCredits, auditLogs: nextLogs });
       }

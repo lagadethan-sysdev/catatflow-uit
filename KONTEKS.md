@@ -36,8 +36,8 @@ acuan layout/ukuran layar ada di `DESAIN.md`; peta teknologi ada di `TECH-STACK.
 - `src/utils/cadetImport.ts` — parse/validasi impor massal taruna CSV (murni, tanpa Firebase; mengimpor helper `cadetContacts.ts` yang juga tanpa Firebase).
 - `src/components/*View.tsx` — layar per fitur. `MasterDataView` = taruna/kelas/kompetensi.
 - `firestore.rules` — satu sekolah (`schoolId`); jangan tambah blok >1000 ekspresi.
-- Test guard membaca sumber: `src/context/deleteAuditGuard.test.ts`,
-  `src/services/*Guard.test.ts`. Guard hanya mengunci yang ia assert secara eksplisit.
+- Test guard membaca sumber: `src/context/regressionClassGuard.test.ts` (pemindai kelas bug seluruh `src/`), `src/context/deleteAuditGuard.test.ts`,
+  `src/context/bulkInvoiceGuard.test.ts`, `src/services/*Guard.test.ts`. Guard per-fungsi hanya mengunci yang ia assert; kelas bug berulang wajib naik jadi guard pemindai seluruh `src/`.
 
 ## Koleksi Firestore
 
@@ -58,15 +58,16 @@ auditLogs, clearances, counters, meta, proofFiles`.
    `effectiveMajorNames` (registry `majors` ∪ nama yang sudah terpakai kelas/taruna;
    bawaan `DEFAULT_CADET_MAJORS` hanya selama registry kosong). Kelas/taruna tetap menyimpan string `major`.
 6. Transaksi uang tidak dihapus; pembalikan lewat `createContraCashflow`.
-7. Mode demo harus berperilaku sama dengan cloud (termasuk audit) agar guard/contoh tidak menipu.
+7. Mode demo harus berperilaku sama dengan cloud (termasuk audit) agar guard/contoh tidak menipu: setiap setter state di jalur demo wajib dipanggil setelah `await` dan ikut disimpan lewat `persistDemo`, serta setiap field `SeedBundle` wajib dipulihkan & punya backfill untuk bundle lama (dikunci `regressionClassGuard`).
 8. **NISN 10 digit Dapodik**: field `cadets.nisn` wajib `^[0-9]{10}$` (divalidasi
    `isValidNisn` di mutasi + rules); duplikat NISN antar-taruna ditolak. Impor massal
    (`importCadets`) hanya menerima baris hasil `validateCadetImport` dan memvalidasi ulang.
 9. **Batch Firestore ≤500 tulisan — hitung tulisan, bukan dokumen**: taruna
-   ber-kontak wali = 2 tulisan (`cadets` + `cadetContacts`). `importCadets` memotong
-   chunk pada 449 tulisan (dikunci `deleteAuditGuard`); seed cloud satu batch dijaga
-   test ≤449 (`financeContextUtils.test`). Setiap loop penulis baru wajib menyebut
-   tulisan-per-item-nya.
+   ber-kontak wali = 2 tulisan (`cadets` + `cadetContacts`); cocokkan rekening
+   koran massal = 3 tulisan/pasangan (`bankStatements` + `cashflows` + `auditLogs`).
+   Gunakan `chunkByWrites` (maks 449 + 1 audit). Semua loop `writeBatch(db)` di `src/`
+   dikunci `regressionClassGuard`; seed cloud satu batch dijaga test ≤449
+   (`financeContextUtils.test`). Setiap loop penulis baru wajib dipotong per tulisan.
 
 ## Perintah verifikasi
 
