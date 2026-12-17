@@ -16,12 +16,13 @@ acuan layout/ukuran layar ada di `DESAIN.md`; peta teknologi ada di `TECH-STACK.
 
 ## Stack & deploy
 
-- Rincian versi, lapisan, dan yang sengaja tidak dipakai: `TECH-STACK.md`.
-- React 19 + Vite + TypeScript; Firebase Auth (Google) + Firestore.
-- Dependency runtime hanya: firebase, jspdf, jspdf-autotable, lucide-react,
-  react, react-dom, react-is, recharts. Tanpa library lain.
-- Build: `npm run build` (vite + cek ukuran bundle + stamp versi dari HEAD).
-- Deploy (perlu izin eksplisit user): `npx --yes firebase-tools@15.37.0 deploy --only hosting,firestore:rules`
+- Sumber tunggal teknologi: `TECH-STACK.md` — daftar dependency, pipeline
+  build, dan yang sengaja tidak dipakai TIDAK diduplikasi di sini (agar tidak
+  basi berdua; lihat temuan drift dokumen). Perintah deploy juga ada di
+  `AGENTS.md` (selalu butuh izin eksplisit user).
+- Ringkas: React 19 + Vite + TypeScript; Firebase Auth (Google) + Firestore;
+  tanpa server backend. Build: `npm run build` (menulis stamp versi ke
+  `dist/version.json`).
 
 ## Peta arsitektur
 
