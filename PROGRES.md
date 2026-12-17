@@ -8,8 +8,8 @@ kode/`git status`, percaya kode lalu perbaiki dokumen ini pada slice yang sama.
 ## Snapshot (2026-12-17, audit TECH-STACK + penyelarasan dokumen)
 
 - Git: working tree bersih (`git status --porcelain` kosong); tanpa divergence dari `origin/main` (`git rev-list --count HEAD..origin/main` = 0); belum pernah push. HEAD dan jumlah commit di depan `origin/main` sengaja tidak dicatat: keduanya berubah saat commit dokumen ini mendarat (AGENTS.md evidence rule 6). Ukur ulang di awal sesi dengan `git rev-parse --short HEAD` dan `git rev-list --count origin/main..HEAD`.
-- Live: stamp `6cff2e3-1797420861495` (dari `dist/version.json`; status produksi tidak dicek ulang di sesi ini).
-- Verifikasi di sesi perbaikan dokumen ini (commit hanya menyentuh dokumen, kode tidak berubah): `npx tsc --noEmit` exit 0; ESLint `src` + `firestore.rules` exit 0; `npm test` **161 pass, 0 fail** (1x dijalankan di sesi ini, output langsung). Emulator rules & Playwright: not run / not checked.
+- Live: stamp `6cff2e3-1797420861495` (terverifikasi dari `/version.json` produksi pada 2026-12-17; `builtAt` 2026-12-16T11:34:21.495Z).
+- Verifikasi di sesi perbaikan dokumen ini (commit hanya menyentuh dokumen, kode tidak berubah): `npx tsc --noEmit` exit 0; ESLint `src` + `firestore.rules` exit 0; `npm test` **161 pass, 0 fail** (1x dijalankan di sesi ini, output langsung); `npm run test:e2e` **38 passed, 4 skipped** (1x dijalankan di sesi ini). Emulator rules: not run / not checked.
 
 ## Sedang berjalan
 

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | Dokumen keadaan saat ini (as-is), diselaraskan dengan kode per 2026-12-16 |
-| Versi aplikasi acuan | Live stamp `4f06122-1797396102262` (https://sikeu-maritim-kupang.web.app) |
+| Versi aplikasi acuan | Live stamp `6cff2e3-1797420861495` (diverifikasi 2026-12-17; https://sikeu-maritim-kupang.web.app) |
 | Dokumen pendamping | `KONTEKS.md` (arsitektur & invarian), `HANDOFF.md` (arsip sesi), `PROGRES.md` (status hidup), `security_spec.md` (invarian keamanan), `README.md` (menjalankan) |
 
 ## 1. Ringkasan

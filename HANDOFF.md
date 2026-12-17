@@ -1,6 +1,6 @@
 # HANDOFF — SiKeu Maritim (audit-catatflow)
 
-Terakhir diperbarui: sesi guard + UI (fix review ulang #2 + #3 di `1d8dadb`,
+Terakhir diperbarui: 2026-12-17 (sinkronisasi 161 unit, 38+4 Playwright, stamp live `6cff2e3`); sebelumnya sesi guard + UI (fix review ulang #2 + #3 di `1d8dadb`,
 guard `mutationFlowGuard`, evidence rules di `AGENTS.md`, slider tab arus kas
 + label "Laporan Tahun Ajaran" tanpa kurung di `e92bbc6`) — **sudah
 ter-deploy live** (lihat Status rilis). Sesi master data sesudahnya menambah
@@ -13,10 +13,10 @@ dari tulisan) ter-deploy hosting di `4f06122`.
 ## Status rilis
 
 - **Live**: `https://sikeu-maritim-kupang.web.app` — stamp
-  `4f06122-1797396102262` (terverifikasi dari `/version.json` + HTTP 200;
-  deploy terakhir fix audit ponytail `001a442` — chunk impor berdasarkan tulisan). Stamp menunjuk **commit kode yang ter-deploy**; commit
-  docs setelahnya (termasuk dokumen ini) memang membuat HEAD != stamp live
-  dan tidak perlu deploy.
+  `6cff2e3-1797420861495` (terverifikasi dari `/version.json` produksi pada
+  2026-12-17; deploy terakhir membawa header bersih tanpa breadcrumb kecil).
+  Stamp menunjuk **commit kode yang ter-deploy**; commit docs setelahnya
+  (termasuk dokumen ini) memang membuat HEAD != stamp live dan tidak perlu deploy.
 - **Sudah ter-deploy live**: `7c27212`, `d1d9b8b`, `1d8dadb`, `f58ec6c`
   s.d. `659e7ee` (deploy penuh hosting + rules: registry `majors`, fix tombol Ubah Nama,
   fix audit cloud, guard diperluas, signOut terlihat, `makeDocId` crypto, seed
@@ -121,8 +121,8 @@ dari tulisan) ter-deploy hosting di `4f06122`.
 
 ```bash
 npm run lint                 # tsc --noEmit + eslint
-npm test                     # 160 unit (tsx --test) — termasuk guard mutationFlowGuard, effectiveMajorNames, cadetImport
-npx playwright test          # 29 passed + 4 skipped bawaan
+npm test                     # 161 unit (161 pass, 0 fail; dijalankan 2026-12-17, tsx --test) — termasuk guard mutationFlowGuard, effectiveMajorNames, cadetImport
+npx playwright test          # 38 passed + 4 skipped (dijalankan 2026-12-17)
 npm run build                # bundle check + stamp versi
 npm run test:rules:emulator  # 123 (butuh Java 21:
   # /c/Program Files/Eclipse Adoptium/jdk-21.0.13.10002-hotspot/bin/java)
