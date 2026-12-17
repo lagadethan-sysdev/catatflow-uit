@@ -1,5 +1,35 @@
 # Agent Refactoring Protocol — SiKeu Maritim
 
+## Hard constraints (repo-wide, do not violate)
+
+Before changing business rules, security logic, or UI, consult `TECH-STACK.md` (architecture, dependencies, build/test pipeline), `KONTEKS.md` + `PRD.md` (domain workflows, product requirements), `security_spec.md` (security contract, RBAC, `firestore.rules`), `DESAIN.md` (UI/UX and layout standards).
+
+- **Forbidden additions:** no Cloud Functions, SQL/ORM, `react-router`, `redux`, `zustand`, `vitest`, `jest`, Tailwind CDN, or Google Fonts CDN. Keep runtime dependencies at 8 (`firebase`, `jspdf`, `jspdf-autotable`, `lucide-react`, `react`, `react-dom`, `react-is`, `recharts`); no new package without explicit user approval.
+- **Pure utility boundary:** `src/utils/financeRules.ts`, `src/utils/cadetImport.ts`, and `src/services/cadetContacts.ts` must never import Firebase, so unit and property tests run without an emulator.
+- **Navigation & state:** navigation stays as state in `src/App.tsx`; state and mutations stay in React Context under `src/context/` (`FinanceContext.tsx`, `use*Mutations.ts`, `useFinanceData.ts`).
+- **Client write ↔ Rules parity:** all write logic runs on the client; any change to schemas, collections, mutations, counters, audit trails, or RBAC (`users/{uid}`: `admin`, `bendahara`, `staf`, `auditor`) must stay in sync with `firestore.rules` and `firestore.indexes.json`.
+- **Demo mode isolation:** data or mutation changes must not break local demo mode (`localStorage` seeded from `src/data/seedData.ts`) or trigger Firestore calls while demo mode is active.
+- **CSS, fonts & bundle budget:** Tailwind CSS 4 CSS-first in `src/index.css` (no `tailwind.config.js`), fonts self-hosted in `public/fonts/`, bundle `<= 1100 KiB`.
+- **Never weaken guard tests:** do not delete, skip, or relax guard or property tests just to make tests pass (see "Test gate before cutting code" above).
+
+## Mandatory verification before finishing
+
+Run the relevant checks after every code change:
+
+1. **Always:** `npm run lint` (`tsc --noEmit` strict + ESLint for `src` and `firestore.rules`) and `npm test` (unit, property, guard).
+2. **Touching UI, assets, config, or dependencies:** `npm run build` (`check-appcheck-key.mjs` → `vite build` → `check-bundle-size.mjs` → `stamp-version.mjs`).
+3. **Touching `firestore.rules`, RBAC, or Firestore write patterns:** Firestore Emulator rules suite (`src/firestore/rulesEmulator.test.ts`, requires Java 21).
+4. **Touching core user flows, navigation (`src/App.tsx`), or responsive layouts:** `npm run test:e2e` (Playwright against the production build, 3 viewports).
+
+If a check cannot be run in the current environment (e.g. missing Java 21 or browser binaries), report it explicitly — never claim a check passed without running it.
+
+## Coding, bug-fix & code review discipline
+
+- **Tight scope:** edit only files directly relevant to the task; do not mix unrelated refactors into bug fixes.
+- **Prevent recurring bugs:** every bug fix must add or update at least one test case (unit, property, rules, or E2E) that reproduces the bug.
+- **Code review checklist:** verify impact on (1) `firestore.rules` & RBAC, (2) counter & audit log consistency, (3) `localStorage` demo mode, (4) purity of `src/utils/*`, (5) TypeScript strictness, and (6) the 1100 KiB bundle limit.
+- **No autonomous deploys:** never run `npx --yes firebase-tools@15.37.0 deploy --only hosting,firestore:rules` without explicit user permission.
+
 ## Purpose
 
 Use this protocol for any refactoring of large files in this repository, especially:

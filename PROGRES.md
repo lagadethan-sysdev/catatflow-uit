@@ -7,7 +7,7 @@ kode/`git status`, percaya kode lalu perbaiki dokumen ini pada slice yang sama.
 
 ## Snapshot (2026-12-17, audit TECH-STACK + penyelarasan dokumen)
 
-- HEAD ter-commit: `62bf4af` (docs tech-stack: peta teknologi + selaraskan angka/versi/klaim pure module) — working tree bersih setelah commit ini. Tidak pernah push; `origin/main` tertinggal 104 commit (hanya remote, tanpa divergence). Tidak ada merge/rebase/diff tertunda.
+- HEAD ter-commit: `6cc611d` (docs progres: snapshot HEAD 62bf4af); `AGENTS.md` modified di working tree (tambahan 3 bagian: Hard constraints, Mandatory verification before finishing, Coding/bug-fix/code review discipline — belum di-commit). Tidak pernah push; `origin/main` tertinggal 105 commit (hanya remote, tanpa divergence). Tidak ada merge/rebase/diff tertunda.
 - Live: stamp `6cff2e3-1797420861495` (dari `dist/version.json`; status produksi tidak dicek ulang di sesi ini).
 - Verifikasi sebelum commit ini (2026-12-17, kode tidak berubah): `npx tsc --noEmit` exit 0; ESLint `src` + `firestore.rules` exit 0; `npm test` **161 pass, 0 fail** (2x dijalankan, hasil sama). Emulator rules & Playwright tidak dijalankan di sesi ini.
 
@@ -17,6 +17,7 @@ Tidak ada. Audit TECH-STACK selesai (verdict: stack sesuai konteks; temuan hanya
 
 ## Selesai (terbaru dulu)
 
+- `AGENTS.md` dilengkapi 3 bagian yang sebelumnya belum eksplisit (docs saja, tanpa perubahan kode): **Hard constraints** (larangan Cloud Functions/SQL/ORM/react-router/redux/zustand/vitest/jest/CDN, 8 dependency runtime, pure boundary `financeRules`+`cadetImport`+`cadetContacts` tanpa Firebase, navigasi di `App.tsx`, state di `src/context/`, parity rules, isolasi demo `localStorage`, Tailwind CSS-first + font self-hosted + bundle ≤1100 KiB, larangan melemahkan guard), **Mandatory verification before finishing** (lint+test wajib; build bila UI/assets/config; emulator bila rules/write-path; Playwright bila flow/navigasi/layout; laporkan cek yang tak bisa jalan), **Coding/bug-fix/code review discipline** (tight scope, tiap bug fix +1 test, checklist 6 poin review, larangan deploy otonom). Isi lama (refactoring protocol) tidak diubah.
 - Audit TECH-STACK vs kode (2026-12-17): stack sesuai konteks (8 dependency runtime, tanpa router/state lib, Firestore+rules tanpa backend, Tailwind 4 CSS-first + font self-hosted, build 4 tahap, 161 unit/161 pass, 123 skenario emulator, Playwright 38+4, main chunk 1.077.278 B < 1.100 KiB). Drift dokumen diselaraskan: `TECH-STACK.md` (versi terpasang React 19.3.1/Vite 8.4.1/Tailwind 4.3.5, klaim "pure tanpa Firebase" untuk `cadetImport` diperjelas), `KONTEKS.md` (hal yang sama), `PRD.md` §8 (160→161 test, 29→38+4 Playwright), `README.md` (160→161 test). Tanpa perubahan kode.
 - `TECH-STACK.md` dibuat: peta teknologi akurat per kode (React 19/TS strict/Vite 8, Tailwind 4 CSS-first + font self-hosted, 8 dependency runtime, Firebase Auth/Firestore/App Check, Hosting+pipeline build 4 tahap, pengujian node:test/fast-check/emulator/Playwright, daftar yang sengaja tidak dipakai). Ditautkan dari `KONTEKS.md`. Docs saja, tanpa perubahan kode.
 - Ter-deploy stamp `6cff2e3-1797420861495` (hosting) — header bersih tanpa tulisan kecil aktif di produksi.
