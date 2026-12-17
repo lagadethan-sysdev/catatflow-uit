@@ -28,6 +28,7 @@ import {
   MultiPaymentPlan,
   LedgerRow,
   MonthlyClosing,
+  PaymentAllocation,
   PaymentMethod,
   PermissionKey,
   ProofStatus,
@@ -2161,6 +2162,50 @@ export function chunkArray<T>(items: readonly T[], size: number): T[][] {
   for (let i = 0; i < items.length; i += step) {
     chunks.push(items.slice(i, i + step));
   }
+  return chunks;
+}
+
+/** Cadangan tulis untuk entri audit: 449 tulis data + 1 audit < batas 500 Firestore. */
+export const BULK_INVOICE_WRITES_PER_CHUNK = 449;
+
+export interface BulkInvoiceWriteGroup {
+  invoice: Invoice;
+  allocation?: PaymentAllocation;
+  creditUpdate?: { creditId: string; newBalance: number };
+}
+
+/**
+ * Kelompokkan tulisan tagihan massal per invoice beserta alokasi titipan dan
+ * pembaruan saldo kreditnya. Satu invoice = 1..3 tulis; batas potongan dihitung
+ * dari tulisan, bukan dari jumlah invoice, agar tidak menabrak limit 500.
+ */
+export function buildBulkInvoiceWriteChunks(applied: {
+  invoices: readonly Invoice[];
+  allocations: readonly PaymentAllocation[];
+  creditUpdates: readonly { creditId: string; newBalance: number }[];
+}): BulkInvoiceWriteGroup[][] {
+  const allocationByInvoice = new Map(applied.allocations.map((a) => [a.invoiceId, a]));
+  const creditByKey = new Map(applied.creditUpdates.map((u) => [u.creditId, u]));
+  const groups: BulkInvoiceWriteGroup[] = applied.invoices.map((invoice) => ({
+    invoice,
+    allocation: allocationByInvoice.get(invoice.id),
+    creditUpdate: creditByKey.get(`${invoice.cadetId}__${invoice.categoryId}`),
+  }));
+
+  const chunks: BulkInvoiceWriteGroup[][] = [];
+  let chunk: BulkInvoiceWriteGroup[] = [];
+  let writes = 0;
+  for (const group of groups) {
+    const groupWrites = 1 + (group.allocation ? 1 : 0) + (group.creditUpdate ? 1 : 0);
+    if (writes + groupWrites > BULK_INVOICE_WRITES_PER_CHUNK && chunk.length > 0) {
+      chunks.push(chunk);
+      chunk = [];
+      writes = 0;
+    }
+    chunk.push(group);
+    writes += groupWrites;
+  }
+  if (chunk.length > 0) chunks.push(chunk);
   return chunks;
 }
 

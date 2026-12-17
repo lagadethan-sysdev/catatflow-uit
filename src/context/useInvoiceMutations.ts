@@ -24,6 +24,8 @@ import {
   statusAfterTitipan,
   titipanForInvoice,
   buildAnnualFeeInvoiceDrafts,
+  buildBulkInvoiceWriteChunks,
+  BulkInvoiceWriteGroup,
   canPerformAction,
   formatIDR,
   getAcademicYearLabel,
@@ -42,6 +44,74 @@ import {
   rollbackAuditChainHead,
   stageAuditLog,
 } from './auditLogWriter';
+
+type BulkInvoiceApplied = {
+  invoices: Invoice[];
+  allocations: PaymentAllocation[];
+  creditUpdates: Array<{ creditId: string; newBalance: number }>;
+};
+
+/**
+ * Tulis tagihan massal per potongan <=449 tulisan data + 1 entri audit.
+ * Tiap potongan langsung di-commit; bila gagal, hanya head rantai audit potongan
+ * itu yang di-rollback, bukan seluruh rangkaian yang sudah berhasil. Potongan
+ * yang sudah commit tetap tersimpan — ini trade-off yang disengaja agar satu
+ * batch gagal tidak membatalkan seluruh penerbitan.
+ */
+async function commitBulkInvoiceChunks(spec: {
+  currentUser: Parameters<typeof buildAuditLogEntry>[0];
+  applied: BulkInvoiceApplied;
+  entityId: string;
+  errorPath: string;
+  summarize: (chunkIndex: number, chunkCount: number, itemCount: number, amount: number) => string;
+  amountOf: (groups: BulkInvoiceWriteGroup[]) => number;
+}): Promise<boolean> {
+  const chunks = buildBulkInvoiceWriteChunks(spec.applied);
+  for (let i = 0; i < chunks.length; i += 1) {
+    const chunk = chunks[i];
+    const amount = spec.amountOf(chunk);
+    try {
+      const batch = writeBatch(db);
+      for (const group of chunk) {
+        const { id, ...payload } = group.invoice;
+        batch.set(doc(db, 'invoices', id), {
+          ...payload,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        if (group.allocation) {
+          const { id: allocId, ...allocPayload } = group.allocation;
+          batch.set(doc(db, 'paymentAllocations', allocId), {
+            ...allocPayload,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        if (group.creditUpdate) {
+          batch.update(doc(db, 'cadetCredits', group.creditUpdate.creditId), {
+            balance: group.creditUpdate.newBalance,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      const entry = await buildAuditLogEntry(
+        spec.currentUser,
+        'buat_tagihan',
+        'invoice',
+        spec.entityId,
+        spec.summarize(i + 1, chunks.length, chunk.length, amount),
+        amount
+      );
+      stageAuditLog(batch, entry);
+      await batch.commit();
+    } catch (err) {
+      rollbackAuditChainHead();
+      handleFirestoreError(err, OperationType.CREATE, spec.errorPath);
+      return false;
+    }
+  }
+  return true;
+}
 
 /**
  * Mutasi tagihan/iuran taruna: tambah, diskon, penerbitan massal SPP &
@@ -426,44 +496,16 @@ export function useInvoiceMutations({
       const appliedCreated = titipanApplied.invoices;
 
       if (mode === 'cloud') {
-        try {
-          const batch = writeBatch(db);
-          for (const inv of appliedCreated) {
-            const { id, ...payload } = inv;
-            batch.set(doc(db, 'invoices', id), {
-              ...payload,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          }
-          for (const alloc of titipanApplied.allocations) {
-            const { id: allocId, ...allocPayload } = alloc;
-            batch.set(doc(db, 'paymentAllocations', allocId), {
-              ...allocPayload,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          }
-          for (const upd of titipanApplied.creditUpdates) {
-            batch.update(doc(db, 'cadetCredits', upd.creditId), {
-              balance: upd.newBalance,
-              updatedAt: serverTimestamp(),
-            });
-          }
-          const bulkLog = await buildAuditLogEntry(
-            currentUser,
-            'buat_tagihan',
-            'invoice',
-            `bulk-${periodMonth}`,
-            `Menerbitkan ${created.length} tagihan massal ${sppCat.name} periode ${periodMonth}`,
-            created.length * amount
-          );
-          stageAuditLog(batch, bulkLog);
-          await batch.commit();
-        } catch (err) {
-          rollbackAuditChainHead();
-          handleFirestoreError(err, OperationType.CREATE, 'invoices/bulk');
-        }
+        const ok = await commitBulkInvoiceChunks({
+          currentUser,
+          applied: titipanApplied,
+          entityId: `bulk-${periodMonth}`,
+          errorPath: 'invoices/bulk',
+          summarize: (chunkIndex, chunkCount, itemCount, chunkAmount) =>
+            `Menerbitkan ${itemCount} tagihan massal ${sppCat.name} periode ${periodMonth} (batch ${chunkIndex}/${chunkCount}, ${formatIDR(chunkAmount)})`,
+          amountOf: (groups) => groups.reduce((sum, group) => sum + group.invoice.totalAmount, 0),
+        });
+        if (!ok) return 0;
       } else {
         const nextInvoices = [...appliedCreated, ...invoices];
         if (titipanApplied.allocations.length > 0) setPaymentAllocations((prev) => [...titipanApplied.allocations, ...prev]);
@@ -537,45 +579,16 @@ export function useInvoiceMutations({
       const appliedCreated = titipanApplied.invoices;
 
       if (mode === 'cloud') {
-        try {
-          const batch = writeBatch(db);
-          for (const inv of appliedCreated) {
-            const { id, ...payload } = inv;
-            batch.set(doc(db, 'invoices', id), {
-              ...payload,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          }
-          for (const alloc of titipanApplied.allocations) {
-            const { id: allocId, ...allocPayload } = alloc;
-            batch.set(doc(db, 'paymentAllocations', allocId), {
-              ...allocPayload,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          }
-          for (const upd of titipanApplied.creditUpdates) {
-            batch.update(doc(db, 'cadetCredits', upd.creditId), {
-              balance: upd.newBalance,
-              updatedAt: serverTimestamp(),
-            });
-          }
-          const annualLog = await buildAuditLogEntry(
-            currentUser,
-            'buat_tagihan',
-            'invoice',
-            `bulk-annual-${ayLabel.replace('/', '-')}`,
-            `Menerbitkan ${created.length} tagihan iuran tahunan (Sarpras, Komite, OSIS) TA ${ayLabel}`,
-            totalIssued
-          );
-          stageAuditLog(batch, annualLog);
-          await batch.commit();
-        } catch (err) {
-          rollbackAuditChainHead();
-          handleFirestoreError(err, OperationType.CREATE, 'invoices/bulk-annual');
-          return 0;
-        }
+        const ok = await commitBulkInvoiceChunks({
+          currentUser,
+          applied: titipanApplied,
+          entityId: `bulk-annual-${ayLabel.replace('/', '-')}`,
+          errorPath: 'invoices/bulk-annual',
+          summarize: (chunkIndex, chunkCount, itemCount, chunkAmount) =>
+            `Menerbitkan ${itemCount} tagihan iuran tahunan (Sarpras, Komite, OSIS) TA ${ayLabel} (batch ${chunkIndex}/${chunkCount}, ${formatIDR(chunkAmount)})`,
+          amountOf: (groups) => groups.reduce((sum, group) => sum + group.invoice.totalAmount, 0),
+        });
+        if (!ok) return 0;
       } else {
         const nextInvoices = [...appliedCreated, ...invoices];
         if (titipanApplied.allocations.length > 0) setPaymentAllocations((prev) => [...titipanApplied.allocations, ...prev]);
