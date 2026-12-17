@@ -7,9 +7,9 @@ kode/`git status`, percaya kode lalu perbaiki dokumen ini pada slice yang sama.
 
 ## Snapshot (2026-12-17, audit TECH-STACK + penyelarasan dokumen)
 
-- HEAD ter-commit: `b46d9f4` (docs agents: hard constraints, mandatory verification, coding/bug-fix/code review discipline) — working tree bersih setelah commit ini. Tidak pernah push; `origin/main` tertinggal 106 commit (hanya remote, tanpa divergence). Tidak ada merge/rebase/diff tertunda.
+- Git: working tree bersih (`git status --porcelain` kosong); tanpa divergence dari `origin/main` (`git rev-list --count HEAD..origin/main` = 0); belum pernah push. HEAD dan jumlah commit di depan `origin/main` sengaja tidak dicatat: keduanya berubah saat commit dokumen ini mendarat (AGENTS.md evidence rule 6). Ukur ulang di awal sesi dengan `git rev-parse --short HEAD` dan `git rev-list --count origin/main..HEAD`.
 - Live: stamp `6cff2e3-1797420861495` (dari `dist/version.json`; status produksi tidak dicek ulang di sesi ini).
-- Verifikasi sebelum commit ini (2026-12-17, kode tidak berubah): `npx tsc --noEmit` exit 0; ESLint `src` + `firestore.rules` exit 0; `npm test` **161 pass, 0 fail** (2x dijalankan, hasil sama). Emulator rules & Playwright tidak dijalankan di sesi ini.
+- Verifikasi di sesi perbaikan dokumen ini (commit hanya menyentuh dokumen, kode tidak berubah): `npx tsc --noEmit` exit 0; ESLint `src` + `firestore.rules` exit 0; `npm test` **161 pass, 0 fail** (1x dijalankan di sesi ini, output langsung). Emulator rules & Playwright: not run / not checked.
 
 ## Sedang berjalan
 
