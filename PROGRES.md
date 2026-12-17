@@ -7,13 +7,13 @@ kode/`git status`, percaya kode lalu perbaiki dokumen ini pada slice yang sama.
 
 ## Snapshot (2026-12-17, slice guard a–e dari audit ponytail)
 
-- Git: HEAD `8d6d58a`; 117 commit di depan `origin/main`, belum pernah push. Working tree berisi slice guard a–e (22 file, belum di-commit — menunggu izin commit pengguna).
-- Live: stamp `6cff2e3-1797420861495` (tercatat dari sesi 2026-12-17 sebelumnya; tidak dicek ulang ke produksi pada slice ini — `not checked`).
+- Git: HEAD adalah commit kode `c9b6de9` (slice guard a–e) + commit docs snapshot ini; belum pernah push. Working tree bersih setelah commit docs ini (slice a–e ter-commit di `c9b6de9`, 23 file).
+- Live: stamp `c9b6de9-1797513525140` (terverifikasi dari `/version.json` produksi pada slice ini; hosting + `firestore.rules` ter-deploy bersama). Commit docs setelahnya memang membuat HEAD != stamp live — disengaja, ikuti konvensi HANDOFF.
 - Verifikasi di sesi ini (dijalankan ulang setelah edit terakhir): `npm run lint` exit 0; `npm test` **176 pass, 0 fail** (+2 guard baru: scan `isMonthClosed` di `regressionClassGuard`, kunci per sesi dialog di `paymentFlowGuard`); `npm run test:rules:emulator` **129 pass, 0 fail** (+4 skenario: seed cloud admin satu batch, invoice baru + alokasi titipan satu batch, staf ditolak alokasi titipan ke invoice belum ada, format id closing); `npm run build` exit 0, 36 chunk JS ≤ 1100 KiB (stempel `8d6d58a-1797511714973`); `npm run test:e2e` **38 passed, 4 skipped, 0 fail** dari 42 kasus.
 
 ## Sedang berjalan
 
-Tidak ada. Slice guard a–e selesai dan terverifikasi; belum di-commit. Berikutnya antrean #1 (seed produksi) — kini tidak lagi terhalang aturan (lihat Selesai).
+Tidak ada. Slice guard a–e selesai, ter-commit di `c9b6de9`, dan ter-deploy (hosting + rules). Berikutnya antrean #1 (seed produksi) — kini tidak lagi terhalang aturan (lihat Selesai).
 
 ## Selesai (terbaru dulu)
 
