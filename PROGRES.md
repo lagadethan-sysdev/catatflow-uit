@@ -17,6 +17,8 @@ Tidak ada. Slice guard anti-regresi repo-wide + chunk batch rekening koran seles
 
 ## Selesai (terbaru dulu)
 
+- Koreksi temuan ponytail-review #3 (nice to have): baris sumber versi di `TECH-STACK.md` kini menyebut bahwa kolom “terpasang x.y.z” dibaca dari `node_modules` dan bisa beda dari rentang `^` di `package.json` — pembaca yang mencocokkan ke `package.json` tidak lagi mengira dokumennya salah. Lint bersih; unit 174/174.
+
 - Koreksi temuan ponytail-review #2 (duplikasi di KONTEKS): baris daftar 8 dependency runtime, pipeline build, dan perintah deploy dihapus dari `KONTEKS.md` §Stack & deploy — sumber tunggalnya `TECH-STACK.md` (perintah deploy juga tetap ada di `AGENTS.md` sebagai batasan). KONTEKS menyimpan ringkas satu baris + tautan, agar satu fakta dependency tak perlu diubah di dua file. Lint bersih; unit 174/174.
 
 - Koreksi temuan ponytail-review #1 (angka test di dokumen pernah basi 3×: 160→161→171): guard baru `src/utils/docsCountsGuard.test.ts` menghitung dari sumbernya — unit = jumlah `test(` di daftar file script `npm test`, skenario = jumlah `test(` di `rulesEmulator.test.ts`, Playwright = jumlah deklarasi test `e2e/*.spec.ts` × jumlah project di `playwright.config.ts` — lalu memaksa SEMUA kemunculan pola "N test unit"/"N unit + guard", "N skenario", "N passed + M skipped" di README/PRD/TECH-STACK sama. Terbukti RED (README 173 vs 174) → GREEN 3/3. Angka dokumen 171→174 (termasuk 3 test guard ini); PROGRES sebagai log riwayat sengaja tidak dipindai. Lint bersih; unit 174/174.

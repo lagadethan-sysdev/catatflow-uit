@@ -2,7 +2,8 @@
 
 Peta teknologi proyek per 2026-12-17; sumber versi dibaca langsung dari berkas konfigurasi yang disebut di bawah (tanpa anchor commit).
 Sumber kebenaran versi: `package.json`, `firebase.json`, `vite.config.ts`,
-`tsconfig.json`. Dokumen ini hanya peta teknologi — konteks stabil ada di
+`tsconfig.json`; angka “terpasang x.y.z” dibaca dari `node_modules` (bisa
+beda dari rentang `^` di `package.json`). Dokumen ini hanya peta teknologi — konteks stabil ada di
 `KONTEKS.md`, kebutuhan produk di `PRD.md`, keamanan di `security_spec.md`,
 layout di `DESAIN.md`.
 
