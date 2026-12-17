@@ -4,7 +4,7 @@ Konteks stabil proyek. Dibaca di awal setiap sesi, bersama `PROGRES.md`
 (status hidup) dan `AGENTS.md` (protokol kerja). File ini hanya berubah bila
 arsitektur, invarian, atau perintah berubah. `HANDOFF.md` adalah arsip sesi
 lama — bukan sumber status live. Kebutuhan produk (as-is) ada di `PRD.md`;
-acuan layout/ukuran layar ada di `DESAIN.md`.
+acuan layout/ukuran layar ada di `DESAIN.md`; peta teknologi ada di `TECH-STACK.md`.
 
 ## Identitas
 
@@ -16,6 +16,7 @@ acuan layout/ukuran layar ada di `DESAIN.md`.
 
 ## Stack & deploy
 
+- Rincian versi, lapisan, dan yang sengaja tidak dipakai: `TECH-STACK.md`.
 - React 19 + Vite + TypeScript; Firebase Auth (Google) + Firestore.
 - Dependency runtime hanya: firebase, jspdf, jspdf-autotable, lucide-react,
   react, react-dom, react-is, recharts. Tanpa library lain.
@@ -32,7 +33,7 @@ acuan layout/ukuran layar ada di `DESAIN.md`.
 - `src/types/finance.ts` — tipe domain; `src/utils/financeRules.ts` — aturan
   murni (tanpa Firebase, mudah dites).
 - `src/data/seedData.ts` — `buildInitialSeedData` untuk demo & tombol seed cloud.
-- `src/utils/cadetImport.ts` — parse/validasi impor massal taruna CSV (murni, tanpa Firebase).
+- `src/utils/cadetImport.ts` — parse/validasi impor massal taruna CSV (murni, tanpa Firebase; mengimpor helper `cadetContacts.ts` yang juga tanpa Firebase).
 - `src/components/*View.tsx` — layar per fitur. `MasterDataView` = taruna/kelas/kompetensi.
 - `firestore.rules` — satu sekolah (`schoolId`); jangan tambah blok >1000 ekspresi.
 - Test guard membaca sumber: `src/context/deleteAuditGuard.test.ts`,

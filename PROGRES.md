@@ -5,18 +5,20 @@ setiap slice sebelum laporan final. Isi wajib: snapshot git, yang sedang
 berjalan, yang selesai, antrean, keputusan. Bila dokumen bertentangan dengan
 kode/`git status`, percaya kode lalu perbaiki dokumen ini pada slice yang sama.
 
-## Snapshot (2026-12-16, sesudah deploy guard layout anti-meluber)
+## Snapshot (2026-12-17, audit TECH-STACK + penyelarasan dokumen)
 
-- HEAD ter-commit: `6cff2e3` (header bersih) + commit docs deploy ini. Tidak pernah push.
-- Live: stamp `6cff2e3-1797420861495` — deploy hosting slice header bersih terverifikasi (`/version.json` cocok + HTTP 200).
-- Verifikasi slice ini: `npm run lint` bersih; Playwright **38 passed + 4 skipped** (build penuh jalan via webServer Playwright).
+- HEAD ter-commit: `c0fe239` (docs progres: deploy 6cff2e3 terverifikasi live) — belum ada commit baru; perubahan docs masih di working tree (`KONTEKS.md`, `PROGRES.md`, `PRD.md`, `README.md` modified; `TECH-STACK.md` untracked). Tidak pernah push; `origin/main` tertinggal 103 commit (hanya remote, tanpa divergence). Tidak ada merge/rebase/diff tertunda.
+- Live: stamp `6cff2e3-1797420861495` (dari `dist/version.json`; status produksi tidak dicek ulang di sesi ini).
+- Verifikasi 2026-12-17: `npx tsc --noEmit` exit 0; ESLint `src` + `firestore.rules` exit 0; `npm test` **161 pass, 0 fail** (2x dijalankan, hasil sama). Emulator rules & Playwright tidak dijalankan di sesi ini.
 
 ## Sedang berjalan
 
-Tidak ada. Slice layout ter-deploy. Berikutnya antrean #1 (seed produksi).
+Tidak ada. Audit TECH-STACK selesai (verdict: stack sesuai konteks; temuan hanya drift dokumen, sudah diselaraskan). Berikutnya antrean #1 (seed produksi).
 
 ## Selesai (terbaru dulu)
 
+- Audit TECH-STACK vs kode (2026-12-17): stack sesuai konteks (8 dependency runtime, tanpa router/state lib, Firestore+rules tanpa backend, Tailwind 4 CSS-first + font self-hosted, build 4 tahap, 161 unit/161 pass, 123 skenario emulator, Playwright 38+4, main chunk 1.077.278 B < 1.100 KiB). Drift dokumen diselaraskan: `TECH-STACK.md` (versi terpasang React 19.3.1/Vite 8.4.1/Tailwind 4.3.5, klaim "pure tanpa Firebase" untuk `cadetImport` diperjelas), `KONTEKS.md` (hal yang sama), `PRD.md` §8 (160→161 test, 29→38+4 Playwright), `README.md` (160→161 test). Tanpa perubahan kode.
+- `TECH-STACK.md` dibuat: peta teknologi akurat per kode (React 19/TS strict/Vite 8, Tailwind 4 CSS-first + font self-hosted, 8 dependency runtime, Firebase Auth/Firestore/App Check, Hosting+pipeline build 4 tahap, pengujian node:test/fast-check/emulator/Playwright, daftar yang sengaja tidak dipakai). Ditautkan dari `KONTEKS.md`. Docs saja, tanpa perubahan kode.
 - Ter-deploy stamp `6cff2e3-1797420861495` (hosting) — header bersih tanpa tulisan kecil aktif di produksi.
 - Header bersih konsisten: tulisan kecil breadcrumb ("SMK Maritim Nusantara Kupang / …") di atas judul halaman dihapus dari semua bagian — header kini hanya judul seperti dashboard (satu header bersama di `App.tsx`; field `breadcrumb` + impor `SCHOOL_NAME` yang tak terpakai ikut dihapus). Dikunci test baru `dashboard.spec.ts` (header tanpa tulisan kecil di dashboard + 4 bagian).
 - Ter-deploy stamp `7a86be6-1797419100766` (hosting) — tab utuh di tablet + label Masuk/Keluar aktif di produksi.

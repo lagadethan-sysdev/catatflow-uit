@@ -193,8 +193,8 @@ Detail invarian per koleksi: `security_spec.md`.
   seed demo dimuat lazy di luar chunk utama.
 - **Ketersediaan data**: cache persisten Firestore dibersihkan saat logout
   (mengurangi kebocoran antar-sesi di perangkat bersama).
-- **Verifikasi rilis**: lint (tsc + ESLint), 160 test unit/guard, 123 skenario
-  emulator rules, 29 skenario Playwright, build dengan stamp versi dari HEAD —
+- **Verifikasi rilis**: lint (tsc + ESLint), 161 test unit/guard, 123 skenario
+  emulator rules, 38 passed + 4 skipped Playwright, build dengan stamp versi dari HEAD —
   semuanya wajib hijau sebelum klaim selesai; deploy hanya dengan izin eksplisit.
 - **Bahasa antarmuka**: Bahasa Indonesia, sentence case.
 
