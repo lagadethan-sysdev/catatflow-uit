@@ -27,6 +27,14 @@ import {
 import { compressProofImage } from '../utils/imageProof';
 const loadPdfReports = () => import('../utils/pdfReports');
 
+/** Kunci idempotensi satu sesi dialog: dibuat saat dialog DIBUKA, dipakai
+ *  ulang oleh semua submit sesi itu (termasuk retry setelah error). */
+function newIdempotencyKey(): string {
+  return typeof globalThis.crypto?.randomUUID === 'function'
+    ? globalThis.crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
 /**
  * State & handler modal CadetDuesView: bayar tagihan, multi-pembayaran,
  * WhatsApp, diskon, tambah tagihan, dan refund titipan. Dipindah dari
@@ -90,6 +98,13 @@ export function useCadetDuesModals({
   const [multiFundSourceId, setMultiFundSourceId] = useState('');
   const [multiError, setMultiError] = useState<string | null>(null);
   const [multiSubmitting, setMultiSubmitting] = useState(false);
+  // Kunci per pembukaan dialog (sama seperti cicilan): submit ulang setelah
+  // respons hilang memakai kunci yang sama, bukan kunci baru per klik.
+  const [multiIdempotencyKey, setMultiIdempotencyKey] = useState('');
+  const openMultiPayment = () => {
+    setMultiIdempotencyKey(newIdempotencyKey());
+    setMultiOpen(true);
+  };
   const multiPlan = useMemo(() => {
     const amt = Math.round(Number(multiAmount) || 0);
     if (!multiCadetId || multiCatIds.length === 0 || amt <= 0) return null;
@@ -106,7 +121,7 @@ export function useCadetDuesModals({
         amount: Math.round(Number(multiAmount) || 0),
         paymentMethod: multiMethod,
         fundSourceId: multiFundSourceId || undefined,
-        idempotencyKey: `multi-${multiCadetId}-${Date.now()}`,
+        idempotencyKey: multiIdempotencyKey || undefined,
       });
       if (!res.ok) {
         setMultiError(res.error ?? 'Gagal menyimpan pembayaran multi.');
@@ -156,11 +171,7 @@ export function useCadetDuesModals({
     setPayProofDataUrl('');
     setPayProofFileName('');
     setPayProofReason('');
-    setPayIdempotencyKey(
-      typeof globalThis.crypto?.randomUUID === 'function'
-        ? globalThis.crypto.randomUUID()
-        : `${Date.now()}-${Math.random().toString(36).slice(2)}`
-    );
+    setPayIdempotencyKey(newIdempotencyKey());
     setPayError(null);
     setPayReceiptReady(null);
   };
@@ -387,6 +398,8 @@ export function useCadetDuesModals({
   const [refundNotes, setRefundNotes] = useState('');
   const [refundError, setRefundError] = useState<string | null>(null);
   const [refundSubmitting, setRefundSubmitting] = useState(false);
+  // Kunci per sesi refund (dibuat di handleRefundStart), dipakai ulang saat retry.
+  const [refundIdempotencyKey, setRefundIdempotencyKey] = useState('');
   const refundCredit = paymentCardCadetId && refundCatId
     ? (cadetCredits.find((c) => c.cadetId === paymentCardCadetId && c.categoryId === refundCatId) ?? null)
     : null;
@@ -403,7 +416,7 @@ export function useCadetDuesModals({
         paymentMethod: refundMethod,
         fundSourceId: refundFundSourceId || undefined,
         notes: refundNotes,
-        idempotencyKey: `refund-${paymentCardCadetId}-${refundCatId}-${Date.now()}`,
+        idempotencyKey: refundIdempotencyKey || undefined,
       });
       if (!res.ok) {
         setRefundError(res.error ?? 'Gagal menyimpan refund titipan.');
@@ -424,7 +437,8 @@ export function useCadetDuesModals({
     setRefundFundSourceId('');
     setRefundNotes('');
     setRefundError(null);
+    setRefundIdempotencyKey(newIdempotencyKey());
   };
 
-  return { payModalInvoice, setPayModalInvoice, payAmount, setPayAmount, payMethod, setPayMethod, payFundSourceId, setPayFundSourceId, payNotes, setPayNotes, payProofStatus, setPayProofStatus, payProofDataUrl, setPayProofDataUrl, payProofFileName, setPayProofFileName, payProofReason, setPayProofReason, payProofUploading, payError, payReceiptReady, multiOpen, setMultiOpen, multiCadetId, setMultiCadetId, multiCatIds, setMultiCatIds, multiAmount, setMultiAmount, multiMethod, setMultiMethod, multiFundSourceId, setMultiFundSourceId, multiError, setMultiError, multiSubmitting, multiPlan, handleMultiSubmit, waModal, setWaModal, copiedWa, discountModalInvoice, setDiscountModalInvoice, discAmount, setDiscAmount, discReason, setDiscReason, discError, discSubmitting, paymentCardCadetId, setPaymentCardCadetId, showInvModal, setShowInvModal, iCadetId, setICadetId, iCatId, setICatId, iPeriod, setIPeriod, iAmount, setIAmount, iDiscountAmount, setIDiscountAmount, iDiscountReason, setIDiscountReason, iDueDate, setIDueDate, iAllowInstallment, setIAllowInstallment, iNotes, setINotes, openPayModal, handlePayProofFile, handlePaySubmit, openWhatsAppModal, openWhatsAppReceiptModal, handlePrintReceipt, handleSendReceiptWa, openDiscountModal, handleApplyDiscount, handleCopyWa, handleMarkWaSent, handleAddInvoice, refundCatId, setRefundCatId, refundAmount, setRefundAmount, refundMethod, setRefundMethod, refundFundSourceId, setRefundFundSourceId, refundNotes, setRefundNotes, refundError, setRefundError, refundSubmitting, refundCredit, handleRefundSubmit, handleRefundStart };
+  return { payModalInvoice, setPayModalInvoice, payAmount, setPayAmount, payMethod, setPayMethod, payFundSourceId, setPayFundSourceId, payNotes, setPayNotes, payProofStatus, setPayProofStatus, payProofDataUrl, setPayProofDataUrl, payProofFileName, setPayProofFileName, payProofReason, setPayProofReason, payProofUploading, payError, payReceiptReady, multiOpen, setMultiOpen, multiCadetId, setMultiCadetId, multiCatIds, setMultiCatIds, multiAmount, setMultiAmount, multiMethod, setMultiMethod, multiFundSourceId, setMultiFundSourceId, multiError, setMultiError, multiSubmitting, multiPlan, handleMultiSubmit, openMultiPayment, waModal, setWaModal, copiedWa, discountModalInvoice, setDiscountModalInvoice, discAmount, setDiscAmount, discReason, setDiscReason, discError, discSubmitting, paymentCardCadetId, setPaymentCardCadetId, showInvModal, setShowInvModal, iCadetId, setICadetId, iCatId, setICatId, iPeriod, setIPeriod, iAmount, setIAmount, iDiscountAmount, setIDiscountAmount, iDiscountReason, setIDiscountReason, iDueDate, setIDueDate, iAllowInstallment, setIAllowInstallment, iNotes, setINotes, openPayModal, handlePayProofFile, handlePaySubmit, openWhatsAppModal, openWhatsAppReceiptModal, handlePrintReceipt, handleSendReceiptWa, openDiscountModal, handleApplyDiscount, handleCopyWa, handleMarkWaSent, handleAddInvoice, refundCatId, setRefundCatId, refundAmount, setRefundAmount, refundMethod, setRefundMethod, refundFundSourceId, setRefundFundSourceId, refundNotes, setRefundNotes, refundError, setRefundError, refundSubmitting, refundCredit, handleRefundSubmit, handleRefundStart };
 }

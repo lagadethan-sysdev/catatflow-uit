@@ -346,6 +346,7 @@ export type InvoiceMutationsProps = {
   paymentAllocations: PaymentAllocation[];
   budgets: Budget[];
   auditLogs: AuditLog[];
+  isMonthClosed: (periodMonth: string) => boolean;
   setInvoices: Dispatch<SetStateAction<Invoice[]>>;
   setCashflows: Dispatch<SetStateAction<Cashflow[]>>;
   setCadetCredits: Dispatch<SetStateAction<CadetCredit[]>>;

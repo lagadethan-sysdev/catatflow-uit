@@ -150,6 +150,7 @@ export function useInvoiceMutations({
   paymentAllocations,
   budgets,
   auditLogs,
+  isMonthClosed,
   setInvoices,
   setCashflows,
   setCadetCredits,
@@ -164,7 +165,7 @@ export function useInvoiceMutations({
   // tetap sama persis dengan sebelum pemisahan berkas.
   const payment = usePaymentMutations({
     mode, currentUser, users, cadets, categories, fundSources, cashflows,
-      invoices, cadetCredits, paymentAllocations, budgets, auditLogs,
+      invoices, cadetCredits, paymentAllocations, budgets, auditLogs, isMonthClosed,
       setInvoices, setCashflows, setCadetCredits, setPaymentAllocations,
       setAuditLogs, notify, notifyError, persistDemo, appendDemoAudit
   });
@@ -242,6 +243,10 @@ export function useInvoiceMutations({
     async (input: AddInvoiceInput): Promise<boolean> => {
       if (!currentUser || !canPerformAction(currentUser.role, 'manage_invoices')) {
         notifyError('Akses ditolak: hanya Bendahara Sekolah yang berwenang membuat tagihan taruna.');
+        return false;
+      }
+      if (isMonthClosed(input.periodMonth)) {
+        notifyError(`Periode ${input.periodMonth} sudah ditutup buku (locked). Tagihan baru tidak dapat diterbitkan untuk periode tertutup.`);
         return false;
       }
       const cadet = cadets.find((c) => c.id === input.cadetId);
@@ -369,7 +374,7 @@ export function useInvoiceMutations({
       notify(`Tagihan ${cat.name} untuk ${cadet.fullName} berhasil dibuat.`);
       return true;
     },
-    [currentUser, cadets, categories, mode, invoices, paymentAllocations, cadetCredits, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, cadets, categories, mode, invoices, paymentAllocations, cadetCredits, auditLogs, isMonthClosed, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
   const applyInvoiceDiscount = useCallback(
@@ -380,6 +385,10 @@ export function useInvoiceMutations({
       }
       const inv = invoices.find((i) => i.id === invoiceId);
       if (!inv) return false;
+      if (isMonthClosed(inv.periodMonth)) {
+        notifyError(`Periode ${inv.periodMonth} sudah ditutup buku (locked). Keringanan tagihan periode tertutup tidak dapat diubah.`);
+        return false;
+      }
 
       const discountAmount = Math.max(0, Math.round(discountAmountRaw));
       const maxAllowedDiscount = Math.max(0, inv.totalAmount - inv.paidAmount);
@@ -451,13 +460,17 @@ export function useInvoiceMutations({
       );
       return true;
     },
-    [currentUser, invoices, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, invoices, mode, auditLogs, isMonthClosed, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
   const generateMonthlySppInvoices = useCallback(
     async (periodMonth: string): Promise<number> => {
       if (!currentUser || !canPerformAction(currentUser.role, 'manage_invoices')) {
         notifyError('Hanya Bendahara Sekolah yang berwenang menerbitkan tagihan SPP massal.');
+        return 0;
+      }
+      if (isMonthClosed(periodMonth)) {
+        notifyError(`Periode ${periodMonth} sudah ditutup buku (locked). Tagihan massal tidak dapat diterbitkan untuk periode tertutup.`);
         return 0;
       }
       const sppCat =
@@ -546,7 +559,7 @@ export function useInvoiceMutations({
       notify(`${created.length} tagihan ${sppCat.name} (${formatIDR(amount)}) untuk periode ${periodMonth} berhasil diterbitkan.`);
       return created.length;
     },
-    [currentUser, categories, cadets, invoices, mode, paymentAllocations, cadetCredits, auditLogs, users, cashflows, budgets, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, categories, cadets, invoices, mode, paymentAllocations, cadetCredits, auditLogs, users, cashflows, budgets, isMonthClosed, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
   const generateAnnualCadetInvoices = useCallback(
@@ -566,6 +579,11 @@ export function useInvoiceMutations({
       const drafts = buildAnnualFeeInvoiceDrafts(validCadets, categories, invoices, periodMonth);
       if (drafts.length === 0) {
         notify(`Seluruh taruna aktif sudah memiliki tagihan iuran tahunan (Sarpras, Komite, OSIS) untuk TA ${ayLabel}.`);
+        return 0;
+      }
+      const closedDraft = drafts.find((d) => isMonthClosed(d.periodMonth));
+      if (closedDraft) {
+        notifyError(`Periode ${closedDraft.periodMonth} sudah ditutup buku (locked). Tagihan tahunan untuk periode tertutup tidak dapat diterbitkan.`);
         return 0;
       }
 
@@ -630,7 +648,7 @@ export function useInvoiceMutations({
       notify(`${created.length} tagihan iuran tahunan TA ${ayLabel} (${formatIDR(totalIssued)}) berhasil diterbitkan.`);
       return created.length;
     },
-    [currentUser, cadets, categories, invoices, mode, paymentAllocations, cadetCredits, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, cadets, categories, invoices, mode, paymentAllocations, cadetCredits, auditLogs, isMonthClosed, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
   const logWhatsAppSent = useCallback(

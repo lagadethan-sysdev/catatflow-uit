@@ -24,4 +24,13 @@ test('S9: counters terlindungi aturan — tulis hanya peran operasional, naik te
   assert.match(block, /allow delete: if false/);
   assert.match(rules, /function isValidCounter/);
   assert.match(rules, /data\.seq is int && data\.seq >= 1/);
+  // Id dokumen closing wajib cocok dengan periodenya di create DAN update —
+  // tanpa ini, kunci periode (isPeriodOpen membaca close-<periodMonth>)
+  // bisa dilewati dengan membuat dokumen closing ber-id lain.
+  const closing = blockOf('match /monthlyClosings/{closingId}');
+  assert.equal(
+    (closing.match(/closingId == 'close-' \+ incoming\(\)\.periodMonth/g) ?? []).length,
+    2,
+    'format id closing wajib ditegakkan di create dan update'
+  );
 });

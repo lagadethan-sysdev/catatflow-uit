@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * Guard angka test di dokumen. README, PRD, dan TECH-STACK menuliskan jumlah
+ * Guard angka test di dokumen. README, PRD, TECH-STACK, dan HANDOFF menuliskan jumlah
  * test (unit, skenario emulator, Playwright) yang pernah basi tiga kali
  * (160→161→171, 123→125). Angka dihitung dari sumbernya — daftar file di
  * script `npm test`, file rulesEmulator, jumlah spec × project Playwright —
@@ -36,7 +36,7 @@ const projectCount = (
 // Kasus yang dilaporkan Playwright = deklarasi test × project viewport.
 const e2eTotal = specTests * projectCount;
 
-const DOCS = ['README.md', 'PRD.md', 'TECH-STACK.md'];
+const DOCS = ['README.md', 'PRD.md', 'TECH-STACK.md', 'HANDOFF.md'];
 
 /** Jumlah kemunculan pola per dokumen + semua angka yang cocok. */
 function ambilAngka(polanya: RegExp): Array<{ doc: string; angka: number[] }> {

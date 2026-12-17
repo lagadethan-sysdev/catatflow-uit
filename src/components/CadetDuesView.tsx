@@ -239,6 +239,7 @@ export function CadetDuesView() {
     multiSubmitting,
     multiPlan,
     handleMultiSubmit,
+    openMultiPayment,
     waModal,
     setWaModal,
     copiedWa,
@@ -544,7 +545,7 @@ export function CadetDuesView() {
                     setMultiMethod('tunai');
                     setMultiFundSourceId('');
                     setMultiError(null);
-                    setMultiOpen(true);
+                    openMultiPayment();
                   }}
                   className="inline-flex justify-center px-3 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >

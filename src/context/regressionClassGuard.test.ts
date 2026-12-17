@@ -238,3 +238,34 @@ test('kelas bug never: tidak ada kode bermakna setelah handleFirestoreError', ()
   }
   assert.deepEqual(problems, []);
 });
+
+// ---------------------------------------------------------------------------
+// Kelas bug 4: mutasi uang pada periode tertutup lolos di klien. Cloud
+// ditahan rules, tetapi demo tidak punya rules — tanpa cek klien, demo
+// berperilaku berbeda dari cloud dan pengguna cloud hanya melihat error
+// permission mentah. Hook kas & panjar sudah memeriksa sejak lama; tiga
+// hook uang lain (payment, invoice, proof-bank) wajib ikut.
+// ---------------------------------------------------------------------------
+
+test('kelas bug periode tertutup: hook payment, invoice, dan proof-bank wajib memeriksa isMonthClosed', () => {
+  const byPath = new Map(files.map((f) => [f.path, f.lines.join('\n')]));
+  for (const p of [
+    'context/usePaymentMutations.ts',
+    'context/useInvoiceMutations.ts',
+    'context/useProofBankMutations.ts',
+  ]) {
+    const text = byPath.get(p) ?? '';
+    assert.ok(text.length > 0, `${p} tidak ditemukan pemindai.`);
+    assert.match(
+      text,
+      /isMonthClosed\(/,
+      `${p} wajib memeriksa periode tertutup sebelum menulis (demo harus sama dengan cloud).`
+    );
+  }
+  const ctx = byPath.get('context/FinanceContext.tsx') ?? '';
+  const wiring = (ctx.match(/isMonthClosed,/g) ?? []).length;
+  assert.ok(
+    wiring >= 5,
+    `FinanceContext wajib meneruskan isMonthClosed ke hook kas, panjar, invoice(+payment), dan proof-bank (saat ini ${wiring} kemunculan).`
+  );
+});

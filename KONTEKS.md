@@ -69,6 +69,13 @@ auditLogs, clearances, counters, meta, proofFiles`.
    Gunakan `chunkByWrites` (maks 449 + 1 audit). Semua loop `writeBatch(db)` di `src/`
    dikunci `regressionClassGuard`; seed cloud satu batch dijaga test ≤449
    (`financeContextUtils.test`). Setiap loop penulis baru wajib dipotong per tulisan.
+10. **ID closing & seed cloud**: id dokumen `monthlyClosings` wajib `close-<periodMonth>`
+   di create dan update (rules menegakkan; klien di demo memakai konvensi yang sama) —
+   kunci periode membaca id itu, jadi id lain tidak boleh menjadi celah. Seed cloud
+   berjalan sebagai admin: admin boleh *create* `categories`/`fundSources` hanya untuk
+   batch seed awal itu, sedangkan update/delete tetap bendahara (admin hanya
+   penyesuaian saldo awal). Alokasi titipan untuk invoice yang lahir di batch yang sama
+   dikecualikan dari cek `exists(invoice)` hanya untuk bendahara + `source: 'titipan'`.
 
 ## Perintah verifikasi
 

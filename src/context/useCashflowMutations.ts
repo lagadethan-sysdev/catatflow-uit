@@ -8,10 +8,12 @@ import {
 import {
   AuditAction,
   AuditLog,
+  CashAdvance,
   Cashflow,
   Category,
   FundSource,
   Invoice,
+  PaymentAllocation,
   ProofStatus,
   SCHOOL_ID,
   TransactionType,
@@ -68,6 +70,8 @@ type Props = {
   categories: Category[];
   fundSources: FundSource[];
   invoices: Invoice[];
+  paymentAllocations: PaymentAllocation[];
+  cashAdvances: CashAdvance[];
   auditLogs: AuditLog[];
   setCashflows: Dispatch<SetStateAction<Cashflow[]>>;
   setInvoices: Dispatch<SetStateAction<Invoice[]>>;
@@ -93,6 +97,8 @@ export function useCashflowMutations({
   categories,
   fundSources,
   invoices,
+  paymentAllocations,
+  cashAdvances,
   auditLogs,
   setCashflows,
   setInvoices,
@@ -401,6 +407,32 @@ export function useCashflowMutations({
         notifyError('Alasan jurnal koreksi wajib diisi (minimal 5 karakter).');
         return false;
       }
+      // Jurnal pembalik hanya aman untuk kas biasa dan cicilan tunggal
+      // (cicilan tidak menulis alokasi). Transaksi yang terikat alokasi
+      // pembayaran multi, refund titipan, atau panjar ditolak: membalik
+      // kasnya saja akan merusak piutang/saldo titipan/panjar yang terkait,
+      // dan alokasi titipan tidak bisa ditulis ulang (rules immutable).
+      if (target.isCorrection) {
+        notifyError('Jurnal koreksi tidak dapat dibalik lagi. Bila nilai koreksi perlu diubah, buat transaksi penyesuaian manual.');
+        return false;
+      }
+      if (cashflows.some((c) => c.correctionOfId === txId)) {
+        notifyError(`Transaksi ${target.referenceNo} sudah pernah dibalik. Pembalikan kedua ditolak agar kas dan piutang tidak selisih.`);
+        return false;
+      }
+      const linkedAllocations = paymentAllocations.filter((a) => a.cashflowId === target.id);
+      if (linkedAllocations.length > 0) {
+        notifyError('Transaksi ini terkait pembayaran multi-tagihan (alokasi pembayaran). Koreksi dilakukan per tagihan, bukan dengan satu jurnal pembalik kas.');
+        return false;
+      }
+      if (target.type === 'pengeluaran' && target.cadetId && !target.invoiceId && isCadetFeeCategory(target.categoryId)) {
+        notifyError('Transaksi ini adalah refund saldo titipan. Pembalikannya harus memulihkan saldo titipan taruna, bukan jurnal kas biasa.');
+        return false;
+      }
+      if (cashAdvances.some((a) => a.disbursementTxId === target.id || a.settlementTxId === target.id)) {
+        notifyError('Transaksi ini terkait panjar kegiatan. Koreksi dilakukan lewat data panjar, bukan jurnal pembalik kas.');
+        return false;
+      }
       const txDate = date || getTodayISO();
       const periodMonth = txDate.slice(0, 7);
       if (isMonthClosed(periodMonth)) {
@@ -429,7 +461,9 @@ export function useCashflowMutations({
         }
       }
 
-      const id = makeDocId('kor');
+      // Id deterministik dari transaksi sasaran: klik ganda dari dua tab
+      // menimpa dokumen yang sama, bukan membuat jurnal pembalik kedua.
+      const id = `kor-${txId}`.slice(0, 128);
       const contraType: TransactionType = target.type === 'pemasukan' ? 'pengeluaran' : 'pemasukan';
       // Claim nomor di dalam try: gagal offline/permission harus memberi
       // tahu pengguna dan mengembalikan false, bukan meledak tanpa pesan.
@@ -551,7 +585,7 @@ export function useCashflowMutations({
       notify(`Jurnal koreksi ${referenceNo} berhasil dibukukan (${contraType} ${formatIDR(target.amount)}).`);
       return true;
     },
-    [currentUser, cashflows, invoices, isMonthClosed, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, cashflows, invoices, paymentAllocations, cashAdvances, isMonthClosed, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
   /**

@@ -73,3 +73,23 @@ test('pembayaran: bukti dan audit ikut commit atomik, kepala rantai setelah suks
   assert.match(body, /if \(!committed\.replay\) \{/);
   assert.match(body, /setAuditChainHead\(\{ id: logId, hash: entry\.integrityHash \}\)/);
 });
+
+test('multi & refund: kunci idempotensi dibuat saat dialog dibuka, bukan per submit', () => {
+  // Kunci per submit (Date.now() di handler) membuat retry setelah respons
+  // hilang mencatat pembayaran kedua. Kunci wajib dari state sesi dialog.
+  assert.doesNotMatch(
+    component,
+    /idempotencyKey:\s*`[^`]*Date\.now\(\)/,
+    'kunci pembayaran tidak boleh dibuat di dalam handler submit'
+  );
+  assert.match(component, /idempotencyKey: multiIdempotencyKey/, 'multi wajib memakai kunci sesi dialog');
+  assert.match(component, /idempotencyKey: refundIdempotencyKey/, 'refund wajib memakai kunci sesi dialog');
+  assert.match(component, /setRefundIdempotencyKey\(newIdempotencyKey\(\)\)/, 'kunci refund wajib dibuat saat refund dimulai');
+  // Hasil transaksi (bukan klaim lokal) dikembalikan ke pemanggil: pada
+  // replay, nomor referensi lokal adalah klaim yang terbuang.
+  assert.ok(
+    (context.match(/finalReferenceNo = result\.referenceNo/g) ?? []).length >= 2,
+    'cicilan dan multi wajib mengembalikan referenceNo dari hasil transaksi'
+  );
+  assert.match(context, /finalNewBalance = result\.newBalance/, 'refund wajib mengembalikan saldo dari hasil transaksi');
+});

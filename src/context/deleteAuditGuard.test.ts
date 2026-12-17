@@ -141,6 +141,14 @@ test('createContraCashflow ikut membalik paidAmount invoice penerimaan', () => {
   );
   assert.match(block.body, /persistDemo\(\{[^}]*invoices/, 'Mode demo wajib menyimpan invoice yang dibalik.');
   assert.match(block.body, /isMonthClosed\(linkedInvoice\.periodMonth\)/, 'Invoice periode tertutup tidak boleh diubah.');
+  // Kelengkapan contra (temuan audit): presence di atas tidak cukup — contra
+  // wajib menolak transaksi yang tidak bisa dibalik utuh hanya dengan kas.
+  assert.match(block.body, /target\.isCorrection/, 'Jurnal koreksi tidak boleh dibalik lagi.');
+  assert.match(block.body, /c\.correctionOfId === txId/, 'Transaksi yang sudah punya jurnal pembalik wajib ditolak (klik ganda/tab kedua).');
+  assert.match(block.body, /linkedAllocations\.length > 0/, 'Transaksi beralokasi pembayaran multi wajib ditolak, bukan dibalik sebagian.');
+  assert.match(block.body, /isCadetFeeCategory\(target\.categoryId\)/, 'Refund titipan (pengeluaran kategori iuran) wajib ditolak — saldo titipan tidak pulih dari jurnal kas.');
+  assert.match(block.body, /disbursementTxId === target\.id/, 'Transaksi panjar wajib ditolak — koreksi lewat data panjar.');
+  assert.match(block.body, /kor-\$\{txId\}/, 'Id jurnal pembalik wajib deterministik dari id sasaran agar dobel klik menimpa dokumen yang sama.');
 });
 
 test('updateCadetStatus cloud menulis perubahan status dan audit dalam satu batch', () => {

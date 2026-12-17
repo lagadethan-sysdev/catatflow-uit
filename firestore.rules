@@ -734,13 +734,16 @@ service cloud.firestore {
       allow get: if isValidId(categoryId) && isAuthorizedStaff();
       allow list: if isAuthorizedStaff() && isSameSchool(resource.data);
 
+      // Pengecualian seed: seedCloudData berjalan sebagai admin dan menulis
+      // kategori dalam batch yang sama dengan master data lain. Admin hanya
+      // boleh CREATE (isi awal); update/delete tetap bendahara di bawah.
       allow create: if isVerified() &&
         isValidId(categoryId) &&
         isValidCategory(incoming()) &&
         incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        isBendahara();
+        (isBendahara() || isAdmin());
 
       allow update: if isVerified() &&
         isValidId(categoryId) &&
@@ -759,13 +762,16 @@ service cloud.firestore {
       allow get: if isValidId(fundId) && isAuthorizedStaff();
       allow list: if isAuthorizedStaff() && isSameSchool(resource.data);
 
+      // Pengecualian seed yang sama seperti categories: admin boleh CREATE
+      // sumber dana untuk seedCloudData; kelola tetap bendahara, saldo awal
+      // tetap admin lewat jalur update terpisah di bawah.
       allow create: if isVerified() &&
         isValidId(fundId) &&
         isValidFundSource(incoming()) &&
         incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        isBendahara();
+        (isBendahara() || isAdmin());
 
       allow update: if isVerified() &&
         isValidId(fundId) &&
@@ -1057,6 +1063,7 @@ service cloud.firestore {
       allow create: if isVerified() &&
         isValidId(closingId) &&
         isValidMonthlyClosing(incoming()) &&
+        closingId == 'close-' + incoming().periodMonth &&
         incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
@@ -1065,6 +1072,7 @@ service cloud.firestore {
       allow update: if isVerified() &&
         isValidId(closingId) &&
         isValidMonthlyClosing(incoming()) &&
+        closingId == 'close-' + incoming().periodMonth &&
         incoming().periodMonth == existing().periodMonth &&
         incoming().createdBy == existing().createdBy &&
         incoming().createdAt == existing().createdAt &&
@@ -1187,7 +1195,14 @@ service cloud.firestore {
         incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        exists(/databases/$(database)/documents/invoices/$(incoming().invoiceId));
+        // Alokasi titipan untuk invoice yang lahir di batch yang sama:
+        // exists() tidak melihat dokumen dalam batch sendiri (lihat catatan
+        // di isValidMonthlyClosing), jadi addInvoice/penerbitan massal yang
+        // memakai titipan akan selalu ditolak. Pengecualian sempit: hanya
+        // bendahara (satu-satunya peran pembuat invoice) + source titipan.
+        // Staf tetap wajib invoice yang sudah ada di server.
+        (exists(/databases/$(database)/documents/invoices/$(incoming().invoiceId)) ||
+          (isBendahara() && incoming().source == 'titipan'));
       // Alokasi adalah jejak audit pembayaran; tidak boleh diubah/dihapus.
       allow update, delete: if false;
     }

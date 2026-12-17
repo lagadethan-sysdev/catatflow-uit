@@ -1,6 +1,6 @@
 # HANDOFF — SiKeu Maritim (audit-catatflow)
 
-Terakhir diperbarui: 2026-12-17 (sinkronisasi 171 unit, 38+4 Playwright, 125 emulator, stamp live `6cff2e3`); sebelumnya sesi guard + UI (fix review ulang #2 + #3 di `1d8dadb`,
+Terakhir diperbarui: 2026-12-17 (sinkronisasi 176 unit, 38+4 Playwright, 129 emulator, stamp live `6cff2e3`); sebelumnya sesi guard + UI (fix review ulang #2 + #3 di `1d8dadb`,
 guard `mutationFlowGuard`, evidence rules di `AGENTS.md`, slider tab arus kas
 + label "Laporan Tahun Ajaran" tanpa kurung di `e92bbc6`) — **sudah
 ter-deploy live** (lihat Status rilis). Sesi master data sesudahnya menambah
@@ -121,10 +121,10 @@ dari tulisan) ter-deploy hosting di `4f06122`.
 
 ```bash
 npm run lint                 # tsc --noEmit + eslint
-npm test                     # 171 unit (171 pass, 0 fail; dijalankan 2026-12-17, tsx --test) — termasuk guard regressionClassGuard, mutationFlowGuard, effectiveMajorNames, cadetImport
+npm test                     # 176 unit (176 pass, 0 fail; dijalankan 2026-12-17, tsx --test) — termasuk guard regressionClassGuard, mutationFlowGuard, effectiveMajorNames, cadetImport
 npx playwright test          # 38 passed + 4 skipped (dijalankan 2026-12-17)
 npm run build                # bundle check + stamp versi
-npm run test:rules:emulator  # 125 (butuh Java 21:
+npm run test:rules:emulator  # 129 (butuh Java 21:
   # /c/Program Files/Eclipse Adoptium/jdk-21.0.13.10002-hotspot/bin/java)
 ```
 

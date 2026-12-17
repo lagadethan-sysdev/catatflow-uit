@@ -60,6 +60,7 @@ type Props = {
   cashflows: Cashflow[];
   bankStatements: BankStatementMutation[];
   auditLogs: AuditLog[];
+  isMonthClosed: (periodMonth: string) => boolean;
   setCashflows: Dispatch<SetStateAction<Cashflow[]>>;
   setBankStatements: Dispatch<SetStateAction<BankStatementMutation[]>>;
   setAuditLogs: Dispatch<SetStateAction<AuditLog[]>>;
@@ -82,6 +83,7 @@ export function useProofBankMutations({
   cashflows,
   bankStatements,
   auditLogs,
+  isMonthClosed,
   setCashflows,
   setBankStatements,
   setAuditLogs,
@@ -98,6 +100,10 @@ export function useProofBankMutations({
       }
       const target = cashflows.find((t) => t.id === txId);
       if (!target) return false;
+      if (isMonthClosed(target.periodMonth)) {
+        notifyError(`Periode ${target.periodMonth} sudah ditutup buku (locked). Bukti transaksi periode tertutup tidak dapat diubah.`);
+        return false;
+      }
 
       if (
         target.bankReconciled &&
@@ -209,7 +215,7 @@ export function useProofBankMutations({
       );
       return true;
     },
-    [currentUser, cashflows, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, cashflows, mode, auditLogs, isMonthClosed, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
   const toggleBankReconciled = useCallback(
@@ -220,6 +226,10 @@ export function useProofBankMutations({
       }
       const target = cashflows.find((t) => t.id === txId);
       if (!target) return false;
+      if (isMonthClosed(target.periodMonth)) {
+        notifyError(`Periode ${target.periodMonth} sudah ditutup buku (locked). Status verifikasi bank transaksi periode tertutup tidak dapat diubah.`);
+        return false;
+      }
 
       if (reconciled) {
         const check = canVerifyBankTransfer(target);
@@ -312,7 +322,7 @@ export function useProofBankMutations({
       );
       return true;
     },
-    [currentUser, cashflows, bankStatements, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, cashflows, bankStatements, mode, auditLogs, isMonthClosed, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
   const addBankStatementMutations = useCallback(
@@ -411,6 +421,10 @@ export function useProofBankMutations({
         notifyError('Data mutasi rekening koran atau transaksi buku bank tidak ditemukan.');
         return false;
       }
+      if (isMonthClosed(tx.periodMonth)) {
+        notifyError(`Periode ${tx.periodMonth} sudah ditutup buku (locked). Pencocokan rekening koran untuk transaksi periode tertutup tidak dapat diubah.`);
+        return false;
+      }
       const check = canVerifyBankTransfer(tx);
       if (!check.ok) {
         notifyError(check.error ?? 'Bukti transfer wajib dilampirkan terlebih dahulu sebelum pencocokan rekening koran.');
@@ -487,7 +501,7 @@ export function useProofBankMutations({
       notify(`Mutasi ${stmt.statementRef} berhasil dicocokkan dengan ${tx.referenceNo}.`);
       return true;
     },
-    [currentUser, bankStatements, cashflows, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, bankStatements, cashflows, mode, auditLogs, isMonthClosed, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
   const matchAllBankSuggestions = useCallback(

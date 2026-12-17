@@ -1456,11 +1456,11 @@ test('Tutup buku: bendahara DITERIMA menjadi-kan draft menjadi closed', async ()
   // jadi test ini juga menulis ketiganya — sama seperti perilaku nyata.
   await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
   await seedAuditLogChainPredecessor('log-jangkar-ok', 'c'.repeat(64));
-  await seedAt('monthlyClosings/closing-uji', closingDocFixed('draft'));
+  await seedAt('monthlyClosings/close-2026-12', closingDocFixed('draft'));
 
   const db = verified(bendaharaUid, bendaharaEmail).firestore();
   await assertSucceeds(
-    updateDoc(doc(db, 'monthlyClosings', 'closing-uji'), {
+    updateDoc(doc(db, 'monthlyClosings', 'close-2026-12'), {
       status: 'closed',
       auditChainHeadId: 'log-jangkar-ok',
       auditChainHeadHash: 'c'.repeat(64),
@@ -1472,11 +1472,11 @@ test('Tutup buku: bendahara DITERIMA menjadi-kan draft menjadi closed', async ()
 
 test('Tutup buku: data closed DITOLAK diubah lagi', async () => {
   await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
-  await seedAt('monthlyClosings/closing-uji', closingDocFixed('closed'));
+  await seedAt('monthlyClosings/close-2026-12', closingDocFixed('closed'));
 
   const db = verified(bendaharaUid, bendaharaEmail).firestore();
   await assertFails(
-    updateDoc(doc(db, 'monthlyClosings', 'closing-uji'), {
+    updateDoc(doc(db, 'monthlyClosings', 'close-2026-12'), {
       varianceNotes: 'Catatan setelah ditutup',
       updatedAt: serverTimestamp(),
     })
@@ -1565,7 +1565,7 @@ test('Opsi 2: tutup buku CREATE closed dengan jangkar valid DITERIMA', async () 
 
   const db = verified(bendaharaUid, bendaharaEmail).firestore();
   await assertSucceeds(
-    setDoc(doc(db, 'monthlyClosings', 'close-jangkar-ok'), {
+    setDoc(doc(db, 'monthlyClosings', 'close-2026-12'), {
       ...closingDocFixed('closed'),
       auditChainHeadId: 'log-jangkar-ok',
       auditChainHeadHash: 'c'.repeat(64),
@@ -1581,7 +1581,7 @@ test('Opsi 2: tutup buku CREATE closed tanpa jangkar DITOLAK (wajib membawa sidi
 
   const db = verified(bendaharaUid, bendaharaEmail).firestore();
   await assertFails(
-    setDoc(doc(db, 'monthlyClosings', 'close-no-anchor'), {
+    setDoc(doc(db, 'monthlyClosings', 'close-2026-12'), {
       ...closingDocFixed('closed'),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -1594,7 +1594,7 @@ test('Opsi 2: tutup buku CREATE closed dengan jangkar ke entri yang tidak ada DI
 
   const db = verified(bendaharaUid, bendaharaEmail).firestore();
   await assertFails(
-    setDoc(doc(db, 'monthlyClosings', 'close-jangkar-hantu'), {
+    setDoc(doc(db, 'monthlyClosings', 'close-2026-12'), {
       ...closingDocFixed('closed'),
       auditChainHeadId: 'log-hantu',
       auditChainHeadHash: 'e'.repeat(64),
@@ -1611,7 +1611,7 @@ test('Opsi 2: tutup buku CREATE closed dengan hash jangkar salah DITOLAK', async
 
   const db = verified(bendaharaUid, bendaharaEmail).firestore();
   await assertFails(
-    setDoc(doc(db, 'monthlyClosings', 'close-jangkar-salah'), {
+    setDoc(doc(db, 'monthlyClosings', 'close-2026-12'), {
       ...closingDocFixed('closed'),
       auditChainHeadId: 'log-jangkar-salah',
       auditChainHeadHash: 'f'.repeat(64),
@@ -1627,7 +1627,7 @@ test('Opsi 2: tutup buku CREATE closed dengan jangkar parsial DITOLAK', async ()
 
   const db = verified(bendaharaUid, bendaharaEmail).firestore();
   await assertFails(
-    setDoc(doc(db, 'monthlyClosings', 'close-jangkar-parsial'), {
+    setDoc(doc(db, 'monthlyClosings', 'close-2026-12'), {
       ...closingDocFixed('closed'),
       contentDigest: 'd'.repeat(64),
       createdAt: serverTimestamp(),
@@ -1641,7 +1641,7 @@ test('Opsi 2: tutup buku CREATE closed akar (tanpa entri sebelumnya) DITERIMA', 
 
   const db = verified(bendaharaUid, bendaharaEmail).firestore();
   await assertSucceeds(
-    setDoc(doc(db, 'monthlyClosings', 'close-akar'), {
+    setDoc(doc(db, 'monthlyClosings', 'close-2026-12'), {
       ...closingDocFixed('closed'),
       auditChainHeadId: '',
       auditChainHeadHash: '',
@@ -1655,11 +1655,11 @@ test('Opsi 2: tutup buku CREATE closed akar (tanpa entri sebelumnya) DITERIMA', 
 test('Opsi 2: tutup buku draft→closed dengan hash jangkar salah DITOLAK', async () => {
   await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
   await seedAuditLogChainPredecessor('log-jangkar-update', 'c'.repeat(64));
-  await seedAt('monthlyClosings/closing-update', closingDocFixed('draft'));
+  await seedAt('monthlyClosings/close-2026-12', closingDocFixed('draft'));
 
   const db = verified(bendaharaUid, bendaharaEmail).firestore();
   await assertFails(
-    updateDoc(doc(db, 'monthlyClosings', 'closing-update'), {
+    updateDoc(doc(db, 'monthlyClosings', 'close-2026-12'), {
       status: 'closed',
       auditChainHeadId: 'log-jangkar-update',
       auditChainHeadHash: 'f'.repeat(64),
@@ -2391,6 +2391,81 @@ test('Counters: staf luar (tanpa profil) DITOLAK menulis counter', async () => {
       periodMonth: '2026-11',
       seq: 1,
       schoolId: SCHOOL_ID,
+      updatedAt: serverTimestamp(),
+    })
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Seed cloud + titipan di invoice baru + format id closing.
+// seedCloudData (FinanceContext) menulis majors/classes/categories/
+// fundSources/cadets/cadetContacts/auditLogs dalam SATU batch sebagai admin;
+// skenario ini meniru komposisi itu melawan rules yang sama dengan produksi.
+// ---------------------------------------------------------------------------
+
+test('Seed cloud: admin DITERIMA menulis master data awal dalam satu batch; kelola kategori tetap ditolak', async () => {
+  await seedUser(adminUid, adminEmail, 'admin', 'Admin Uji');
+  const db = verified(adminUid, adminEmail).firestore();
+  const now = serverTimestamp();
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'majors', 'major-seed'), { ...majorDocFixed(adminUid), createdAt: now, updatedAt: now });
+  batch.set(doc(db, 'classes', 'class-seed'), { ...classDocFixed(adminUid), createdAt: now, updatedAt: now });
+  batch.set(doc(db, 'categories', 'cat-seed'), { ...categoryDocFixed(adminUid), createdAt: now, updatedAt: now });
+  batch.set(doc(db, 'fundSources', 'fund-seed'), { ...fundSourceDocFixed(adminUid), createdAt: now, updatedAt: now });
+  batch.set(doc(db, 'cadets', cadetId), { ...cadetDocFixed(adminUid), classId: 'class-seed', createdAt: now, updatedAt: now });
+  batch.set(doc(db, 'cadetContacts', cadetId), { ...contactDocFixed(adminUid), updatedAt: now });
+  batch.set(doc(db, 'auditLogs', 'log-seed'), auditLogDoc(adminUid, 'admin', adminEmail, 'Admin Uji'));
+  await assertSucceeds(batch.commit());
+  // Pengecualian admin hanya CREATE untuk seed; mengelola kategori tetap bendahara.
+  await assertFails(updateDoc(doc(db, 'categories', 'cat-seed'), { name: 'Diganti Admin', updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(db, 'fundSources', 'fund-seed'), { name: 'Diganti Admin', updatedAt: serverTimestamp() }));
+});
+
+test('Titipan: invoice baru + alokasi titipan dibuat dalam satu batch DITERIMA (bendahara)', async () => {
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+  await seedAt('categories/cat-uji', categoryDocFixed());
+  await seedAt(`cadets/${cadetId}`, cadetDocFixed(bendaharaUid));
+  await seedAt(`cadetCredits/${cadetId}__cat-uji`, creditDocFixed());
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'invoices', 'inv-titipan-baru'), {
+    ...invoiceDocFixed({ paidAmount: 75000, status: 'cicilan' }, bendaharaUid),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(
+    doc(db, 'paymentAllocations', 'titipan-inv-titipan-baru'),
+    allocationDocFixed({ invoiceId: 'inv-titipan-baru', cashflowId: '', source: 'titipan', amount: 75000 })
+  );
+  batch.update(doc(db, 'cadetCredits', `${cadetId}__cat-uji`), { balance: 775000, updatedAt: serverTimestamp() });
+  await assertSucceeds(batch.commit());
+});
+
+test('Titipan: staf DITOLAK alokasi titipan ke invoice yang belum ada di server', async () => {
+  await seedUser(stafUid, stafEmail, 'staf', 'Staf Uji');
+  const db = verified(stafUid, stafEmail).firestore();
+  await assertFails(
+    setDoc(
+      doc(db, 'paymentAllocations', 'titipan-staf-hantu'),
+      allocationDocFixed({ invoiceId: 'inv-belum-ada', cashflowId: '', source: 'titipan', createdBy: stafUid })
+    )
+  );
+});
+
+test('Tutup buku: id dokumen wajib close-<periodMonth> saat create', async () => {
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
+  await assertFails(
+    setDoc(doc(db, 'monthlyClosings', 'closing-bebas'), {
+      ...closingDocFixed('draft'),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    setDoc(doc(db, 'monthlyClosings', 'close-2026-12'), {
+      ...closingDocFixed('draft'),
+      createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     })
   );

@@ -77,6 +77,7 @@ export function usePaymentMutations({
   cadetCredits,
   paymentAllocations,
   auditLogs,
+  isMonthClosed,
   setInvoices,
   setCashflows,
   setCadetCredits,
@@ -119,6 +120,14 @@ export function usePaymentMutations({
         notifyError(calc.error ?? 'Pembayaran tidak valid.');
         return { ok: false, error: calc.error };
       }
+      // Periode invoice tertutup: rules hanya membuka jalur bendahara
+      // (Model B pelunasan tunggakan). Staf ditolak di sini dengan pesan
+      // jelas, bukan error permission mentah; demo berperilaku sama.
+      if (isMonthClosed(inv.periodMonth) && currentUser.role !== 'bendahara') {
+        const err = `Periode ${inv.periodMonth} sudah ditutup buku. Pembayaran iuran periode tertutup hanya oleh Bendahara Sekolah.`;
+        notifyError(err);
+        return { ok: false, error: err };
+      }
 
       const proofStatus: ProofStatus = params.proofStatus ?? 'tanpa_bukti';
       const proofDataUrl = (params.proofDataUrl ?? '').trim();
@@ -149,6 +158,11 @@ export function usePaymentMutations({
 
       const today = getTodayISO();
       const periodMonth = today.slice(0, 7);
+      if (isMonthClosed(periodMonth)) {
+        const err = `Periode ${periodMonth} sudah ditutup buku (locked). Pembayaran tidak dapat dicatat pada bulan tertutup.`;
+        notifyError(err);
+        return { ok: false, error: err };
+      }
       const payAmt = Math.round(params.amount);
       const nowIso = new Date().toISOString();
       // Idempotensi: id dokumen kas diturunkan dari kunci pembayaran, jadi klik
@@ -163,6 +177,22 @@ export function usePaymentMutations({
       // Satu id log per pembayaran agar retry transaksi menulis dokumen audit
       // yang sama, bukan cabang rantai baru.
       const logId = `log-${txId}`.slice(0, 128);
+      // Demo tidak punya transaksi server: replay diperiksa dari state, sama
+      // seperti cabang replay cloud. Tanpa ini retry demo mencatat dobel.
+      if (mode !== 'cloud') {
+        const existingTx = cashflows.find((c) => c.id === txId);
+        if (existingTx) {
+          const replay = decideIdempotentReplay(
+            { invoiceId: existingTx.invoiceId, amount: existingTx.amount, cadetId: existingTx.cadetId, type: existingTx.type },
+            { invoiceId: inv.id, amount: payAmt }
+          );
+          if (replay !== 'replay') {
+            return { ok: false, error: 'Kunci idempotensi bentrok dengan pembayaran lain.' };
+          }
+          notify(`Pembayaran ini sudah tercatat sebelumnya (${existingTx.referenceNo}).`);
+          return { ok: true, referenceNo: existingTx.referenceNo, updatedInvoice: invoices.find((i) => i.id === inv.id) };
+        }
+      }
       // Claim nomor di dalam try: gagal offline/permission harus memberi
       // tahu pengguna dan mengembalikan { ok: false }, bukan meledak diam-diam.
       let referenceNo: string;
@@ -400,7 +430,7 @@ export function usePaymentMutations({
       );
       return { ok: true, referenceNo: finalReferenceNo, updatedInvoice: finalInvoice };
     },
-    [currentUser, invoices, cashflows, fundSources, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, invoices, cashflows, fundSources, mode, auditLogs, isMonthClosed, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
   /**
@@ -449,6 +479,17 @@ export function usePaymentMutations({
         notifyError(plan.error ?? 'Rencana pembayaran tidak valid.');
         return { ok: false, error: plan.error };
       }
+      // Invoice periode tertutup hanya boleh dilunasi bendahara (Model B);
+      // rencana multi staf yang menyentuh periode tertutup ditolak di sini
+      // daripada gagal mentah di rules. Demo berperilaku sama.
+      if (currentUser.role !== 'bendahara') {
+        const closedAlloc = plan.allocations.find((a) => isMonthClosed(a.periodMonth));
+        if (closedAlloc) {
+          const err = `Periode ${closedAlloc.periodMonth} sudah ditutup buku. Pelunasan tunggakan periode tertutup hanya oleh Bendahara Sekolah.`;
+          notifyError(err);
+          return { ok: false, error: err };
+        }
+      }
       const cadetInvoices = invoices.filter((i) => i.cadetId === cadet.id);
       const proofStatus: ProofStatus = params.proofStatus ?? 'tanpa_bukti';
       const proofDataUrl = (params.proofDataUrl ?? '').trim();
@@ -477,6 +518,11 @@ export function usePaymentMutations({
       }
       const today = getTodayISO();
       const periodMonth = today.slice(0, 7);
+      if (isMonthClosed(periodMonth)) {
+        const err = `Periode ${periodMonth} sudah ditutup buku (locked). Pembayaran tidak dapat dicatat pada bulan tertutup.`;
+        notifyError(err);
+        return { ok: false, error: err };
+      }
       const nowIso = new Date().toISOString();
       const idempotencyKey = deriveIdempotencyKey(
         params.idempotencyKey,
@@ -484,6 +530,28 @@ export function usePaymentMutations({
       );
       const txId = `tx-${idempotencyKey || makeDocId('pay')}`;
       const logId = `log-${txId}`.slice(0, 128);
+      // Replay demo dari state (sama seperti cicilan): retry setelah commit
+      // pertama tidak boleh mencatat kas/alokasi/titipan kedua.
+      if (mode !== 'cloud') {
+        const existingTx = cashflows.find((c) => c.id === txId);
+        if (existingTx) {
+          const replay = decideIdempotentReplay(
+            { cadetId: existingTx.cadetId, amount: existingTx.amount, type: existingTx.type },
+            { cadetId: cadet.id, amount: totalAmt }
+          );
+          if (replay !== 'replay') {
+            return { ok: false, error: 'Kunci idempotensi bentrok dengan pembayaran lain.' };
+          }
+          const existingAllocs = paymentAllocations.filter((a) => a.cashflowId === txId);
+          notify(`Pembayaran multi ini sudah tercatat sebelumnya (${existingTx.referenceNo}).`);
+          return {
+            ok: true,
+            referenceNo: existingTx.referenceNo,
+            titipanAmount: Math.max(0, totalAmt - existingAllocs.reduce((s, a) => s + a.amount, 0)),
+            allocatedCount: existingAllocs.length,
+          };
+        }
+      }
       // Claim nomor di dalam try: gagal offline/permission harus memberi
       // tahu pengguna dan mengembalikan { ok: false }, bukan meledak diam-diam.
       let referenceNo: string;
@@ -598,6 +666,7 @@ export function usePaymentMutations({
         createdAt: nowIso,
         updatedAt: nowIso,
       };
+      let finalReferenceNo = referenceNo;
       if (mode === 'cloud' && proofStatus === 'ada_bukti' && isDataUrl(proofDataUrl)) {
         newCashflow.proofDataUrl = '';
         newCashflow.proofRefPath = proofRefPath(txId);
@@ -721,7 +790,9 @@ export function usePaymentMutations({
               return committed;
             });
           });
-          void result;
+          // Hasil transaksi adalah kebenaran server: pada replay, referenceNo
+          // lokal adalah nomor klaim yang terbuang dan tidak pernah tersimpan.
+          finalReferenceNo = result.referenceNo;
         } catch (err) {
           const detail = err instanceof Error ? err.message : String(err);
           console.error('Firestore Error: ', detail);
@@ -753,9 +824,9 @@ export function usePaymentMutations({
       notify(
         `Pembayaran multi ${formatIDR(totalAmt)} untuk ${cadet.fullName} berhasil dicatat${fundLabel}: ${plan.allocations.length} tagihan dilunasi${plan.titipanAmount > 0 ? `, titipan ${formatIDR(plan.titipanAmount)} masuk saldo` : ''}.`
       );
-      return { ok: true, referenceNo, titipanAmount: plan.titipanAmount, allocatedCount: plan.allocations.length };
+      return { ok: true, referenceNo: finalReferenceNo, titipanAmount: plan.titipanAmount, allocatedCount: plan.allocations.length };
     },
-    [currentUser, cadets, categories, invoices, cadetCredits, cashflows, fundSources, mode, auditLogs, paymentAllocations, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, cadets, categories, invoices, cadetCredits, cashflows, fundSources, mode, auditLogs, paymentAllocations, isMonthClosed, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
   /**
@@ -799,6 +870,11 @@ export function usePaymentMutations({
       }
       const today = getTodayISO();
       const periodMonth = today.slice(0, 7);
+      if (isMonthClosed(periodMonth)) {
+        const err = `Periode ${periodMonth} sudah ditutup buku (locked). Refund tidak dapat dicatat pada bulan tertutup.`;
+        notifyError(err);
+        return { ok: false, error: err };
+      }
       const nowIso = new Date().toISOString();
       const idempotencyKey = deriveIdempotencyKey(
         params.idempotencyKey,
@@ -806,6 +882,21 @@ export function usePaymentMutations({
       );
       const txId = `tx-${idempotencyKey || makeDocId('refund')}`;
       const logId = `log-${txId}`.slice(0, 128);
+      // Replay demo dari state: retry tidak boleh mengurangi saldo titipan dua kali.
+      if (mode !== 'cloud') {
+        const existingTx = cashflows.find((c) => c.id === txId);
+        if (existingTx) {
+          const replay = decideIdempotentReplay(
+            { cadetId: existingTx.cadetId, amount: existingTx.amount, type: existingTx.type },
+            { cadetId: cadet.id, amount, type: 'pengeluaran' }
+          );
+          if (replay !== 'replay') {
+            return { ok: false, error: 'Kunci idempotensi bentrok dengan transaksi lain.' };
+          }
+          notify(`Refund ini sudah tercatat sebelumnya (${existingTx.referenceNo}).`);
+          return { ok: true, referenceNo: existingTx.referenceNo, newBalance: credit?.balance ?? 0 };
+        }
+      }
       // Claim nomor di dalam try: gagal offline/permission harus memberi
       // tahu pengguna dan mengembalikan { ok: false }, bukan meledak diam-diam.
       let referenceNo: string;
@@ -868,6 +959,8 @@ export function usePaymentMutations({
         updatedAt: nowIso,
       };
 
+      let finalReferenceNo = referenceNo;
+      let finalNewBalance = newBalance;
       if (mode === 'cloud') {
         try {
           const { id: _id, ...txPayload } = newCashflow;
@@ -898,7 +991,11 @@ export function usePaymentMutations({
                 if (decideIdempotentReplay(data, { cadetId: cadet.id, amount, type: 'pengeluaran' }) !== 'replay') {
                   throw new Error('Kunci idempotensi bentrok dengan transaksi lain. Muat ulang data lalu coba lagi.');
                 }
-                return { replay: true, referenceNo: String(data.referenceNo ?? referenceNo), newBalance };
+                // Saldo kembalian pada replay adalah saldo server terkini,
+                // bukan hitungan snapshot lokal yang bisa basi.
+                const existingCreditSnap = await transaction.get(creditRef);
+                const currentBalance = existingCreditSnap.exists() ? Number(existingCreditSnap.data().balance ?? 0) : newBalance;
+                return { replay: true, referenceNo: String(data.referenceNo ?? referenceNo), newBalance: currentBalance };
               }
               const creditSnap = await transaction.get(creditRef);
               if (!creditSnap.exists()) {
@@ -927,7 +1024,9 @@ export function usePaymentMutations({
               return committed;
             });
           });
-          void result;
+          // Hasil transaksi adalah kebenaran server (lihat multi di atas).
+          finalReferenceNo = result.referenceNo;
+          finalNewBalance = result.newBalance;
         } catch (err) {
           const detail = err instanceof Error ? err.message : String(err);
           console.error('Firestore Error: ', detail);
@@ -955,11 +1054,11 @@ export function usePaymentMutations({
       }
 
       notify(
-        `Refund titipan ${formatIDR(amount)} untuk ${cadet.fullName} (${cat.name}) berhasil dicatat${fundLabel}. Sisa titipan: ${formatIDR(newBalance)}.`
+        `Refund titipan ${formatIDR(amount)} untuk ${cadet.fullName} (${cat.name}) berhasil dicatat${fundLabel}. Sisa titipan: ${formatIDR(finalNewBalance)}.`
       );
-      return { ok: true, referenceNo, newBalance };
+      return { ok: true, referenceNo: finalReferenceNo, newBalance: finalNewBalance };
     },
-    [currentUser, cadets, categories, cadetCredits, cashflows, fundSources, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, cadets, categories, cadetCredits, cashflows, fundSources, mode, auditLogs, isMonthClosed, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
   return { recordInstallment, recordMultiPayment, recordTitipanRefund };

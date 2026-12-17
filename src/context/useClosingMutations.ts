@@ -105,6 +105,10 @@ export function useClosingMutations({
         return null;
       }
 
+      // Id dokumen baru selalu close-<periodMonth>; rules menolak create/
+      // update dengan format lain agar kunci periode tidak bisa dilewati.
+      // Dokumen lama ber-id lain (hanya mungkin dari seed demo lama) akan
+      // ditolak rules saat diubah — error terlihat, bukan diam-diam lolos.
       const id = existing ? existing.id : `close-${input.periodMonth}`;
       const nowIso = new Date().toISOString();
       // Diisi ulang dengan jangkar + digest saat periode berpindah ke `closed`,
