@@ -854,7 +854,7 @@ export function CadetDuesView() {
         )}
         {subTab === 'tagihan' && (
           <div className="min-[1400px]:hidden space-y-2">
-            {filteredInvoices.map((inv) => {
+            {invoicePageItems.map((inv) => {
               const disc = getInvoiceDiscount(inv);
               const net = getInvoiceNetAmount(inv);
               const remaining = getInvoiceRemaining(inv);

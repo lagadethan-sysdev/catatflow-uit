@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | Dokumen keadaan saat ini (as-is), diselaraskan dengan kode per 2026-12-16 |
-| Versi aplikasi acuan | Live stamp `6cff2e3-1837420861495` (diverifikasi 2026-12-17; https://sikeu-maritim-kupang.web.app) |
+| Versi aplikasi acuan | Live stamp `6cff2e3-1847420861495` (diverifikasi 2026-12-17; https://sikeu-maritim-kupang.web.app) |
 | Dokumen pendamping | `KONTEKS.md` (arsitektur & invarian), `HANDOFF.md` (arsip sesi), `PROGRES.md` (status hidup), `security_spec.md` (invarian keamanan), `README.md` (menjalankan) |
 
 ## 1. Ringkasan
@@ -176,7 +176,9 @@ Detail invarian per koleksi: `security_spec.md`.
 5. NISN tepat 10 digit dan unik; kontak wali hanya di `cadetContacts` dan tidak
    terbaca peran `auditor`.
 6. Batch Firestore maks 500 tulisan: penulis massal memotong chunk berdasarkan
-   **jumlah tulisan** (maks 449 + 1 entri audit), bukan jumlah dokumen.
+   **jumlah tulisan** (maks 449 + 1 entri audit), bukan jumlah dokumen. Transaksi
+   tagihan massal lebih kecil lagi (terbatas 100 tulisan/chunk) karena ikut membaca
+   dan rules mengevaluasi validator per dokumen.
 7. Invoice lunas terkunci untuk non-admin; invoice dan kas tidak bisa dihapus —
    pembatalan/koreksi lewat status dan jurnal pembalik.
 8. Periode tertutup menolak mutasi keuangan baru (aplikasi + rules).
@@ -192,7 +194,7 @@ Detail invarian per koleksi: `security_spec.md`.
   seed demo dimuat lazy di luar chunk utama.
 - **Ketersediaan data**: cache persisten Firestore dibersihkan saat logout
   (mengurangi kebocoran antar-sesi di perangkat bersama).
-- **Verifikasi rilis**: lint (tsc + ESLint), 183 test unit/guard, 125 skenario
+- **Verifikasi rilis**: lint (tsc + ESLint), 184 test unit/guard, 125 skenario
   emulator rules, 44 passed + 4 skipped Playwright, build dengan stamp versi dari HEAD —
   semuanya wajib hijau sebelum klaim selesai; deploy hanya dengan izin eksplisit.
 - **Bahasa antarmuka**: Bahasa Indonesia, sentence case.

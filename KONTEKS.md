@@ -74,6 +74,13 @@ auditLogs, clearances, counters, meta, proofFiles`.
    bisa membelanjakan titipan yang sama, dan id invoice massal deterministik
    (taruna+kategori+periode) membuat retry/run konkuren melewati invoice yang sudah
    ada, bukan menduplikatnya.
+   **Transaksi massal BERBEDA dari batch**: satu transaksi juga membaca, dan rules
+   mengevaluasi validator per dokumen (batas 1.000 ekspresi/request, 20 panggilan
+   dokumen per operasi atomik — docs resmi `quotas`). Chunk tagihan massal karena
+   itu dibatasi 100 tulisan (`BULK_INVOICE_WRITES_PER_CHUNK`), bukan 449: total
+   operasi (baca+tulis) per chunk ≤ ±171, jauh di bawah kedua batas. Bila validator
+   invoice dipangkas kelak, cap ini boleh dinaikkan HANYA setelah diukur di emulator
+   pada skala 450 grup (bukan hanya dihitung).
 10. **ID closing & seed cloud**: id dokumen `monthlyClosings` wajib `close-<periodMonth>`
    di create dan update (rules menegakkan; klien di demo memakai konvensi yang sama) —
    kunci periode membaca id itu, jadi id lain tidak boleh menjadi celah. Seed cloud
@@ -86,6 +93,16 @@ auditLogs, clearances, counters, meta, proofFiles`.
     (`MAX_WINDOW_SIZE`) di semua titik query — melebihinya membuat listener gagal total
     di setiap login. Jendela config 10.000/12.000 adalah target tampilan; clamp yang
     menegakkannya (dikunci `regressionClassGuard` kelas 6).
+12. **Anti-circular debug**: bila gejala yang sama muncul lagi (listener gagal, chunk
+    macet, rules menolak), urutan debugnya selalu: (1) baca pesan error server apa
+    adanya — jangan simpulkan dari teks UI; (2) bedakan batas yang mana (limit query
+    10.000 vs ekspresi rules 1.000 vs ukuran request 10 MiB vs waktu transaksi 270s/20s
+    lock); (3) reproduksi di emulator dengan skala produksi (450 taruna), bukan demo
+    kecil; (4) perbaiki di titik bersama (`chunkByWrites`/clamp/helper), bukan di
+    pemanggil; (5) kunci dengan guard kelas barunya di `regressionClassGuard` atau
+    guard domainnya, lalu catat invarian di file ini dalam slice yang sama. Gejala
+    yang "sudah diperbaiki" tapi muncul lagi hampir selalu berarti guard-nya belum
+    mengunci kelasnya, bukan instance-nya.
 
 ## Perintah verifikasi
 

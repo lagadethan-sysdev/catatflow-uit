@@ -24,13 +24,34 @@ test('tagihan massal di-chunk per tulisan, bukan per jumlah invoice', () => {
     creditUpdates: ids.map((id) => credit(`cadet-${id}__cat-spp`)),
   });
 
-  assert.equal(chunks.length, 2);
+  // 200 grup × 3 tulisan = 600 tulisan; cap 100 → 33 grup/chunk → 7 chunk.
+  assert.equal(chunks.length, 7);
   const writesPerChunk = chunks.map((chunk) =>
     chunk.reduce((total, group) => total + 1 + (group.allocation ? 1 : 0) + (group.creditUpdate ? 1 : 0), 0)
   );
   assert.ok(writesPerChunk.every((writes) => writes <= BULK_INVOICE_WRITES_PER_CHUNK));
   assert.equal(chunks.flat().length, ids.length);
   assert.equal(new Set(chunks.flat().map((group) => group.invoice.id)).size, ids.length);
+});
+
+test('anggaran operasi transaksi per chunk: baca+tulis tidak menembus anggaran aman', () => {
+  // Satu grup terburuk: 1 baca invoice + 1 baca kredit + 3 tulis
+  // (invoice+alokasi+kredit). Ditambah 1 audit per chunk. Dengan cap
+  // tulis 100, operasi total per chunk ≤ 100/3 grup ≈ 34 → baca+tulis
+  // ≤ 34×5 + 1 = 171, jauh di bawah batas ekspresi rules 1.000.
+  const ids = Array.from({ length: 450 }, (_, i) => `inv-${i}`);
+  const chunks = buildBulkInvoiceWriteChunks({
+    invoices: ids.map(invoice),
+    allocations: ids.map(allocation),
+    creditUpdates: ids.map((id) => credit(`cadet-${id}__cat-spp`)),
+  });
+  for (const chunk of chunks) {
+    const reads = chunk.length + new Set(chunk.map((g) => g.creditUpdate?.creditId).filter(Boolean)).size;
+    const writes =
+      chunk.reduce((t, g) => t + 1 + (g.allocation ? 1 : 0) + (g.creditUpdate ? 1 : 0), 0) + 1;
+    assert.ok(reads + writes <= 300, `chunk melebihi anggaran operasi aman: baca=${reads} tulis=${writes}`);
+  }
+  assert.ok(BULK_INVOICE_WRITES_PER_CHUNK <= 100, 'cap chunk wajib ≤100 tulisan (batas aman transaksi)');
 });
 
 test('demo tagihan menyimpan alokasi dan saldo titipan, bukan hanya state', () => {

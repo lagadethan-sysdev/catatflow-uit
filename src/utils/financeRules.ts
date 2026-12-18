@@ -2149,7 +2149,16 @@ export function chunkArray<T>(items: readonly T[], size: number): T[][] {
 
 /** Cadangan tulis untuk entri audit: 449 tulis data + 1 audit < batas 500 Firestore. */
 export const MAX_DATA_WRITES_PER_BATCH = 449;
-export const BULK_INVOICE_WRITES_PER_CHUNK = MAX_DATA_WRITES_PER_BATCH;
+/**
+ * Cap transaksi massal — JAUH di bawah 449 karena transaksi juga membaca:
+ * satu chunk berisi hingga ~2× baca dari jumlah tulisnya (cek invoice +
+ * baca kredit), dan rules mengevaluasi validator per dokumen. Pada cap
+ * 449 operasi total bisa menembus batas 1.000 ekspresi rules dan ukuran
+ * request; 100 tulisan menjaga keduanya tetap aman dengan margin besar.
+ * shortcut: cap 100 tulisan/chunk — naikkan hanya bila validator rules
+ * invoice dipangkas dan terukur di emulator pada skala penuh.
+ */
+export const BULK_INVOICE_WRITES_PER_CHUNK = 100;
 
 /**
  * Potong daftar berdasarkan jumlah TULISAN per item, bukan jumlah item
