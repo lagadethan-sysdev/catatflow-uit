@@ -5,11 +5,20 @@ setiap slice sebelum laporan final. Isi wajib: snapshot git, yang sedang
 berjalan, yang selesai, antrean, keputusan. Bila dokumen bertentangan dengan
 kode/`git status`, percaya kode lalu perbaiki dokumen ini pada slice yang sama.
 
-## Snapshot (perbaikan urutan commit rantai audit)
+## Snapshot (sinkronisasi status SARAN + checklist deploy)
 
-- Git: HEAD `ac4b872`; working tree berisi perubahan dokumentasi, kode, dan guard untuk slice ini; belum di-commit.
-- Live: stempel produksi tidak diperiksa. Build lokal menghasilkan `ac4b872-1797588557768` pada 2026-12-18; ini bukan bukti versi yang ter-deploy. Tidak ada deploy.
-- Verifikasi setelah perubahan terakhir: `npm run lint` exit 0; `npm test` 187 pass, 0 fail; `npm run build` lulus dengan 42 chunk di bawah 1100 KiB; `npm run test:e2e` 56 passed + 4 skipped.
+- Git: HEAD = commit kode terakhir + commit docs slice ini (sengaja
+  tanpa hash agar tidak basi oleh commit-nya sendiri; hash kode terakhir
+  saat baris ini ditulis: `77494e5`). Working tree: perubahan
+  dokumentasi slice ini (status `SARAN.md`, checklist `TECH-STACK.md`,
+  snapshot ini) belum di-commit saat baris ditulis.
+- Live: stempel produksi `ac4b872-1797580243791` dibaca langsung dari
+  `/version.json` pada sesi ini (builtAt `2026-12-18T07:50:43.791Z`);
+  tidak ada deploy pada slice ini.
+- Verifikasi slice ini (dokumen murni): `npm run lint` exit 0;
+  `npm test` 187 pass, 0 fail. `npm run build` dan `npm run test:e2e`
+  tidak dijalankan (tidak ada perubahan kode/aset); angka terakhir yang
+  tercatat: build 42 chunk di bawah 1100 KiB, e2e 56 passed + 4 skipped.
 
 ## Sedang berjalan
 
@@ -22,6 +31,24 @@ berikutnya adalah merancang transaksi bersama yang dapat memberi jaminan
 lintas-klien tanpa menyatakan lock lokal sebagai solusi produksi penuh.
 
 ## Selesai (terbaru dulu)
+
+- Sinkronisasi status `SARAN.md` + checklist deploy (permintaan pengguna
+  "rekomendasi 1 lalu 2"): lima baris status yang masih menulis "belum
+  commit" padahal kode sudah masuk diperbaiki dengan hash bukti dari
+  sesi ini — #1 `SEBAGIAN` (key di `eedd6ab`; `check-appcheck-key.mjs`
+  exit 0 tapi sumber terbaca `.env.local` lokal, bukti CI hijau masih
+  tertunda), #3 `SELESAI` `eedd6ab` (kode + indeks; deploy indeks
+  terverifikasi live pada sesi sebelumnya, belum diverifikasi ulang),
+  #4 `SELESAI` `eedd6ab`, #5 `SEBAGIAN` `eedd6ab` (guard anti-map-roster
+  belum ditegakkan — nol kecocokan `ensureGuardianPhone`/
+  `contactCadetIdsKey` di `*.test.ts`), #6 `SELESAI` `9b15d9f`
+  (assertion `deleteAuditGuard` terverifikasi di HEAD); bukti #1 yang
+  menyalahi HEAD (config `recaptchaSiteKey` kosong) ikut diperbaiki.
+  Rekomendasi 2: `TECH-STACK.md` §Hosting & deploy kini memuat checklist
+  tiga perintah indeks → rules → hosting + kewajiban menempelkannya pada
+  slice yang menyentuh indeks/rules; status `SARAN.md` #2 `SELESAI`.
+  Lint exit 0; unit 187/187; build dan e2e tidak dijalankan (slice
+  dokumen murni); tanpa deploy.
 
 - Langkah 2–3 backlog audit #8 (lock dan commit lokal): `auditLogWriter.ts`
   kini menahan antrean saat audit dibentuk dan melepasnya setelah konfirmasi

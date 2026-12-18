@@ -64,6 +64,14 @@ Mode **pratinjau/demo** berjalan lokal (`localStorage`, seed dari
   4. `scripts/stamp-version.mjs` — menulis `dist/version.json` berisi `<sha-git>-<epoch-ms>`.
 - Deploy: `npx --yes firebase-tools@15.37.0 deploy --only hosting,firestore:rules`
   — firebase-tools **tidak** jadi dependency proyek, diambil `npx` saat deploy; butuh izin eksplisit user.
+- **Checklist urutan deploy bila menyentuh indeks/rules** — jalankan
+  berurutan, jangan digabung (urutan = `SARAN.md` #2; indeks sebelum
+  hosting agar listener baru tidak gagal `FAILED_PRECONDITION`):
+  1. `npx --yes firebase-tools@15.37.0 deploy --only firestore:indexes`
+  2. `npx --yes firebase-tools@15.37.0 deploy --only firestore:rules`
+  3. `npx --yes firebase-tools@15.37.0 deploy --only hosting`
+  Slice yang mengubah `firestore.indexes.json`/`firestore.rules` wajib
+  menempel checklist ini pada commit/PR-nya (definisi selesai `AGENTS.md`).
 
 ## Pengujian & kualitas
 
