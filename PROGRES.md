@@ -7,9 +7,9 @@ kode/`git status`, percaya kode lalu perbaiki dokumen ini pada slice yang sama.
 
 ## Snapshot (2026-12-18, hotfix batas limit query)
 
-- Git: HEAD `4394f26` (hotfix batas limit) + commit docs snapshot ini; belum pernah push. Working tree bersih setelah commit docs ini (hotfix ter-commit di `4394f26`; `graphify-out/` di-.gitignore).
-- Live: stamp `4394f26-1797571644963` (terverifikasi dari `/version.json` produksi; hosting-only untuk hotfix ini — indeks+rules sudah dari deploy `e59a4fc`). Commit docs setelahnya memang membuat HEAD != stamp live — disengaja, ikuti konvensi HANDOFF.
-- Verifikasi sesi ini (setelah edit terakhir): `npm run lint` exit 0; `npm test` **181 pass, 0 fail**; `npm run test:rules:emulator` **125 pass, 0 fail**; `npm run build` exit 0, 41 chunk JS ≤ 1100 KiB; `npm run test:e2e` **44 passed, 4 skipped, 0 fail** dari 48 kasus.
+- Git: HEAD `d817a81` (backlog pasca-audit) + commit docs snapshot ini; **sudah pernah push** — `main` sinkron dengan `origin/main` setelah push `dd2d0ef..d817a81` pada slice ini. Working tree bersih setelah commit docs ini (backlog ter-commit di `d817a81`; `graphify-out/` di-.gitignore).
+- Live: stamp `d817a81-1797572693487` (terverifikasi dari `/version.json` produksi; hosting-only untuk backlog ini — rules tidak berubah di slice ini). Commit docs setelahnya memang membuat HEAD != stamp live — disengaja, ikuti konvensi HANDOFF.
+- Verifikasi sesi ini (setelah edit terakhir): `npm run lint` exit 0; `npm test` **183 pass, 0 fail**; `npm run test:rules:emulator` **125 pass, 0 fail**; `npm run build` exit 0, 41 chunk JS ≤ 1100 KiB; `npm run test:e2e` **44 passed, 4 skipped, 0 fail** dari 48 kasus (run penuh terakhir pada slice perbaikan lengkap; slice backlog terverifikasi lewat pdf-smoke 6/6).
 
 ## Sedang berjalan
 
