@@ -71,6 +71,7 @@ export function CadetDuesView() {
     recordInstallment,
     recordMultiPayment,
     recordTitipanRefund,
+    ensureGuardianPhone,
     cadetCredits,
     logWhatsAppSent,
   } = useFinance();
@@ -323,6 +324,7 @@ export function CadetDuesView() {
     cadetCredits,
     cadetMap,
     currentUser,
+    ensureGuardianPhone,
     fundSources,
     invoices,
     logWhatsAppSent,

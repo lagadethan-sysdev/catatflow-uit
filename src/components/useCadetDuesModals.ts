@@ -47,6 +47,7 @@ type Props = Pick<
   | 'applyInvoiceDiscount'
   | 'cadetCredits'
   | 'currentUser'
+  | 'ensureGuardianPhone'
   | 'fundSources'
   | 'invoices'
   | 'logWhatsAppSent'
@@ -64,6 +65,7 @@ export function useCadetDuesModals({
   cadetCredits,
   cadetMap,
   currentUser,
+  ensureGuardianPhone,
   fundSources,
   invoices,
   logWhatsAppSent,
@@ -239,12 +241,14 @@ export function useCadetDuesModals({
     }
   };
 
-  const openWhatsAppModal = (
+  const openWhatsAppModal = async (
     cadet: Cadet,
     mode: 'single_invoice' | 'periodic_arrears',
     targetInvoice?: Invoice
   ) => {
-    const phone = cadet.guardianPhonePlain || '';
+    // Lazy: nomor diambil sekarang (sekali per sesi per taruna), bukan
+    // seluruh roster saat login.
+    const phone = cadet.guardianPhonePlain || (await ensureGuardianPhone(cadet.id));
     const built = buildWhatsAppBillingMessage({
       cadet,
       guardianPhone: phone,
@@ -262,14 +266,14 @@ export function useCadetDuesModals({
     setCopiedWa(false);
   };
 
-  const openWhatsAppReceiptModal = (params: {
+  const openWhatsAppReceiptModal = async (params: {
     cadet: Cadet;
     invoice: Invoice;
     paymentAmount: number;
     referenceNo: string;
     paymentMethod: string;
   }) => {
-    const phone = params.cadet.guardianPhonePlain || '';
+    const phone = params.cadet.guardianPhonePlain || (await ensureGuardianPhone(params.cadet.id));
     const built = buildWhatsAppReceiptMessage({
       cadet: params.cadet,
       guardianPhone: phone,

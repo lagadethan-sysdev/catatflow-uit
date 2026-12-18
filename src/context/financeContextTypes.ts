@@ -233,6 +233,8 @@ export interface FinanceContextValue {
   demoStorageError: string | null;
   clearDemoStorageError: () => void;
   signInWithGoogle: () => Promise<void>;
+  /** Ambil nomor WA wali satu taruna (lazy, sekali per id) dan kembalikan nomornya. */
+  ensureGuardianPhone: (cadetId: string) => Promise<string>;
   enterDemoMode: (role?: UserRole) => Promise<void>;
   switchDemoRole: (role: UserRole) => void;
   logout: () => Promise<void>;

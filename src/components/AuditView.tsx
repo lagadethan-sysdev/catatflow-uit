@@ -211,6 +211,10 @@ export function AuditView() {
     // menulis hasil tidak memicu putaran baru.
   }, [auditPageLogs, paymentPageTxs]);
 
+  const checkedAuditCount = useMemo(
+    () => auditLogs.filter((log) => verifiedLogs[log.id]).length,
+    [auditLogs, verifiedLogs]
+  );
   const integritySummary = useMemo(
     () =>
       summarizeVerdicts(
@@ -256,7 +260,7 @@ export function AuditView() {
             <p className="text-xs text-slate-700 mt-2 font-semibold" aria-live="polite">
               {verifying
                 ? `Memeriksa sidik halaman tampil… (${verifyProgress.done}/${verifyProgress.total})`
-                : `Jejak audit (sudah diperiksa): ${integritySummary.cocok} cocok · ${integritySummary.tidakCocok} tidak cocok · ${integritySummary.tanpaHash} tanpa hash${integritySummary.gagal > 0 ? ` · ${integritySummary.gagal} gagal diperiksa` : ''} (${integritySummary.persenCocok}% dari yang dapat diverifikasi)`}
+                : `Jejak audit (sudah diperiksa ${checkedAuditCount} dari ${auditLogs.length} entri termuat): ${integritySummary.cocok} cocok · ${integritySummary.tidakCocok} tidak cocok · ${integritySummary.tanpaHash} tanpa hash${integritySummary.gagal > 0 ? ` · ${integritySummary.gagal} gagal diperiksa` : ''} (${integritySummary.persenCocok}% dari yang dapat diverifikasi)`}
             </p>
             <p
               className={`text-[11px] mt-1 ${

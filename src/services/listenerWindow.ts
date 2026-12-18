@@ -52,8 +52,11 @@ export const LISTENER_WINDOW: Record<string, ListenerWindowConfig> = {
     affectsTotals: false,
   },
   cadets: {
+    // createdAt ASC (bukan fullName): jendela 1.000 pertama yang terpotong
+    // adalah taruna TERTUA (umumnya sudah lulus), bukan aktif yang namanya
+    // terakhir secara alfabet. Butuh indeks schoolId+createdAt ASC.
     limit: 1000,
-    orderBy: 'fullName',
+    orderBy: 'createdAt',
     label: 'data taruna',
     affectsTotals: false,
   },

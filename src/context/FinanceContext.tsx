@@ -421,52 +421,32 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     setTruncatedCols,
   });
 
-  // S7: peran selain admin hanya boleh `get` kontak per taruna. Ambil hanya
-  // id yang BELUM pernah dimuat (cache per id di ref) — bukan lewat query
-  // `list` yang bisa memanen semua. Sebelumnya seluruh daftar di-fetch ulang
-  // setiap kali satu taruna ditambah/dihapus.
-  const contactCadetIdsKey = useMemo(
-    () => cadets.map((c) => c.id).sort().join(','),
-    [cadets]
-  );
+  // S7: peran selain admin hanya boleh `get` kontak per taruna. Lazy per id
+  // lewat ensureGuardianPhone (dipanggil permukaan WA) — bukan lewat query
+  // `list` yang bisa memanen semua, dan bukan fetch seluruh roster saat login.
   const fetchedContactIdsRef = useRef<Set<string>>(new Set());
-  useEffect(() => {
-    if (mode !== 'cloud' || !currentUser || currentUser.role === 'admin') return;
-    if (!canReadGuardianContacts(currentUser.role)) return;
-    const ids = contactCadetIdsKey ? contactCadetIdsKey.split(',') : [];
-    const missing = ids.filter((id) => !fetchedContactIdsRef.current.has(id));
-    if (missing.length === 0) return;
-    // Tandai sekarang agar putaran efek berikutnya tidak mem-fetch ulang id
-    // yang sama saat hasilnya belum kembali; kegagalan get ditulis '' dan
-    // dicoba lagi hanya bila id itu hilang lalu muncul lagi.
-    let cancelled = false;
-    void Promise.all(
-      missing.map(async (id) => {
-        try {
-          const snap = await getDoc(doc(db, CADET_CONTACT_COLLECTION, id));
-          return [id, snap.exists() ? readCadetContactPhone(snap.data()) : ''] as const;
-        } catch {
-          return [id, ''] as const;
+  const ensureGuardianPhone = useCallback(
+    async (cadetId: string): Promise<string> => {
+      if (!cadetId) return '';
+      const current = cadets.find((c) => c.id === cadetId)?.guardianPhonePlain ?? '';
+      if (current || fetchedContactIdsRef.current.has(cadetId)) return current;
+      if (mode !== 'cloud' || !currentUser || currentUser.role === 'admin' || !canReadGuardianContacts(currentUser.role)) {
+        return current;
+      }
+      fetchedContactIdsRef.current.add(cadetId);
+      try {
+        const snap = await getDoc(doc(db, CADET_CONTACT_COLLECTION, cadetId));
+        const phone = snap.exists() ? readCadetContactPhone(snap.data()) : '';
+        if (phone) {
+          setCadets((prev) => prev.map((c) => (c.id === cadetId ? { ...c, guardianPhonePlain: phone } : c)));
         }
-      })
-    ).then((pairs) => {
-      for (const [id] of pairs) fetchedContactIdsRef.current.add(id);
-      if (cancelled) return;
-      const phoneByCadet = new Map(pairs);
-      setCadets((prev) =>
-        prev.map((c) => {
-          const phone = phoneByCadet.get(c.id);
-          if (phone === undefined) return c;
-          return phone === (c.guardianPhonePlain ?? '')
-            ? c
-            : { ...c, guardianPhonePlain: phone };
-        })
-      );
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [mode, currentUser, contactCadetIdsKey]);
+        return phone;
+      } catch {
+        return current;
+      }
+    },
+    [cadets, mode, currentUser]
+  );
 
   const signInWithGoogle = useCallback(async () => {
     try {
@@ -905,6 +885,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     clearDemoStorageError: () => setDemoStorageError(null),
     clearErrorMessage: () => setErrorMessage(null),
     signInWithGoogle,
+    ensureGuardianPhone,
     enterDemoMode,
     switchDemoRole,
     logout,
@@ -968,7 +949,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     sortedBankStatements, budgets, monthlyClosings, cashAdvances,
     calendarDeadlines, sortedAuditLogs, clearances, isMonthClosed,
     dataWindow, loadMoreData, loadAllData, statusMessage, errorMessage,
-    demoStorageError, signInWithGoogle, enterDemoMode, switchDemoRole,
+    demoStorageError, signInWithGoogle, ensureGuardianPhone, enterDemoMode, switchDemoRole,
     logout, seedCloudData, addCashflow, correctCashflow, createContraCashflow,
     deleteCashflow, updateTransactionProof, toggleBankReconciled,
     addBankStatementMutations, matchBankStatementToCashflow,
