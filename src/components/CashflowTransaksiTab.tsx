@@ -102,7 +102,7 @@ export function CashflowTransaksiTab({
               key={t}
               type="button"
               onClick={() => onTypeFilterChange(t)}
-              className={`flex-1 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+              className={`flex-1 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
                 typeFilter === t
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
