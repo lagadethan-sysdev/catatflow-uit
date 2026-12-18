@@ -122,7 +122,7 @@ dari tulisan) ter-deploy hosting di `4f06122`.
 ```bash
 npm run lint                 # tsc --noEmit + eslint
 npm test                     # 186 unit (186 pass, 0 fail; dijalankan 2026-12-17, tsx --test) — termasuk guard regressionClassGuard, mutationFlowGuard, effectiveMajorNames, cadetImport
-npx playwright test          # 50 passed + 4 skipped (dijalankan 2026-12-17)
+npx playwright test          # 53 passed + 4 skipped (dijalankan 2026-12-17)
 npm run build                # bundle check + stamp versi
 npm run test:rules:emulator  # 125 (butuh Java 21:
   # /c/Program Files/Eclipse Adoptium/jdk-21.0.13.10002-hotspot/bin/java)
