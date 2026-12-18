@@ -89,6 +89,10 @@ export function useCadetDuesModals({
   // sehingga server tidak mencatat penerimaan kedua.
   const [payIdempotencyKey, setPayIdempotencyKey] = useState('');
   const [payError, setPayError] = useState<string | null>(null);
+  // Mencegah klik ganda/panik saat submit menggantung (jaringan putus di
+  // tengah jalan) — kunci idempotensi yang sama sudah mencegah dobel di
+  // server, ini mencegah percobaan kedua yang tidak perlu sejak awal.
+  const [paySubmitting, setPaySubmitting] = useState(false);
   const [payReceiptReady, setPayReceiptReady] = useState<PaymentReceipt | null>(null);
 
   // Multi-Tagihan & Di Muka (Model B + titipan)
@@ -211,6 +215,7 @@ export function useCadetDuesModals({
       setPayError(proofCheck.error ?? 'Lampiran bukti pembayaran belum dilengkapi.');
       return;
     }
+    setPaySubmitting(true);
     try {
       const res = await recordInstallment({
         invoiceId: payModalInvoice.id,
@@ -238,6 +243,8 @@ export function useCadetDuesModals({
       }
     } catch (err) {
       setPayError(err instanceof Error ? err.message : 'Gagal mencatat pembayaran.');
+    } finally {
+      setPaySubmitting(false);
     }
   };
 
@@ -444,5 +451,5 @@ export function useCadetDuesModals({
     setRefundIdempotencyKey(newIdempotencyKey());
   };
 
-  return { payModalInvoice, setPayModalInvoice, payAmount, setPayAmount, payMethod, setPayMethod, payFundSourceId, setPayFundSourceId, payNotes, setPayNotes, payProofStatus, setPayProofStatus, payProofDataUrl, setPayProofDataUrl, payProofFileName, setPayProofFileName, payProofReason, setPayProofReason, payProofUploading, payError, payReceiptReady, multiOpen, setMultiOpen, multiCadetId, setMultiCadetId, multiCatIds, setMultiCatIds, multiAmount, setMultiAmount, multiMethod, setMultiMethod, multiFundSourceId, setMultiFundSourceId, multiError, setMultiError, multiSubmitting, multiPlan, handleMultiSubmit, openMultiPayment, waModal, setWaModal, copiedWa, discountModalInvoice, setDiscountModalInvoice, discAmount, setDiscAmount, discReason, setDiscReason, discError, discSubmitting, paymentCardCadetId, setPaymentCardCadetId, showInvModal, setShowInvModal, iCadetId, setICadetId, iCatId, setICatId, iPeriod, setIPeriod, iAmount, setIAmount, iDiscountAmount, setIDiscountAmount, iDiscountReason, setIDiscountReason, iDueDate, setIDueDate, iAllowInstallment, setIAllowInstallment, iNotes, setINotes, openPayModal, handlePayProofFile, handlePaySubmit, openWhatsAppModal, openWhatsAppReceiptModal, handlePrintReceipt, handleSendReceiptWa, openDiscountModal, handleApplyDiscount, handleCopyWa, handleMarkWaSent, handleAddInvoice, refundCatId, setRefundCatId, refundAmount, setRefundAmount, refundMethod, setRefundMethod, refundFundSourceId, setRefundFundSourceId, refundNotes, setRefundNotes, refundError, setRefundError, refundSubmitting, refundCredit, handleRefundSubmit, handleRefundStart };
+  return { payModalInvoice, setPayModalInvoice, payAmount, setPayAmount, payMethod, setPayMethod, payFundSourceId, setPayFundSourceId, payNotes, setPayNotes, payProofStatus, setPayProofStatus, payProofDataUrl, setPayProofDataUrl, payProofFileName, setPayProofFileName, payProofReason, setPayProofReason, payProofUploading, payError, paySubmitting, payReceiptReady, multiOpen, setMultiOpen, multiCadetId, setMultiCadetId, multiCatIds, setMultiCatIds, multiAmount, setMultiAmount, multiMethod, setMultiMethod, multiFundSourceId, setMultiFundSourceId, multiError, setMultiError, multiSubmitting, multiPlan, handleMultiSubmit, openMultiPayment, waModal, setWaModal, copiedWa, discountModalInvoice, setDiscountModalInvoice, discAmount, setDiscAmount, discReason, setDiscReason, discError, discSubmitting, paymentCardCadetId, setPaymentCardCadetId, showInvModal, setShowInvModal, iCadetId, setICadetId, iCatId, setICatId, iPeriod, setIPeriod, iAmount, setIAmount, iDiscountAmount, setIDiscountAmount, iDiscountReason, setIDiscountReason, iDueDate, setIDueDate, iAllowInstallment, setIAllowInstallment, iNotes, setINotes, openPayModal, handlePayProofFile, handlePaySubmit, openWhatsAppModal, openWhatsAppReceiptModal, handlePrintReceipt, handleSendReceiptWa, openDiscountModal, handleApplyDiscount, handleCopyWa, handleMarkWaSent, handleAddInvoice, refundCatId, setRefundCatId, refundAmount, setRefundAmount, refundMethod, setRefundMethod, refundFundSourceId, setRefundFundSourceId, refundNotes, setRefundNotes, refundError, setRefundError, refundSubmitting, refundCredit, handleRefundSubmit, handleRefundStart };
 }

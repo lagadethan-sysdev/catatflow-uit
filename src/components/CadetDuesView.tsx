@@ -238,6 +238,7 @@ export function CadetDuesView() {
     setPayProofReason,
     payProofUploading,
     payError,
+    paySubmitting,
     payReceiptReady,
     multiOpen,
     setMultiOpen,
@@ -1362,6 +1363,7 @@ export function CadetDuesView() {
           proofReason={payProofReason}
           onProofReasonChange={setPayProofReason}
           proofUploading={payProofUploading}
+          submitting={paySubmitting}
           onSubmit={handlePaySubmit}
           onProofFileChange={handlePayProofFile}
           onPrintReceipt={handlePrintReceipt}

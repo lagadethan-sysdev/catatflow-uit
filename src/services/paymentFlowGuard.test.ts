@@ -93,3 +93,14 @@ test('multi & refund: kunci idempotensi dibuat saat dialog dibuka, bukan per sub
   );
   assert.match(context, /finalNewBalance = result\.newBalance/, 'refund wajib mengembalikan saldo dari hasil transaksi');
 });
+
+test('cicilan: tombol Simpan wajib disabled selama submit berjalan (klik panik)', () => {
+  // Tanpa state submitting, klik kedua saat permintaan menggantung (jaringan
+  // putus) menjadi percobaan nyata kedua; replay menangkapnya hanya bila
+  // dialog tidak ditutup-buka. Multi/refund sudah punya pola ini.
+  assert.match(component, /const \[paySubmitting, setPaySubmitting\] = useState\(false\)/, 'state submitting cicilan wajib ada.');
+  assert.match(component, /setPaySubmitting\(true\)/, 'submit cicilan wajib mengunci tombol.');
+  assert.match(component, /finally \{\s*\n\s*setPaySubmitting\(false\)/, 'kunci wajib dilepas di finally.');
+  const modal = readFileSync(`${root}/src/components/CadetDuesInstallmentModal.tsx`, 'utf8');
+  assert.match(modal, /disabled=\{submitting \|\| proofUploading\}/, 'tombol Simpan cicilan wajib disabled selama submit.');
+});

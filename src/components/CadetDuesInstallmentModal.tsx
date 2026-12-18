@@ -58,6 +58,7 @@ type Props = {
   proofReason: string;
   onProofReasonChange: (reason: string) => void;
   proofUploading: boolean;
+  submitting: boolean;
   onSubmit: (e: FormEvent) => void;
   onProofFileChange: (e: ChangeEvent<HTMLInputElement>) => void;
   onPrintReceipt: (receipt: PaymentReceipt) => void;
@@ -89,6 +90,7 @@ export function CadetDuesInstallmentModal({
   proofReason,
   onProofReasonChange,
   proofUploading,
+  submitting,
   onSubmit,
   onProofFileChange,
   onPrintReceipt,
@@ -357,16 +359,17 @@ export function CadetDuesInstallmentModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg"
+                disabled={submitting}
+                className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg disabled:opacity-60"
               >
                 Batal
               </button>
               <button
                 type="submit"
-                disabled={proofUploading}
+                disabled={submitting || proofUploading}
                 className="px-4 py-2 text-xs font-semibold text-white bg-[#0B1F3A] hover:bg-[#142F54] rounded-lg disabled:opacity-60"
               >
-                Simpan Pembayaran
+                {submitting ? 'Menyimpan…' : 'Simpan Pembayaran'}
               </button>
             </div>
           </form>

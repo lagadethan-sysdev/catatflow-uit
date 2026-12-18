@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | Dokumen keadaan saat ini (as-is), diselaraskan dengan kode per 2026-12-16 |
-| Versi aplikasi acuan | Live stamp `6cff2e3-1857420861495` (diverifikasi 2026-12-17; https://sikeu-maritim-kupang.web.app) |
+| Versi aplikasi acuan | Live stamp `6cff2e3-1867420861495` (diverifikasi 2026-12-17; https://sikeu-maritim-kupang.web.app) |
 | Dokumen pendamping | `KONTEKS.md` (arsitektur & invarian), `HANDOFF.md` (arsip sesi), `PROGRES.md` (status hidup), `security_spec.md` (invarian keamanan), `README.md` (menjalankan) |
 
 ## 1. Ringkasan
@@ -194,8 +194,8 @@ Detail invarian per koleksi: `security_spec.md`.
   seed demo dimuat lazy di luar chunk utama.
 - **Ketersediaan data**: cache persisten Firestore dibersihkan saat logout
   (mengurangi kebocoran antar-sesi di perangkat bersama).
-- **Verifikasi rilis**: lint (tsc + ESLint), 185 test unit/guard, 125 skenario
-  emulator rules, 44 passed + 4 skipped Playwright, build dengan stamp versi dari HEAD —
+- **Verifikasi rilis**: lint (tsc + ESLint), 186 test unit/guard, 125 skenario
+  emulator rules, 47 passed + 4 skipped Playwright, build dengan stamp versi dari HEAD —
   semuanya wajib hijau sebelum klaim selesai; deploy hanya dengan izin eksplisit.
 - **Bahasa antarmuka**: Bahasa Indonesia, sentence case.
 

@@ -56,6 +56,36 @@ test('bayar iuran sebagian menurunkan sisa tagihan dan total tunggakan', async (
   expect(await tunggakanDashboard(page)).toBe(tunggakanAwal - bayar);
 });
 
+test('jaringan putus saat Bayar: tombol terkunci, setelah online pembayaran tercatat sekali', async ({ page, context }) => {
+  await masukModePratinjau(page);
+  const tunggakanAwal = await tunggakanDashboard(page);
+  await bukaIuran(page);
+  await tampak(page.getByRole('button', { name: TOMBOL_BAYAR })).click();
+
+  const dialog = page.getByRole('dialog');
+  const sisaAwal = bacaSisa(await dialog.getByText(/Tagihan Bersih:/).innerText());
+  const bayar = Math.floor(sisaAwal / 2);
+  await dialog.getByLabel(/Nominal Pembayaran/).fill(String(bayar));
+  await tandaiTanpaBukti(dialog);
+
+  // Putuskan jaringan PERSIS sebelum menekan Bayar. Di mode demo submit
+  // selesai sinkron, jadi yang dikunci di sini adalah hasilnya: klik kedua
+  // (panik) tidak boleh menjadi pembayaran kedua.
+  await context.setOffline(true);
+  const tombolSimpan = dialog.getByRole('button', { name: 'Simpan Pembayaran' });
+  await tombolSimpan.click();
+  await context.setOffline(false);
+  const klikLagi = dialog.getByRole('button', { name: 'Simpan Pembayaran' });
+  if (await klikLagi.isVisible().catch(() => false)) {
+    await klikLagi.click();
+  }
+  await expect(dialog.getByText('Pembayaran Berhasil Dicatat')).toBeVisible({ timeout: 20_000 });
+  await dialog.getByRole('button', { name: 'Selesai' }).click();
+
+  await bukaBagian(page, /^Dashboard/);
+  expect(await tunggakanDashboard(page)).toBe(tunggakanAwal - bayar);
+});
+
 test('nominal melebihi sisa tagihan ditolak tanpa mengubah status', async ({ page }) => {
   await masukModePratinjau(page);
   await bukaIuran(page);

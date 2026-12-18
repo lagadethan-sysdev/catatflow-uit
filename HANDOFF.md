@@ -1,6 +1,6 @@
 # HANDOFF — SiKeu Maritim (audit-catatflow)
 
-Terakhir diperbarui: 2026-12-17 (sinkronisasi 185 unit, 38+4 Playwright, 125 emulator, stamp live `6cff2e3`); sebelumnya sesi guard + UI (fix review ulang #2 + #3 di `1d8dadb`,
+Terakhir diperbarui: 2026-12-17 (sinkronisasi 186 unit, 38+4 Playwright, 125 emulator, stamp live `6cff2e3`); sebelumnya sesi guard + UI (fix review ulang #2 + #3 di `1d8dadb`,
 guard `mutationFlowGuard`, evidence rules di `AGENTS.md`, slider tab arus kas
 + label "Laporan Tahun Ajaran" tanpa kurung di `e92bbc6`) — **sudah
 ter-deploy live** (lihat Status rilis). Sesi master data sesudahnya menambah
@@ -13,7 +13,7 @@ dari tulisan) ter-deploy hosting di `4f06122`.
 ## Status rilis
 
 - **Live**: `https://sikeu-maritim-kupang.web.app` — stamp
-  `6cff2e3-1857420861495` (terverifikasi dari `/version.json` produksi pada
+  `6cff2e3-1867420861495` (terverifikasi dari `/version.json` produksi pada
   2026-12-17; deploy terakhir membawa header bersih tanpa breadcrumb kecil).
   Stamp menunjuk **commit kode yang ter-deploy**; commit docs setelahnya
   (termasuk dokumen ini) memang membuat HEAD != stamp live dan tidak perlu deploy.
@@ -121,8 +121,8 @@ dari tulisan) ter-deploy hosting di `4f06122`.
 
 ```bash
 npm run lint                 # tsc --noEmit + eslint
-npm test                     # 185 unit (185 pass, 0 fail; dijalankan 2026-12-17, tsx --test) — termasuk guard regressionClassGuard, mutationFlowGuard, effectiveMajorNames, cadetImport
-npx playwright test          # 44 passed + 4 skipped (dijalankan 2026-12-17)
+npm test                     # 186 unit (186 pass, 0 fail; dijalankan 2026-12-17, tsx --test) — termasuk guard regressionClassGuard, mutationFlowGuard, effectiveMajorNames, cadetImport
+npx playwright test          # 47 passed + 4 skipped (dijalankan 2026-12-17)
 npm run build                # bundle check + stamp versi
 npm run test:rules:emulator  # 125 (butuh Java 21:
   # /c/Program Files/Eclipse Adoptium/jdk-21.0.13.10002-hotspot/bin/java)
