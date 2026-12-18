@@ -116,8 +116,8 @@ export function usePaymentMutations({
         return { ok: false, error: calc.error };
       }
       // Periode invoice tertutup: rules hanya membuka jalur bendahara
-      // (Model B pelunasan tunggakan). Staf ditolak di sini dengan pesan
-      // jelas, bukan error permission mentah; demo berperilaku sama.
+      // (Model B pelunasan tunggakan). Peran lain ditolak di sini dengan
+      // pesan jelas, bukan error permission mentah; demo berperilaku sama.
       if (isMonthClosed(inv.periodMonth) && currentUser.role !== 'bendahara') {
         const err = `Periode ${inv.periodMonth} sudah ditutup buku. Pembayaran iuran periode tertutup hanya oleh Bendahara Sekolah.`;
         notifyError(err);
@@ -470,8 +470,8 @@ export function usePaymentMutations({
         return { ok: false, error: plan.error };
       }
       // Invoice periode tertutup hanya boleh dilunasi bendahara (Model B);
-      // rencana multi staf yang menyentuh periode tertutup ditolak di sini
-      // daripada gagal mentah di rules. Demo berperilaku sama.
+      // rencana multi non-bendahara yang menyentuh periode tertutup ditolak
+      // di sini daripada gagal mentah di rules. Demo berperilaku sama.
       if (currentUser.role !== 'bendahara') {
         const closedAlloc = plan.allocations.find((a) => isMonthClosed(a.periodMonth));
         if (closedAlloc) {

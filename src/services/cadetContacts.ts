@@ -5,7 +5,7 @@ import { SCHOOL_ID } from '../types/finance';
  *
  * Nama wali murid tidak disimpan di dokumen `cadets`. Nomor WA hidup di
  * koleksi `cadetContacts/{cadetId}` yang aturan Firestore-nya hanya mengizinkan
- * Admin/Bendahara/Staf membaca, sedangkan `auditor` ditolak.
+ * Admin/Bendahara membaca, sedangkan `auditor` ditolak.
  *
  * Enkripsi sisi klien sengaja dihapus (temuan K-5): kunci AES yang disimpan di
  * `VITE_CADET_CONTACT_KEY` ikut ter-bundle ke browser siapa pun, jadi ia tidak

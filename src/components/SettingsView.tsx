@@ -392,7 +392,7 @@ export function SettingsView() {
                   {pendingInvites.length === 0 && (
                     <tr>
                       <td colSpan={5} className="py-5 text-center text-xs text-slate-500">
-                        Belum ada akun pra-registrasi yang menunggu login. Klik &ldquo;Buat Akun Baru&rdquo; untuk mendaftarkan Bendahara, Staf TU, atau Auditor.
+                        Belum ada akun pra-registrasi yang menunggu login. Klik &ldquo;Buat Akun Baru&rdquo; untuk mendaftarkan Bendahara atau Auditor.
                       </td>
                     </tr>
                   )}

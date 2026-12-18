@@ -265,7 +265,7 @@ service cloud.firestore {
 
     // Kontak wali murid — dokumen terpisah dari `/cadets` (temuan K-2).
     // Nomor disimpan sebagai digit plaintext; perlindungannya adalah aturan
-    // baca koleksi (Admin/Bendahara/Staf), bukan kripto klien — kunci yang
+    // baca koleksi (Admin/Bendahara), bukan kripto klien — kunci yang
     // ter-bundle tidak bisa dianggap sekret (temuan K-5).
     function isValidCadetContact(data) {
       return data.keys().hasAll(['phone', 'schoolId', 'updatedBy', 'updatedAt']) &&
@@ -818,7 +818,7 @@ service cloud.firestore {
     // query koleksi.
     match /cadetContacts/{cadetId} {
       allow get: if isValidId(cadetId) && isOperationalActor() && isSameSchool(resource.data);
-      // S7: hanya admin yang boleh memanen seluruh koleksi. Bendahara/staf
+      // S7: hanya admin yang boleh memanen seluruh koleksi. Bendahara
       // mengambil nomor per taruna lewat `get` saat diperlukan (WA reminder),
       // sehingga daftar massal tidak bisa diunduh dengan satu query.
       allow list: if isAdmin() && isSameSchool(resource.data);
@@ -839,7 +839,7 @@ service cloud.firestore {
       allow delete: if isValidId(cadetId) && isAdmin();
     }
 
-    // 6. Cadet Invoices & Installments (Bendahara creates/manages/discounts; Bendahara & Staf record payments & WA)
+    // 6. Cadet Invoices & Installments (Bendahara creates/manages/discounts & records payments)
     match /invoices/{invoiceId} {
       allow get: if isValidId(invoiceId) && isAuthorizedStaff();
       allow list: if isAuthorizedStaff() && isSameSchool(resource.data);
@@ -961,16 +961,14 @@ service cloud.firestore {
         isValidProofFile(incoming()) &&
         incoming().uploadedBy == request.auth.uid &&
         incoming().createdAt == request.time &&
-        // Cegah tanam-bukti: staf tidak boleh membuat proofFiles untuk
-        // transaksi yang sudah ada (bendahara yang melampirkan belakangan
-        // akan permanen ditolak sebagai non-pengunggah). Transaksi dalam
-        // batch yang sama belum terlihat exists(), jadi pembuatan se-batch
-        // kas+bukti tetap lolos. Dua get() di sini menembus batas 1000
-        // ekspresi rules pada batch staf — cukup satu exists() (bendahara
-        // selalu lolos; staf melampirkan hanya se-batch dengan kasnya).
-        // CATATAN: batch kas+bukti staf sendiri sudah menembus batas 1000
-        // ekspresi di rules lama (terbukti di emulator pada rules HEAD);
-        // itu bug laten terpisah soal ekonomi ekspresi validator kas.
+        // Cegah tanam-bukti: pembuatan proofFiles untuk transaksi yang
+        // SUDAH ada hanya oleh bendahara (bendahara yang melampirkan
+        // belakangan akan permanen ditolak sebagai non-pengunggah bila
+        // orang lain menanam bukti duluan). Transaksi dalam batch yang
+        // sama belum terlihat exists(), jadi pembuatan se-batch kas+bukti
+        // tetap lolos lewat cabang kedua. Satu exists() saja di sini:
+        // dua get() tambahan menembus batas 1000 ekspresi rules pada
+        // batch tersebut (terbukti di emulator pada rules lama).
         (isBendahara() ||
           !exists(/databases/$(database)/documents/cashflows/$(fileId)));
 
@@ -1133,8 +1131,8 @@ service cloud.firestore {
     }
 
     // TEMUAN T-3: `isValidAuditLog` hanya memeriksa bahwa `actorRole` termasuk
-    // salah satu dari empat peran, bukan bahwa peran itu milik penulisnya.
-    // Seorang `staf` bisa menulis "actorRole: 'admin'". Identitas jejak audit
+    // salah satu dari tiga peran, bukan bahwa peran itu milik penulisnya.
+    // Pengguna bisa menulis "actorRole: 'admin'". Identitas jejak audit
     // sekarang diambil dari dokumen profil/token, bukan dari payload klien.
     function auditActorMatchesProfile(profile) {
       return incoming().actorRole == profile.role &&
@@ -1147,7 +1145,7 @@ service cloud.firestore {
         : (hasStaffProfile() && auditActorMatchesProfile(getStaffData()));
     }
 
-    // 12. Immutable Internal Audit Logs (Created by Admin, Bendahara, or Staf; never modified or deleted)
+    // 12. Immutable Internal Audit Logs (Created by Admin or Bendahara; never modified or deleted)
     match /auditLogs/{logId} {
       allow get: if isValidId(logId) && isAuthorizedStaff();
       allow list: if isAuthorizedStaff() && isSameSchool(resource.data);
