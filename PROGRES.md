@@ -7,9 +7,9 @@ kode/`git status`, percaya kode lalu perbaiki dokumen ini pada slice yang sama.
 
 ## Snapshot (2026-12-18, hotfix batas limit query)
 
-- Git: HEAD `eedd6ab` (saran #1/#5 + #3/#4 yang tertunda) + commit docs snapshot ini; **sudah pernah push** — `main` sinkron dengan `origin/main` setelah push berikut pada slice ini. Working tree bersih setelah commit docs ini (`graphify-out/` di-.gitignore).
-- Live: stamp `eedd6ab-1797574368973` (terverifikasi dari `/version.json` produksi; hosting-only untuk slice ini — rules/indeks tidak berubah). Commit docs setelahnya memang membuat HEAD != stamp live — disengaja, ikuti konvensi HANDOFF.
-- Verifikasi sesi ini (setelah edit terakhir): `npm run lint` exit 0; `npm test` **184 pass, 0 fail**; `npm run test:rules:emulator` **125 pass, 0 fail**; `npm run build` exit 0, 41 chunk JS ≤ 1100 KiB; e2e terarah sebelumnya tetap berlaku pada kode induk.
+- Git: HEAD `9b15d9f` (guard dana periode tertutup dari server) + commit docs snapshot ini; **sudah pernah push** — `main` sinkron dengan `origin/main` setelah push berikut pada slice ini. Working tree bersih setelah commit docs ini (`graphify-out/` di-.gitignore).
+- Live: stamp `9b15d9f-1797574654350` (terverifikasi dari `/version.json` produksi; hosting-only untuk slice ini — rules/indeks tidak berubah). Commit docs setelahnya memang membuat HEAD != stamp live — disengaja, ikuti konvensi HANDOFF.
+- Verifikasi sesi ini (setelah edit terakhir): `npm run lint` exit 0; `npm test` **185 pass, 0 fail**; `npm run test:rules:emulator` **125 pass, 0 fail**; `npm run build` exit 0, 41 chunk JS ≤ 1100 KiB; e2e terarah sebelumnya tetap berlaku pada kode induk.
 
 ## Sedang berjalan
 
