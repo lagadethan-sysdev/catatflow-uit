@@ -16,6 +16,7 @@ export default defineConfig(() => {
           // cache chunk besar (firebase/react jarang berubah; chunk utama
           // aplikasi jauh lebih kecil dan lebih sering berganti hash).
           manualChunks(id) {
+            if (id.includes('node_modules/@firebase/firestore') || id.includes('node_modules/firebase/firestore')) return 'vendorFirestore';
             if (id.includes('node_modules/firebase') || id.includes('node_modules/@firebase')) return 'vendorFirebase';
             if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/') || id.includes('node_modules/scheduler/')) return 'vendorReact';
             return undefined;

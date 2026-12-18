@@ -28,6 +28,7 @@ lalu perbaiki dokumen ini pada slice yang sama.
 - HEAD saat dokumen ini ditulis/diperbarui: adalah commit kode terakhir + commit docs ini (sengaja tanpa hash persis agar tidak basi oleh commit-nya sendiri).
 - Live saat itu: adalah stempel `/version.json` produksi pada saat commit kode terakhir ter-deploy (baca langsung dari URL live, jangan percaya catatan ini).
 - Working tree saat itu: bersih kecuali perubahan yang tercatat di barisnya masing-masing di bawah.
+- Catatan biaya graphify: `graphify-out/cost.json` mencatat 0 token karena usage subagent ekstraksi semantik tidak pernah ditulis balik ke chunk JSON (placeholder 0). Angkanya tidak pernah terukur — jangan mengutipnya sebagai bukti biaya; perbaikannya adalah mencatat token dari hasil Agent tool pada run berikutnya, bukan mengisi angka karangan.
 
 ## Saran aktif
 

@@ -5,17 +5,19 @@ setiap slice sebelum laporan final. Isi wajib: snapshot git, yang sedang
 berjalan, yang selesai, antrean, keputusan. Bila dokumen bertentangan dengan
 kode/`git status`, percaya kode lalu perbaiki dokumen ini pada slice yang sama.
 
-## Snapshot (2026-12-18, hotfix batas limit query)
+## Snapshot (2026-12-18, nice-to-have #9/#10/#11)
 
-- Git: HEAD `dcb9439` (gabung tab ledger) + commit docs snapshot ini; **sudah pernah push** — `main` sinkron dengan `origin/main` setelah push berikut pada slice ini. Working tree bersih setelah commit docs ini (`graphify-out/` di-.gitignore).
-- Live: stamp `dcb9439-1797575011717` (terverifikasi dari `/version.json` produksi; hosting-only untuk slice ini — rules/indeks tidak berubah). Commit docs setelahnya memang membuat HEAD != stamp live — disengaja, ikuti konvensi HANDOFF.
-- Verifikasi sesi ini (setelah edit terakhir): `npm run lint` exit 0; `npm test` **185 pass, 0 fail**; `npm run test:rules:emulator` **125 pass, 0 fail**; `npm run build` exit 0, 41 chunk JS ≤ 1100 KiB; e2e terarah layout-overflow + cashflow-tabs lolos (3 passed).
+- Git: HEAD adalah commit kode terakhir + commit docs snapshot ini (sengaja tanpa hash persis agar snapshot tidak basi oleh commit-nya sendiri); **sudah pernah push** — `main` sinkron dengan `origin/main` setelah push berikut pada slice ini. Working tree bersih setelah commit docs ini (`graphify-out/` di-.gitignore).
+- Live: adalah stempel `/version.json` produksi pada saat commit kode terakhir ter-deploy (baca langsung dari URL live, jangan percaya catatan ini di slice berikutnya). Commit docs setelahnya memang membuat HEAD != stamp live — disengaja, ikuti konvensi HANDOFF.
+- Verifikasi sesi ini (setelah edit terakhir): `npm run lint` exit 0; `npm test` **185 pass, 0 fail**; `npm run test:rules:emulator` **125 pass, 0 fail**; `npm run build` exit 0, 42 chunk JS ≤ 1100 KiB (vendorFirebase kini 162 KiB terpisah dari vendorFirestore 503 KiB); e2e terarah layout-overflow + cashflow-tabs lolos pada kode induk.
 
 ## Sedang berjalan
 
 Tidak ada. Seluruh slice perbaikan (guard a–e, #8–#10, seam `dateFormat`, Tier 1, hapus staf, Should-fix #7/#9/#10/#11/#12, dan perbaikan lengkap temuan audit ulang) ter-commit di `e59a4fc` dan ter-deploy berurutan (indeks → rules → hosting; terverifikasi dari `/version.json`). Berikutnya antrean #1 (seed produksi).
 
 ## Selesai (terbaru dulu)
+
+- Nice-to-have #9/#10/#11 audit terakhir (permintaan pengguna): (#9) `manualChunks` kini memisah `vendorFirestore` (503 KiB) dari `vendorFirebase` (auth/app-check, 665→162 KiB) — hash vendorReact tidak berubah antar-build. (#10) `graphify-out/cost.json` dihapus: isinya mencatat 0 token padahal dua subagent ekstraksi semantik benar-benar membaca 13 file — angka 0 yang salah lebih buruk daripada tidak ada; SARAN.md kini mencatat sebabnya (usage tidak pernah ditulis balik ke chunk) dan melarang mengutipnya. (#11) snapshot PROGRES ditulis ulang tanpa hash HEAD/stempel live persis (pola yang sama dengan header SARAN.md) agar tidak basi oleh commit-nya sendiri; pembaca diarahkan membaca `/version.json` live dan `git log` langsung. Belum di-commit dan belum di-deploy pada saat catatan ini ditulis (commit/deploy/push menyusul dalam slice yang sama).
 
 - Nice-to-have #8 audit (permintaan pengguna): tab BKU dan Buku Pembantu Bank digabung menjadi satu komponen berparameter `CashflowLedgerTab` (varian `bku`/`bank`): label kartu/kolom/footer, aksen, judul, fallback nama dana, teks kosong, dan ambang tabel (BKU `min-[1400px]`, Bank `xl`) kini dari satu peta label; kedua file lama dihapus (−150 baris neto). Tidak ada perubahan output — e2e layout + cashflow-tabs lolos pada kode gabungan. Belum di-commit dan belum di-deploy pada saat catatan ini ditulis (commit/deploy/push menyusul dalam slice yang sama).
 
