@@ -699,11 +699,27 @@ export function useMasterDataMutations({
         notifyError(`Sumber dana "${name}" sudah terdaftar.`);
         return false;
       }
+      // Ganti kind memindahkan SELURUH histori dana antar klasifikasi
+      // (kas tunai ↔ rekening bank) — pada periode yang sudah ditutup itu
+      // menulis ulang angka yang sudah ditandatangani. Tolak bila dana ini
+      // punya transaksi di periode tertutup; perubahan nama/keterangan
+      // lain tetap boleh.
+      if (input.kind !== target.kind) {
+        const closedTx = cashflows.find((tx) => tx.fundSourceId === fundId && isMonthClosed(tx.periodMonth));
+        if (closedTx) {
+          notifyError(
+            `Jenis sumber dana "${target.name}" tidak dapat diubah: sudah ada transaksi pada periode tertutup (${closedTx.periodMonth}). Buat sumber dana baru untuk klasifikasi berbeda.`
+          );
+          return false;
+        }
+      }
 
+      const kindChangeText =
+        input.kind !== target.kind ? ` (jenis ${target.kind} menjadi ${input.kind})` : '';
       const summaryText =
         name.toLowerCase() === target.name.toLowerCase()
-          ? `Mengubah keterangan sumber dana ${target.name}`
-          : `Mengubah nama sumber dana ${target.name} menjadi ${name}`;
+          ? `Mengubah keterangan sumber dana ${target.name}${kindChangeText}`
+          : `Mengubah nama sumber dana ${target.name} menjadi ${name}${kindChangeText}`;
       const safeSummary = summaryText.slice(0, 300);
 
       const auditSpec: MasterAuditSpec = {
@@ -752,7 +768,7 @@ export function useMasterDataMutations({
       notify(`Sumber dana "${target.name}" berhasil diperbarui.`);
       return true;
     },
-    [currentUser, fundSources, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
+    [currentUser, fundSources, cashflows, isMonthClosed, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
   const updateFundSourceOpeningBalance = useCallback(

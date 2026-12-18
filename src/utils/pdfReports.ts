@@ -853,6 +853,35 @@ export async function exportClearanceCertificatePDF(
   doc.save(`Surat_Kelayakan_${purpose.replace(/\s+/g, '_')}_${cadet.nisn}.pdf`);
 }
 
+/** Baris tabel buku bank laporan rekonsiliasi (murni, untuk diuji). */
+export function buildBankBookRows(bookTxs: Cashflow[]): string[][] {
+  return bookTxs.length > 0
+    ? bookTxs.map((tx) => [
+        formatDateID(tx.date),
+        tx.referenceNo,
+        `${tx.categoryName} — ${tx.description}`,
+        tx.proofStatus === 'ada_bukti' ? 'Ada Bukti' : 'TANPA BUKTI',
+        tx.bankReconciled ? `Cocok (${tx.bankStatementRef || 'Terverifikasi'})` : 'Belum Cocok',
+        tx.type === 'pemasukan' ? formatIDR(tx.amount) : '-',
+        tx.type === 'pengeluaran' ? formatIDR(tx.amount) : '-',
+      ])
+    : [['-', '-', 'Tidak ada mutasi buku bank pada periode ini', '-', '-', '-', '-']];
+}
+
+/** Baris tabel rekening koran laporan rekonsiliasi (murni, untuk diuji). */
+export function buildBankStatementRows(statements: BankStatementMutation[]): string[][] {
+  return statements.length > 0
+    ? statements.map((st) => [
+        formatDateID(st.date),
+        st.statementRef,
+        st.fundSourceName,
+        st.description,
+        st.matchedCashflowId ? 'Sudah Cocok Buku' : 'Belum Tercatat di Buku',
+        `${st.type === 'pemasukan' ? '+' : '-'}${formatIDR(st.amount)}`,
+      ])
+    : [['-', '-', '-', 'Belum ada baris mutasi rekening koran diinput', '-', '-']];
+}
+
 export async function exportWeeklyBankReconciliationPDF(
   periodMonth: string,
   bankLabel: string,
@@ -903,18 +932,7 @@ export async function exportWeeklyBankReconciliationPDF(
     headStyles: { fillColor: [15, 61, 115], textColor: 255, fontSize: 8 },
     bodyStyles: { fontSize: 7.5 },
     head: [['Tanggal', 'No. Bukti', 'Uraian Buku Bank', 'Bukti Transfer', 'Status Rekonsiliasi', 'Masuk', 'Keluar']],
-    body:
-      bookTxs.length > 0
-        ? bookTxs.map((tx) => [
-            formatDateID(tx.date),
-            tx.referenceNo,
-            `${tx.categoryName} — ${tx.description}`,
-            tx.proofStatus === 'ada_bukti' ? 'Ada Bukti' : 'TANPA BUKTI',
-            tx.bankReconciled ? `Cocok (${tx.bankStatementRef || 'Terverifikasi'})` : 'Belum Cocok',
-            tx.type === 'pemasukan' ? formatIDR(tx.amount) : '-',
-            tx.type === 'pengeluaran' ? formatIDR(tx.amount) : '-',
-          ])
-        : [['-', '-', 'Tidak ada mutasi buku bank pada periode ini', '-', '-', '-', '-']],
+    body: buildBankBookRows(bookTxs),
     columnStyles: {
       5: { halign: 'right' },
       6: { halign: 'right' },
@@ -928,17 +946,7 @@ export async function exportWeeklyBankReconciliationPDF(
     headStyles: { fillColor: [11, 31, 58], textColor: 255, fontSize: 8 },
     bodyStyles: { fontSize: 7.5 },
     head: [['Tanggal Rek. Koran', 'No. Ref Bank', 'Rekening', 'Uraian Rekening Koran', 'Status Pencocokan', 'Nominal']],
-    body:
-      statements.length > 0
-        ? statements.map((st) => [
-            formatDateID(st.date),
-            st.statementRef,
-            st.fundSourceName,
-            st.description,
-            st.matchedCashflowId ? 'Sudah Cocok Buku' : 'Belum Tercatat di Buku',
-            `${st.type === 'pemasukan' ? '+' : '-'}${formatIDR(st.amount)}`,
-          ])
-        : [['-', '-', '-', 'Belum ada baris mutasi rekening koran diinput', '-', '-']],
+    body: buildBankStatementRows(statements),
     columnStyles: {
       5: { halign: 'right', fontStyle: 'bold' },
     },

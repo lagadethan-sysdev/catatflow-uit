@@ -43,7 +43,7 @@ Gunakan `localhost`, bukan `127.0.0.1` atau alamat IP WiFi, karena domain yang d
 | `npm run dev` | Menjalankan Vite dev server di port 3000 |
 | `npm run build` | Membuat bundle produksi di `dist/` |
 | `npm run lint` | `tsc --noEmit` (strict) + ESLint untuk `src` dan `firestore.rules` |
-| `npm test` | 181 test unit/guard dengan `node:test` + `tsx` |
+| `npm test` | 183 test unit/guard dengan `node:test` + `tsx` |
 | `npm run test:rules` | ESLint khusus `firestore.rules` |
 | `npm run test:e2e` | Playwright (44 passed + 4 skipped bawaan) |
 | `npm run test:rules:emulator` | 125 skenario Firestore Emulator (butuh Java 21) |
