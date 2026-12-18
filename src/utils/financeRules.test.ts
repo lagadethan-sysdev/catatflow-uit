@@ -1447,7 +1447,7 @@ test('buildDataWindowState menandai total keuangan sebagai tidak lengkap hanya b
   assert.equal(LISTENER_WINDOW.cadets.limit, 1000);
   assert.equal(LISTENER_WINDOW.cadetContacts.limit, 1000);
   assert.equal(PAGE_STEP, 1000);
-  assert.equal(MAX_WINDOW_SIZE, 50000);
+  assert.equal(MAX_WINDOW_SIZE, 9999); // batas keras server 10.000 dikurangi sentinel +1
   assert.equal(
     Math.min(initialWindowLimits().cadets + PAGE_STEP, MAX_WINDOW_SIZE),
     2000,

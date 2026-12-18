@@ -69,7 +69,7 @@ Mode **pratinjau/demo** berjalan lokal (`localStorage`, seed dari
 
 | Alat | Cakupan |
 |---|---|
-| `node:test` via `tsx`, dijalankan `npm test` | 180 unit + guard. Termasuk property-based dengan **fast-check** 4.11 di `financeRules.property.test.ts`. Guard test membaca sumber (AST/teks) mengunci pola aliran mutasi, counter, audit, App Check, penolakan contra beralokasi/refund/panjar, format id closing, kunci idempotensi per sesi dialog, serta pemindai kelas bug seluruh `src/` (`regressionClassGuard`: chunk batch, persist demo, kode setelah handler `never`, dan cek `isMonthClosed` di hook payment/invoice/proof-bank) |
+| `node:test` via `tsx`, dijalankan `npm test` | 181 unit + guard. Termasuk property-based dengan **fast-check** 4.11 di `financeRules.property.test.ts`. Guard test membaca sumber (AST/teks) mengunci pola aliran mutasi, counter, audit, App Check, penolakan contra beralokasi/refund/panjar, format id closing, kunci idempotensi per sesi dialog, serta pemindai kelas bug seluruh `src/` (`regressionClassGuard`: chunk batch, persist demo, kode setelah handler `never`, dan cek `isMonthClosed` di hook payment/invoice/proof-bank) |
 | `@firebase/rules-unit-testing` 6.0 + Firestore Emulator | 125 skenario rules (`src/firestore/rulesEmulator.test.ts`), termasuk 12 payload “Dirty Dozen” `security_spec.md` §2. Jalan lewat `emulators:exec` (butuh Java 21) |
 | Playwright 1.65 (Chromium) | 44 passed + 4 skipped. Tiga proyek viewport: desktop-1280, desktop-1024, mobile-390 (Pixel 5). `webServer` Playwright menjalankan build penuh + `vite preview` — yang diuji bundel produksi |
 | ESLint 10 + `typescript-eslint` 8.74 + `@firebase/eslint-plugin-security-rules` | `npm run lint` = `tsc --noEmit` (strict) + ESLint untuk `src` **dan** `firestore.rules` |

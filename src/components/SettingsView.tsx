@@ -294,14 +294,14 @@ export function SettingsView() {
 
   return (
     <div className="space-y-8">
-      {/* Staff Account Creation & RBAC Management (Primary Admin Duty) */}
+      {/* Akun Pengguna & Peran (Primary Admin Duty) */}
       <section className="bg-white border border-slate-200 rounded-xl p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-200">
           <div className="flex items-start gap-3">
             <Shield className="w-5 h-5 text-[#0F3D73] shrink-0 mt-0.5" aria-hidden="true" />
             <div>
               <h2 className="text-base font-bold text-slate-900">
-                Manajemen Akun Pengguna & Peran (RBAC)
+                Akun Pengguna & Peran
               </h2>
             </div>
           </div>

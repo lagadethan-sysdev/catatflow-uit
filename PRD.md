@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | Dokumen keadaan saat ini (as-is), diselaraskan dengan kode per 2026-12-16 |
-| Versi aplikasi acuan | Live stamp `6cff2e3-1807420861495` (diverifikasi 2026-12-17; https://sikeu-maritim-kupang.web.app) |
+| Versi aplikasi acuan | Live stamp `6cff2e3-1817420861495` (diverifikasi 2026-12-17; https://sikeu-maritim-kupang.web.app) |
 | Dokumen pendamping | `KONTEKS.md` (arsitektur & invarian), `HANDOFF.md` (arsip sesi), `PROGRES.md` (status hidup), `security_spec.md` (invarian keamanan), `README.md` (menjalankan) |
 
 ## 1. Ringkasan
@@ -185,14 +185,14 @@ Detail invarian per koleksi: `security_spec.md`.
 ## 8. Kebutuhan non-fungsional
 
 - **Skala**: satu sekolah, staf sedikit, taruna orde ratusan. Listener memakai
-  jendela (`LISTENER_WINDOW`, mis. taruna 1.000, kas 10.000, tagihan 12.000) dengan indikator
+  jendela (`LISTENER_WINDOW`, mis. taruna 1.000, kas/tagihan efektif 9.999 — batas keras server 10.000 termasuk sentinel +1) dengan indikator
   “terpotong” dan tombol memuat semua — total keuangan saat data terpotong
   harus dibaca sebagai parsial, bukan total pasti.
 - **Performa**: bundle produksi per chunk ≤ 1.100 KiB (cek otomatis saat build);
   seed demo dimuat lazy di luar chunk utama.
 - **Ketersediaan data**: cache persisten Firestore dibersihkan saat logout
   (mengurangi kebocoran antar-sesi di perangkat bersama).
-- **Verifikasi rilis**: lint (tsc + ESLint), 180 test unit/guard, 125 skenario
+- **Verifikasi rilis**: lint (tsc + ESLint), 181 test unit/guard, 125 skenario
   emulator rules, 44 passed + 4 skipped Playwright, build dengan stamp versi dari HEAD —
   semuanya wajib hijau sebelum klaim selesai; deploy hanya dengan izin eksplisit.
 - **Bahasa antarmuka**: Bahasa Indonesia, sentence case.

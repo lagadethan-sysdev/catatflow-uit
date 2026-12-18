@@ -81,6 +81,11 @@ auditLogs, clearances, counters, meta, proofFiles`.
    batch seed awal itu, sedangkan update/delete tetap bendahara (admin hanya
    penyesuaian saldo awal). Alokasi titipan untuk invoice yang lahir di batch yang sama
    dikecualikan dari cek `exists(invoice)` hanya untuk bendahara + `source: 'titipan'`.
+11. **Batas limit query 10.000**: nilai `limit` Firestore maks 10.000 dan listener selalu
+    meminta jendela+1 (sentinel), jadi jendela efektif ter-clamp di 9.999
+    (`MAX_WINDOW_SIZE`) di semua titik query — melebihinya membuat listener gagal total
+    di setiap login. Jendela config 10.000/12.000 adalah target tampilan; clamp yang
+    menegakkannya (dikunci `regressionClassGuard` kelas 6).
 
 ## Perintah verifikasi
 

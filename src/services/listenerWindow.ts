@@ -29,6 +29,10 @@ export const LISTENER_WINDOW: Record<string, ListenerWindowConfig> = {
   // (pembayaran + pengeluaran) ±7.400/tahun asumsi sekolah (10.000 ≈ 16 bulan).
   // Bila terpotong, banner memperingatkan dan "Muat semua" hanya menaikkan
   // dua koleksi berdampak-total ini.
+  // BATAS KERAS SERVER: nilai limit query Firestore maks 10.000, dan kode
+  // selalu meminta windowSize+1 (deteksi keterpotongan) — jendela efektif
+  // dibatasi 9.999 oleh clampListenerLimit() di useFinanceData. Nilai di
+  // sini tetap 10.000/12.000 sebagai target tampilan; clamp yang menegakkannya.
   cashflows: {
     limit: 10000,
     orderBy: 'date',
@@ -78,7 +82,15 @@ export const LISTENER_WINDOW: Record<string, ListenerWindowConfig> = {
 
 /** Tambahan dokumen setiap kali pengguna menekan "muat lebih banyak". */
 export const PAGE_STEP = 1000;
-export const MAX_WINDOW_SIZE = 50000;
+/**
+ * Batas keras server Firestore untuk nilai `limit` pada satu query: 10.000.
+ * Query kita selalu meminta windowSize+1, jadi jendela efektif tidak boleh
+ * melebihi 9.999 — melebihinya membuat seluruh listener gagal (FAILED_PRECONDITION
+ * limit) di setiap login. `loadAllData`/`loadMoreData` TIDAK boleh menaikkan
+ * jendela melewati batas ini; "muat semua" mentok di 9.999 dan banner tetap jujur.
+ */
+export const MAX_LISTENER_LIMIT = 10000;
+export const MAX_WINDOW_SIZE = MAX_LISTENER_LIMIT - 1;
 
 export function initialWindowLimits(): Record<string, number> {
   const result: Record<string, number> = {};

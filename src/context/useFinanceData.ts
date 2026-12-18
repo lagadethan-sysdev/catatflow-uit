@@ -48,6 +48,7 @@ import {
 } from '../services/firebase';
 import {
   LISTENER_WINDOW,
+  MAX_WINDOW_SIZE,
 } from '../services/listenerWindow';
 
 import {
@@ -130,7 +131,12 @@ export function useFinanceData({
       setter: (items: T[]) => void
     ) => {
       const cfg = LISTENER_WINDOW[colName];
-      const windowSize = cfg ? Math.max(1, windowLimits[colName] ?? cfg.limit) : 0;
+      // Clamp ke batas keras server: query selalu +1 sentinel, jadi jendela
+      // efektif tidak boleh melebihi MAX_WINDOW_SIZE (9.999) — nilai config
+      // 10.000/12.000 atau hasil "muat semua" akan ditolak FAILED_PRECONDITION.
+      const windowSize = cfg
+        ? Math.min(MAX_WINDOW_SIZE, Math.max(1, windowLimits[colName] ?? cfg.limit))
+        : 0;
 
       const baseQuery = query(collection(db, colName), where('schoolId', '==', SCHOOL_ID));
       // Ambil satu dokumen ekstra untuk mendeteksi apakah masih ada data di luar jendela.
@@ -277,7 +283,7 @@ export function useFinanceData({
     let guardianPhones = new Map<string, string>();
     let contactRequestSeq = 0;
 
-    const cadetWindow = windowLimits.cadets ?? LISTENER_WINDOW.cadets.limit;
+    const cadetWindow = Math.min(MAX_WINDOW_SIZE, windowLimits.cadets ?? LISTENER_WINDOW.cadets.limit);
     const cadetsQuery = query(
       collection(db, 'cadets'),
       where('schoolId', '==', SCHOOL_ID),
@@ -335,7 +341,7 @@ export function useFinanceData({
     // effect terpisah agar tidak bisa mengunduh seluruh nomor dengan satu query.
     const readerRole = (currentUser?.role as string | undefined) ?? '';
     if (readerRole === 'admin') {
-      const contactWindow = windowLimits.cadetContacts ?? LISTENER_WINDOW.cadetContacts.limit;
+      const contactWindow = Math.min(MAX_WINDOW_SIZE, windowLimits.cadetContacts ?? LISTENER_WINDOW.cadetContacts.limit);
       const contactsQuery = query(
         collection(db, CADET_CONTACT_COLLECTION),
         where('schoolId', '==', SCHOOL_ID),

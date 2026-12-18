@@ -35,7 +35,7 @@ const ACTION_LABELS: Record<AuditAction, string> = {
   kelola_taruna: 'Master Data Taruna',
   kelola_kelas: 'Master Data Kelas',
   buat_akun: 'Pembuatan Akun Staf',
-  ubah_peran: 'Hak Akses RBAC',
+  ubah_peran: 'Ubah Peran Pengguna',
 };
 
 const INTEGRITY_STYLES: Record<string, string> = {

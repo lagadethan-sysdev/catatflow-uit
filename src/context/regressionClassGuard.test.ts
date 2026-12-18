@@ -324,3 +324,25 @@ test('kelas bug indeks listener: setiap koleksi berjendela wajib punya indeks ko
     assert.equal(fields[1].order, name === 'cadets' ? 'ASCENDING' : 'DESCENDING', `${name}: arah indeks tidak cocok dengan query listener.`);
   }
 });
+
+// ---------------------------------------------------------------------------
+// Kelas bug 6: nilai limit query Firestore melebihi batas keras server
+// (10.000). Listener kita selalu meminta windowSize+1 (sentinel
+// keterpotongan), jadi jendela efektif tidak boleh melebihi 9.999 —
+// limit 10.000/12.000 di config dan kenaikan "muat semua" ke 50.000
+// membuat listener cashflows/invoices gagal total di setiap login cloud.
+// ---------------------------------------------------------------------------
+
+test('kelas bug batas limit server: jendela listener ter-clamp sehingga limit+1 tidak pernah melebihi 10000', () => {
+  const lw = readFileSync(join(srcRoot, 'services/listenerWindow.ts'), 'utf8');
+  assert.match(lw, /MAX_LISTENER_LIMIT = 10000/, 'batas keras server wajib tercatat di listenerWindow.');
+  assert.match(lw, /MAX_WINDOW_SIZE = MAX_LISTENER_LIMIT - 1/, 'jendela efektif wajib 9999 agar sentinel +1 tetap sah.');
+  const data = readFileSync(join(srcRoot, 'context/useFinanceData.ts'), 'utf8');
+  assert.equal(
+    (data.match(/Math\.min\(MAX_WINDOW_SIZE,/g) ?? []).length,
+    3,
+    'ketiga titik query berjendela (subscribeCol, cadets, cadetContacts) wajib ter-clamp'
+  );
+  const ctx = readFileSync(join(srcRoot, 'context/FinanceContext.tsx'), 'utf8');
+  assert.match(ctx, /if \(cfg\.affectsTotals\) next\[name\] = MAX_WINDOW_SIZE;/, 'loadAllData wajib hanya menaikkan koleksi berdampak-total ke maksimum (bukan semua koleksi).');
+});
