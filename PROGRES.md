@@ -7,13 +7,13 @@ kode/`git status`, percaya kode lalu perbaiki dokumen ini pada slice yang sama.
 
 ## Snapshot (2026-12-18, slice Tier 1 guard + audit ulang)
 
-- Git: HEAD `9c73358` (docs snapshot pasca-deploy `c9b6de9`); belum pernah push. Working tree berisi slice #8–#10 + seam `dateFormat` + Tier 1 guard (belum di-commit — menunggu izin commit pengguna), ditambah `graphify-out/` yang belum di-commit.
-- Live: stamp `c9b6de9-1797513525140` (terverifikasi dari `/version.json` produksi pada slice a–e; hosting + `firestore.rules` ter-deploy bersama). Commit docs setelahnya memang membuat HEAD != stamp live — disengaja, ikuti konvensi HANDOFF.
+- Git: HEAD `e59a4fc` (commit kode slice perbaikan lengkap) + commit docs snapshot ini; belum pernah push. Working tree bersih setelah commit docs ini (slice ter-commit di `e59a4fc`, 49 file; `graphify-out/` kini di-.gitignore).
+- Live: stamp `e59a4fc-1797570844840` (terverifikasi dari `/version.json` produksi pada slice ini; deploy berurutan indeks → rules → hosting). Commit docs setelahnya memang membuat HEAD != stamp live — disengaja, ikuti konvensi HANDOFF.
 - Verifikasi sesi ini (setelah edit terakhir): `npm run lint` exit 0; `npm test` **180 pass, 0 fail**; `npm run test:rules:emulator` **125 pass, 0 fail**; `npm run build` exit 0, 41 chunk JS ≤ 1100 KiB (utama 163 KiB); `npm run test:e2e` **44 passed, 4 skipped, 0 fail** dari 48 kasus (run penuh terakhir, termasuk spek pdf-smoke baru).
 
 ## Sedang berjalan
 
-Tidak ada. Slice audit #8–#10, seam `dateFormat`, dan Tier 1 guard a–e selesai dan terverifikasi; ketiganya belum di-commit. Berikutnya antrean #1 (seed produksi) — kini tidak lagi terhalang aturan (lihat Selesai).
+Tidak ada. Seluruh slice perbaikan (guard a–e, #8–#10, seam `dateFormat`, Tier 1, hapus staf, Should-fix #7/#9/#10/#11/#12, dan perbaikan lengkap temuan audit ulang) ter-commit di `e59a4fc` dan ter-deploy berurutan (indeks → rules → hosting; terverifikasi dari `/version.json`). Berikutnya antrean #1 (seed produksi).
 
 ## Selesai (terbaru dulu)
 
