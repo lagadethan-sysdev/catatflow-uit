@@ -194,7 +194,7 @@ Detail invarian per koleksi: `security_spec.md`.
   seed demo dimuat lazy di luar chunk utama.
 - **Ketersediaan data**: cache persisten Firestore dibersihkan saat logout
   (mengurangi kebocoran antar-sesi di perangkat bersama).
-- **Verifikasi rilis**: lint (tsc + ESLint), 186 test unit/guard, 125 skenario
+- **Verifikasi rilis**: lint (tsc + ESLint), 187 test unit/guard, 125 skenario
   emulator rules, 56 passed + 4 skipped Playwright, build dengan stamp versi dari HEAD —
   semuanya wajib hijau sebelum klaim selesai; deploy hanya dengan izin eksplisit.
 - **Bahasa antarmuka**: Bahasa Indonesia, sentence case.
@@ -219,6 +219,16 @@ Detail invarian per koleksi: `security_spec.md`.
    token sah secara teori bisa memfabrikasi entri; penegakan server penuh butuh
    backend tepercaya (disadari, belum dibangun). Pemeriksaan rantai server-side
    lewat rules pernah dicoba dan ditinggalkan (tidak bekerja dalam batch atomik).
+   Kepala rantai pada implementasi klien saat ini dijaga dalam antrean lokal:
+   tidak boleh dimajukan sebelum commit sukses, kegagalan harus mereset dan
+   memuat ulang kepala dari server, dan pencarian kepala awal tidak boleh
+   bergantung pada cache/listener. Jaminan linear lintas-tab/perangkat belum
+   tersedia; Firebase Rules sendiri tidak bisa serialkan commit lintas-klien.
+   Selesainya jaminan ini mensyaratkan backend tepercaya yang menulis mutasi,
+   audit, dan pembaruan kepala dalam satu transaksi. Sebelum backend tersebut
+   ditambah, setiap implementasi audit baru wajib memiliki unit/guard serta
+   emulator/E2E untuk dua commit bersamaan, commit sukses-respons hilang,
+   retry, offline, dan snapshot lama.
 3. **Penegakan “kompetensi terdaftar” baru di klien** — rules tidak bisa query
    nama koleksi; penegakan server menunggu ID `majors` berbasis nama.
 4. **Enforce App Check masih manual** di Firebase Console setelah metrik

@@ -32,7 +32,7 @@ import {
   UpsertBudgetInput,
 } from './financeContextTypes';
 
-import { buildAuditLogEntry, rollbackAuditChainHead, stageAuditLog } from './auditLogWriter';
+import { buildAuditLogEntry, confirmAuditLogEntry, rollbackAuditChainHead, stageAuditLog } from './auditLogWriter';
 
 import type { Dispatch, SetStateAction } from 'react';
 
@@ -140,6 +140,7 @@ export function useBudgetMutations({
           );
           stageAuditLog(batch, budgetLog);
           await batch.commit();
+          confirmAuditLogEntry(budgetLog);
         } catch (err) {
           rollbackAuditChainHead();
           handleFirestoreError(err, existing ? OperationType.UPDATE : OperationType.CREATE, `budgets/${id}`);

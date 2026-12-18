@@ -64,7 +64,7 @@ import {
   UpdateCadetInput,
 } from './financeContextTypes';
 import { makeDocId } from './financeContextUtils';
-import { buildAuditLogEntry, rollbackAuditChainHead, stageAuditLog } from './auditLogWriter';
+import { buildAuditLogEntry, confirmAuditLogEntry, rollbackAuditChainHead, stageAuditLog } from './auditLogWriter';
 
 import type { Dispatch, SetStateAction } from 'react';
 
@@ -200,6 +200,7 @@ export function useMasterDataMutations({
       );
       stageAuditLog(batch, entry);
       await batch.commit();
+      confirmAuditLogEntry(entry);
     } catch (err) {
       rollbackAuditChainHead();
       handleFirestoreError(err, spec.operation, spec.errorPath);
@@ -1596,6 +1597,7 @@ export function useMasterDataMutations({
           );
           stageAuditLog(batch, entry);
           await batch.commit();
+          confirmAuditLogEntry(entry);
           imported += chunk.length;
         }
       } catch (err) {

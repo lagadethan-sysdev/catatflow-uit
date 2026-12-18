@@ -39,6 +39,16 @@ export function headOf(logs: AuditLog[]): AuditChainHead | null {
 let chainHead: AuditChainHead | null = null;
 let chainQueue: Promise<void> = Promise.resolve();
 
+export async function acquireAuditChainLock(): Promise<() => void> {
+  const previous = chainQueue;
+  let release!: () => void;
+  chainQueue = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await previous;
+  return release;
+}
+
 export function getAuditChainHead(): AuditChainHead | null {
   return chainHead;
 }
@@ -47,37 +57,18 @@ export function setAuditChainHead(head: AuditChainHead | null): void {
   chainHead = head;
 }
 
-/**
- * Sinkronkan kepala rantai dengan data terbaru dari listener.
- *
- * Jangan menimpa kepala optimistis yang entri-nya belum terlihat di listener
- * (commit masih in-flight): snapshot lama bisa datang setelah build memajukan
- * kepala, dan menimpanya membuat mutasi berikutnya bercabang dari entri yang
- * sudah lewat. Kepala yang SUDAH terlihat di data tetap dihitung ulang agar
- * tulisan lintas-tab (tab lain yang lebih baru) ikut terkejar.
- *
- * Kepala null (belum pernah build) tetap bootstrap dari server seperti biasa;
- * kepala yang gagal commit sudah direset oleh rollbackAuditChainHead().
- */
-export function syncAuditChainHead(logs: AuditLog[]): void {
-  const current = chainHead;
-  if (current && !logs.some((log) => log.id === current.id)) {
-    return;
-  }
-  chainHead = headOf(logs);
-}
-
 export function resetAuditChainHead(): void {
   chainHead = null;
 }
 
 export function withAuditChainLock<T>(work: () => Promise<T>): Promise<T> {
-  const run = chainQueue.then(work, work);
-  chainQueue = run.then(
-    () => undefined,
-    () => undefined
-  );
-  return run;
+  return acquireAuditChainLock().then(async (release) => {
+    try {
+      return await work();
+    } finally {
+      release();
+    }
+  });
 }
 
 export interface AuditEntryInput {

@@ -29,7 +29,7 @@ import {
   CreateStaffAccountInput,
 } from './financeContextTypes';
 
-import { buildAuditLogEntry, rollbackAuditChainHead, stageAuditLog } from './auditLogWriter';
+import { buildAuditLogEntry, confirmAuditLogEntry, rollbackAuditChainHead, stageAuditLog } from './auditLogWriter';
 
 import type { Dispatch, SetStateAction } from 'react';
 
@@ -127,6 +127,7 @@ export function useSettingsMutations({
           );
           stageAuditLog(batch, inviteLog);
           await batch.commit();
+          confirmAuditLogEntry(inviteLog);
         } catch (err) {
           rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.CREATE, `staffInvites/${inviteId}`);
@@ -178,6 +179,7 @@ export function useSettingsMutations({
           });
           stageAuditLog(batch, entry);
           await batch.commit();
+          confirmAuditLogEntry(entry);
         } catch (err) {
           rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.UPDATE, `staffInvites/${inviteId}`);
@@ -227,6 +229,7 @@ export function useSettingsMutations({
           batch.delete(doc(db, 'staffInvites', inviteId));
           stageAuditLog(batch, entry);
           await batch.commit();
+          confirmAuditLogEntry(entry);
         } catch (err) {
           rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.DELETE, `staffInvites/${inviteId}`);
@@ -278,6 +281,7 @@ export function useSettingsMutations({
           );
           stageAuditLog(batch, roleLog);
           await batch.commit();
+          confirmAuditLogEntry(roleLog);
         } catch (err) {
           rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.UPDATE, `users/${targetUid}`);

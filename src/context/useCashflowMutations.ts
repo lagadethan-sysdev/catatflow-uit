@@ -60,7 +60,7 @@ import {
 } from './financeContextTypes';
 import { makeDocId } from './financeContextUtils';
 import { createAuditEntry, getAuditChainHead, setAuditChainHead, withAuditChainLock } from './auditChain';
-import { buildAuditLogEntry, fetchAuditChainHead, rollbackAuditChainHead, stageAuditLog } from './auditLogWriter';
+import { buildAuditLogEntry, confirmAuditLogEntry, fetchAuditChainHead, rollbackAuditChainHead, stageAuditLog } from './auditLogWriter';
 
 import type { Dispatch, SetStateAction } from 'react';
 
@@ -276,6 +276,7 @@ export function useCashflowMutations({
           );
           stageAuditLog(batch, txLog);
           await batch.commit();
+          confirmAuditLogEntry(txLog);
         } catch (err) {
           rollbackAuditChainHead();
           // Batch bersifat atomik: bila gagal, transaksi maupun buktinya
@@ -363,6 +364,7 @@ export function useCashflowMutations({
           );
           stageAuditLog(batch, correctionLog);
           await batch.commit();
+          confirmAuditLogEntry(correctionLog);
         } catch (err) {
           rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.UPDATE, `cashflows/${txId}`);

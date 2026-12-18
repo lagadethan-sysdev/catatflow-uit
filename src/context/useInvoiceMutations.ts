@@ -43,6 +43,7 @@ import { usePaymentMutations } from './usePaymentMutations';
 
 import {
   buildAuditLogEntry,
+  confirmAuditLogEntry,
   rollbackAuditChainHead,
   stageAuditLog,
 } from './auditLogWriter';
@@ -172,9 +173,9 @@ async function commitBulkInvoiceChunks(spec: {
         return writtenGroups.length;
       }).then((writtenCount) => {
         // Nol tulisan (retry penuh): entri audit dibangun dari total chunk
-        // tidak boleh ikut ter-stage, dan kepala rantai optimistisnya
-        // direset agar build berikutnya membaca ulang dari server.
+        // tidak boleh ikut ter-stage.
         if (writtenCount === 0) rollbackAuditChainHead();
+        else confirmAuditLogEntry(entry);
         return writtenCount;
       });
       totalWritten += writtenCount;
@@ -424,6 +425,7 @@ export function useInvoiceMutations({
             }
             stageAuditLog(transaction, invoiceLog);
           });
+          confirmAuditLogEntry(invoiceLog);
         } catch (err) {
           rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.CREATE, `invoices/${id}`);
@@ -501,6 +503,7 @@ export function useInvoiceMutations({
           );
           stageAuditLog(batch, discountLog);
           await batch.commit();
+          confirmAuditLogEntry(discountLog);
         } catch (err) {
           rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.UPDATE, `invoices/${invoiceId}`);
@@ -771,6 +774,7 @@ export function useInvoiceMutations({
           );
           stageAuditLog(batch, waLog);
           await batch.commit();
+          confirmAuditLogEntry(waLog);
         } catch (err) {
           rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.UPDATE, `invoices/${inv.id}`);

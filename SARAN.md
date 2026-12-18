@@ -181,6 +181,39 @@ lalu perbaiki dokumen ini pada slice yang sama.
   `updateFundSourceDetails` (cek `input.kind !== target.kind` +
   `isMonthClosed`).
 
+### #8 — Serialkan pembentukan dan penulisan rantai audit lintas-tab
+
+- **Status:** `SEBAGIAN` — langkah 1–3 selesai untuk satu runtime: kepala awal
+  memakai `getDocsFromServer()` dan hash rusak ditolak; lock lokal kini tetap
+  dipegang dari pembentukan entry sampai commit berhasil; kepala baru
+  dikonfirmasi sesudah commit, sedangkan kegagalan me-reset kepala dan
+  melepaskan lock. Semua jalur batch yang memakai builder mengonfirmasi
+  setelah commit; tutup buku memakai lock yang sama sampai batch selesai.
+  Commit lintas-tab/perangkat tetap belum diserialkan.
+- **Bukti:** `src/context/auditChain.ts` memakai antrean in-memory;
+  `src/context/auditLogWriter.ts` menahan lock hingga `confirmAuditLogEntry`
+  atau `rollbackAuditChainHead`; `src/context/useClosingMutations.ts`
+  mempertahankan lock hingga `batch.commit()`. `auditChain.test.ts` menguji
+  lock kedua menunggu lock pertama, dan `t3AuditGuard.test.ts` mengunci
+  urutan confirm/rollback tutup buku. Batas ini diselaraskan dengan
+  `KONTEKS.md` invariant 13 dan `security_spec.md` invariant 4/10.
+- **Dampak konkret:** dua tab dapat menautkan entri ke kepala lama yang
+  sama; commit lambat dapat membuat cabang; kegagalan commit dapat
+  meracuni entri berikutnya; cache/listener lama dapat dipakai sebagai
+  pendahulu.
+- **Fix tersisa:** serialisasi lintas-tab/perangkat memerlukan transaksi
+  tepercaya yang menulis mutasi domain, audit, dan kepala bersama. Lock
+  in-memory hanya melindungi penulis dalam runtime yang sama; pembacaan
+  server dan reset tidak mencegah dua perangkat membaca kepala yang sama.
+- **Anti-regresi:** guard kini mengunci bootstrap server, larangan memajukan
+  kepala saat build, confirm/rollback, serta commit tutup buku setelah sukses;
+  uji antrean membuktikan penulis kedua menunggu lock pertama. Belum ada uji
+  integrasi dua klien bersamaan, respons commit hilang, offline atau
+  permission-denied; cakupan tersebut tetap perlu saat dibangun solusi
+  lintas-klien.
+- **Kalau dilewatkan:** intervensi jaringan atau tab bersamaan dapat
+  menghasilkan rantai bercabang dan jejak audit sulit ditautkan kembali.
+
 ## Cara memakai dokumen ini di sesi berikutnya
 
 1. Baca file ini sebelum audit/review apa pun.

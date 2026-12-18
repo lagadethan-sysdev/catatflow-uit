@@ -5,17 +5,55 @@ setiap slice sebelum laporan final. Isi wajib: snapshot git, yang sedang
 berjalan, yang selesai, antrean, keputusan. Bila dokumen bertentangan dengan
 kode/`git status`, percaya kode lalu perbaiki dokumen ini pada slice yang sama.
 
-## Snapshot (2026-12-18, fix klik-panik cicilan)
+## Snapshot (perbaikan urutan commit rantai audit)
 
-- Git: HEAD adalah commit kode terakhir + commit docs snapshot ini (sengaja tanpa hash persis agar snapshot tidak basi oleh commit-nya sendiri); **sudah pernah push** — `main` sinkron dengan `origin/main` setelah push berikut pada slice ini. Working tree bersih setelah commit docs ini (`graphify-out/` di-.gitignore).
-- Live: adalah stempel `/version.json` produksi pada saat commit kode terakhir ter-deploy (baca langsung dari URL live, jangan percaya catatan ini di slice berikutnya). Commit docs setelahnya memang membuat HEAD != stamp live — disengaja, ikuti konvensi HANDOFF.
-- Verifikasi sesi ini (setelah edit terakhir): `npm run lint` exit 0; `npm test` **186 pass, 0 fail**; `npm run test:rules:emulator` **125 pass, 0 fail**; `npm run build` exit 0, 42 chunk JS ≤ 1100 KiB; e2e terarah lolos termasuk skenario jaringan-putus, cicilan-kedua (bayar-iuran 12/12), terbit-SPP (`terbitkan-spp` 3/3), dan tunggakan baru (`tunggakan` 3/3: kartu "Tunggakan > 3 Bulan" disaring, jumlah baris = isi kartu; rincian Kartu Pembayaran Daud terurut prev4 → prev1 → bulan berjalan). Angka e2e dokumen: 56 passed + 4 skipped (20 deklarasi × 3 proyek).
+- Git: HEAD `ac4b872`; working tree berisi perubahan dokumentasi, kode, dan guard untuk slice ini; belum di-commit.
+- Live: stempel produksi tidak diperiksa. Build lokal menghasilkan `ac4b872-1797588557768` pada 2026-12-18; ini bukan bukti versi yang ter-deploy. Tidak ada deploy.
+- Verifikasi setelah perubahan terakhir: `npm run lint` exit 0; `npm test` 187 pass, 0 fail; `npm run build` lulus dengan 42 chunk di bawah 1100 KiB; `npm run test:e2e` 56 passed + 4 skipped.
 
 ## Sedang berjalan
 
-Tidak ada. Seluruh slice perbaikan (guard a–e, #8–#10, seam `dateFormat`, Tier 1, hapus staf, Should-fix #7/#9/#10/#11/#12, dan perbaikan lengkap temuan audit ulang) ter-commit di `e59a4fc` dan ter-deploy berurutan (indeks → rules → hosting; terverifikasi dari `/version.json`). Berikutnya antrean #1 (seed produksi).
+Backlog rantai audit #8 dikerjakan bertahap. Langkah 1–3 kini diterapkan
+untuk satu runtime: baca kepala awal dari server, tahan lock dari pembentukan
+entry sampai commit, konfirmasi kepala sesudah sukses, dan reset/lepas lock
+saat gagal. Tutup buku memakai lock sampai commit; guard memeriksa pemanggil
+builder. Ini belum menserialkan penulisan lintas-tab/perangkat. Langkah
+berikutnya adalah merancang transaksi bersama yang dapat memberi jaminan
+lintas-klien tanpa menyatakan lock lokal sebagai solusi produksi penuh.
 
 ## Selesai (terbaru dulu)
+
+- Langkah 2–3 backlog audit #8 (lock dan commit lokal): `auditLogWriter.ts`
+  kini menahan antrean saat audit dibentuk dan melepasnya setelah konfirmasi
+  pasca-commit; kegagalan mereset kepala dan melepas antrean agar pembacaan
+  berikutnya bootstrap dari server. Semua pemanggil builder di `src/context/`
+  dipindai guard untuk kesetaraan jumlah build/confirm. `useClosingMutations.ts`
+  mempertahankan lock khususnya melewati `batch.commit()` dan baru memajukan
+  kepala setelah sukses. Unit lock menguji penulis kedua menunggu lock pertama;
+  guard mengunci rollback, konfirmasi, dan jalur tutup buku. Verifikasi akhir:
+  lint lulus; 187/187 unit/property/guard; build 42 chunk ≤1100 KiB; E2E 56
+  passed + 4 skipped. Jaminan hanya dalam satu runtime; lintas-tab/perangkat
+  tetap terbuka. Build stamp lokal bukan stamp produksi; tidak ada commit atau
+  deploy.
+
+- Langkah 1 backlog audit #8: ganti `getDocs()` dengan `getDocsFromServer()`
+  saat bootstrap kepala; jika log terbaru ada tetapi hash-nya tidak valid,
+  lookup melempar error agar penulis tidak membuat akar baru; hapus
+  `syncAuditChainHead` dari `FinanceContext` supaya snapshot listener/cache
+  bukan lagi sumber prev-head. Test `auditChain.test.ts` mengunci query server
+  dan ketiadaan sinkronisasi listener. Ini belum menyelesaikan race commit
+  lintas-tab. Validasi awal setelah perubahan: `npm test` 186/186, lint sempat
+  gagal hanya karena helper test lama tidak terpakai; dihapus, lint perlu
+  dijalankan ulang setelah edit terakhir.
+
+- Dokumentasi scope audit race rantai audit (2026-12-18): `KONTEKS.md`
+  menambahkan invariant 13 untuk prev-head lintas-tab dan kegagalan offline;
+  `security_spec.md` dan `PRD.md` mencatat batas jaminan serta solusi backend
+  transaksional yang masih terbuka; `AGENTS.md` mewajibkan audit ulang seluruh
+  penulis audit untuk dua commit bersamaan/retry/offline; `SARAN.md` menambahkan
+  backlog #8 dengan bukti kode, dampak konkret, fix terkecil, dan anti-regresi.
+  Tidak ada perubahan kode pada slice dokumentasi ini. Verifikasi docs guard:
+  `npm test` 186 pass, 0 fail pada file setelah patch ini.
 
 - E2E tunggakan prioritas (permintaan pengguna): spec baru `e2e/tunggakan.spec.ts` — kartu "Tunggakan > 3 Bulan" (subjudul "Prioritas penagihan wali murid") diklik, daftar tersaring persis sebanyak `bucketOver3Count` pada kartu, baris Daud Samuel Koa (SPP `inv-09`/`prev4` belum dibayar) tampil berlabel "> 3 Bulan", lalu Kartu Pembayarannya dibuka dan "Rincian Kewajiban Iuran" terbukti terurut `periodMonth` naik (prev4 → prev1 → bulan berjalan). Klasifikasi bucket sendiri sudah dikunci unit `financeRules.test.ts` (tanggal tetap); slice ini menambah bukti perilaku UI tanpa perubahan kode produk. Dua kegagalan awal adalah ekspektasi test (teks paginasi hanya ada bila >1 halaman; label ganda tabel/kartu) — produk tidak berubah. Lolos 3/3; angka dokumen 53+4 → 56 passed + 4 skipped. Hanya test + dokumen: tanpa deploy hosting. Belum di-commit pada saat catatan ini ditulis (commit/push menyusul dalam slice yang sama).
 

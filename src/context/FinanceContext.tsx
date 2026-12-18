@@ -57,7 +57,6 @@ import {
   createAuditEntry,
   headOf,
   resetAuditChainHead,
-  syncAuditChainHead,
 } from './auditChain';
 
 import {
@@ -77,7 +76,7 @@ import {
   FinanceContextValue,
 } from './financeContextTypes';
 import { DEMO_STORAGE_ERROR, DEMO_STORAGE_KEY, makeDocId } from './financeContextUtils';
-import { buildAuditLogEntry, rollbackAuditChainHead, stageAuditLog } from './auditLogWriter';
+import { buildAuditLogEntry, confirmAuditLogEntry, rollbackAuditChainHead, stageAuditLog } from './auditLogWriter';
 import { useFinanceData } from './useFinanceData';
 import { useAuthBootstrap } from './useAuthBootstrap';
 import { useCashflowMutations } from './useCashflowMutations';
@@ -141,11 +140,6 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     () => buildDataWindowState(truncatedCols, loadedCounts),
     [truncatedCols, loadedCounts]
   );
-
-  // Sinkronkan kepala rantai audit dengan data terbaru yang sudah dimuat.
-  useEffect(() => {
-    syncAuditChainHead(auditLogs);
-  }, [auditLogs]);
 
   const loadMoreData = useCallback((colName: string) => {
     const cfg = LISTENER_WINDOW[colName];
@@ -559,6 +553,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       );
       stageAuditLog(batch, initLog);
       await batch.commit();
+      confirmAuditLogEntry(initLog);
       notify('Master data awal (kelas, kompetensi keahlian, kategori, sumber dana, dan taruna) berhasil dimuat ke Cloud Firestore. Bendahara kini siap mencatat transaksi.');
     } catch (err) {
       rollbackAuditChainHead();

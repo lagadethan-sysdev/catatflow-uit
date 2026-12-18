@@ -103,6 +103,19 @@ auditLogs, clearances, counters, meta, proofFiles`.
     guard domainnya, lalu catat invarian di file ini dalam slice yang sama. Gejala
     yang "sudah diperbaiki" tapi muncul lagi hampir selalu berarti guard-nya belum
     mengunci kelasnya, bukan instance-nya.
+13. **Rantai audit lintas-tab & lintas-commit**: di tahap klien saat ini, kepala
+    rantai tidak boleh dimajukan sebelum commit berhasil. Setelah commit sukses,
+    kepala diperbarui dari entri yang benar-benar tersimpan. Bila commit gagal,
+    kepala direset lalu dibaca ulang dari server; jangan mempertahankan entri yang
+    tidak pernah tersimpan sebagai pendahulu. Kepala awal untuk audit baru harus
+    dibaca langsung dari server (`getDocsFromServer`), bukan hanya cache jendela/
+    listener. Keadaan offline atau gagal memperoleh kepala harus membuat operasi
+    gagal dengan pesan jaringan yang jelas — jangan membuat akar baru atau cabang
+    diam-diam. Draf backend masa depan harus memakai satu transaksi server untuk
+    data domain + audit + pembaruan kepala; Firestore Rules/klien saja tidak bisa
+    menjamin serialisasi lintas-tab. Setiap perubahan audit berikutnya wajib
+    memiliki kelas guard untuk dua commit bersamaan, commit sukses-respons hilang,
+    retry, offline, snapshot listener basi, dan kegagalan setelah build entry.
 
 ## Perintah verifikasi
 

@@ -19,11 +19,11 @@ import {
 } from '../services/firebase';
 
 import {
+  acquireAuditChainLock,
   createAuditEntry,
   getAuditChainHead,
   headOf,
   setAuditChainHead,
-  withAuditChainLock,
 } from './auditChain';
 import {
   computeClosingDigest,
@@ -136,14 +136,16 @@ export function useClosingMutations({
       };
 
       if (mode === 'cloud') {
+        let releaseAuditLock: (() => void) | null = null;
         try {
           const isClosingNow = record.status === 'closed';
           const amount = Math.abs(cashVariance) + Math.abs(bankVariance);
 
           // Opsi 2: jangkar rantai + sidik isi harus diketahui SEBELUM dokumen
           // closing ditulis, karena keduanya disimpan di dalam dokumen closing
-          // itu sendiri. Satu lock menjamin head tidak berubah di tengah jalan.
-          const staged = await withAuditChainLock(async () => {
+          // itu sendiri. Tahan lock sampai commit untuk mencegah head berubah.
+          releaseAuditLock = await acquireAuditChainLock();
+          const staged = await (async () => {
             if (!getAuditChainHead()) {
               setAuditChainHead(await fetchAuditChainHead());
             }
@@ -179,10 +181,8 @@ export function useClosingMutations({
               schoolId: SCHOOL_ID,
               createdAt: serverTimestamp(),
             });
-            // Majukan kepala secara optimistis; reporter mereset bila commit gagal.
-            setAuditChainHead({ id: entry.logId, hash: entry.integrityHash });
             return { entry, anchorId, anchorHash, digest };
-          });
+          })();
 
           const closingFields: Record<string, unknown> = {
             closingDate: record.closingDate,
@@ -231,8 +231,15 @@ export function useClosingMutations({
             prevHash: staged.anchorHash,
           });
           await batch.commit();
+          setAuditChainHead({
+            id: staged.entry.logId,
+            hash: staged.entry.integrityHash,
+          });
+          releaseAuditLock();
+          releaseAuditLock = null;
         } catch (err) {
           rollbackAuditChainHead();
+          releaseAuditLock?.();
           handleFirestoreError(err, OperationType.WRITE, `monthlyClosings/${id}`);
         }
       } else {

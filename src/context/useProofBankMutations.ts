@@ -44,7 +44,7 @@ import {
   UpdateTransactionProofInput,
 } from './financeContextTypes';
 import { makeDocId } from './financeContextUtils';
-import { buildAuditLogEntry, rollbackAuditChainHead, stageAuditLog } from './auditLogWriter';
+import { buildAuditLogEntries, buildAuditLogEntry, confirmAuditLogEntries, confirmAuditLogEntry, rollbackAuditChainHead, stageAuditLog } from './auditLogWriter';
 
 import type { Dispatch, SetStateAction } from 'react';
 
@@ -191,6 +191,7 @@ export function useProofBankMutations({
           );
           stageAuditLog(batch, proofLog);
           await batch.commit();
+          confirmAuditLogEntry(proofLog);
         } catch (err) {
           rollbackAuditChainHead();
           // Batch atomik: dokumen transaksi dan dokumen bukti tersimpan
@@ -286,6 +287,7 @@ export function useProofBankMutations({
           );
           stageAuditLog(batch, reconLog);
           await batch.commit();
+          confirmAuditLogEntry(reconLog);
         } catch (err) {
           rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.UPDATE, `cashflows/${txId}`);
@@ -395,6 +397,7 @@ export function useProofBankMutations({
             );
             stageAuditLog(batch, importLog);
             await batch.commit();
+            confirmAuditLogEntry(importLog);
             saved += chunk.length;
           }
         } catch (err) {
@@ -478,6 +481,7 @@ export function useProofBankMutations({
           );
           stageAuditLog(batch, matchLog);
           await batch.commit();
+          confirmAuditLogEntry(matchLog);
         } catch (err) {
           rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.UPDATE, `bankStatements/${statementId}`);
@@ -572,6 +576,7 @@ export function useProofBankMutations({
         try {
           for (const chunk of chunks) {
             const batch = writeBatch(db);
+            const logDetails: Parameters<typeof buildAuditLogEntries>[0] = [];
             for (const { stmt, tx } of chunk) {
               batch.update(doc(db, 'bankStatements', stmt.id), {
                 matchedCashflowId: tx.id,
@@ -584,17 +589,21 @@ export function useProofBankMutations({
                 bankReconciledBy: currentUser.displayName,
                 updatedAt: serverTimestamp(),
               });
-              const matchLog = await buildAuditLogEntry(
-                currentUser,
-                'rekonsiliasi_bank',
-                'bankStatement',
-                stmt.id,
-                `Mencocokkan mutasi rek. koran ${stmt.statementRef} (${formatIDR(stmt.amount)}) dengan buku bank ${tx.referenceNo}`,
-                stmt.amount
-              );
+              logDetails.push({
+                actor: currentUser,
+                action: 'rekonsiliasi_bank',
+                entityType: 'bankStatement',
+                entityId: stmt.id,
+                summary: `Mencocokkan mutasi rek. koran ${stmt.statementRef} (${formatIDR(stmt.amount)}) dengan buku bank ${tx.referenceNo}`,
+                amount: stmt.amount,
+              });
+            }
+            const matchLogs = await buildAuditLogEntries(logDetails);
+            for (const matchLog of matchLogs) {
               stageAuditLog(batch, matchLog);
             }
             await batch.commit();
+            confirmAuditLogEntries(matchLogs);
             matched += chunk.length;
           }
         } catch (err) {
@@ -688,6 +697,7 @@ export function useProofBankMutations({
           );
           stageAuditLog(batch, unmatchLog);
           await batch.commit();
+          confirmAuditLogEntry(unmatchLog);
         } catch (err) {
           rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.UPDATE, `bankStatements/${statementId}`);
@@ -770,6 +780,7 @@ export function useProofBankMutations({
           batch.delete(doc(db, 'bankStatements', statementId));
           stageAuditLog(batch, entry);
           await batch.commit();
+          confirmAuditLogEntry(entry);
         } catch (err) {
           rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.DELETE, `bankStatements/${statementId}`);

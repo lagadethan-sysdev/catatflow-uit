@@ -43,7 +43,7 @@ import {
   SettleCashAdvanceInput,
 } from './financeContextTypes';
 import { makeDocId } from './financeContextUtils';
-import { buildAuditLogEntry, rollbackAuditChainHead, stageAuditLog } from './auditLogWriter';
+import { buildAuditLogEntry, confirmAuditLogEntry, rollbackAuditChainHead, stageAuditLog } from './auditLogWriter';
 
 import type { Dispatch, SetStateAction } from 'react';
 
@@ -239,6 +239,7 @@ export function useAdvanceCalendarMutations({
           );
           stageAuditLog(batch, advanceLog);
           await batch.commit();
+          confirmAuditLogEntry(advanceLog);
         } catch (err) {
           rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.CREATE, `cashAdvances/${advId}`);
@@ -384,6 +385,7 @@ export function useAdvanceCalendarMutations({
           );
           stageAuditLog(batch, settlementLog);
           await batch.commit();
+          confirmAuditLogEntry(settlementLog);
         } catch (err) {
           rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.UPDATE, `cashAdvances/${advanceId}`);
@@ -471,6 +473,7 @@ export function useAdvanceCalendarMutations({
           );
           stageAuditLog(batch, deadlineLog);
           await batch.commit();
+          confirmAuditLogEntry(deadlineLog);
         } catch (err) {
           rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.CREATE, `calendarDeadlines/${id}`);
@@ -526,6 +529,7 @@ export function useAdvanceCalendarMutations({
           });
           stageAuditLog(batch, entry);
           await batch.commit();
+          confirmAuditLogEntry(entry);
         } catch (err) {
           rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.UPDATE, `calendarDeadlines/${deadlineId}`);
@@ -577,6 +581,7 @@ export function useAdvanceCalendarMutations({
           batch.delete(doc(db, 'calendarDeadlines', deadlineId));
           stageAuditLog(batch, entry);
           await batch.commit();
+          confirmAuditLogEntry(entry);
         } catch (err) {
           rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.DELETE, `calendarDeadlines/${deadlineId}`);
