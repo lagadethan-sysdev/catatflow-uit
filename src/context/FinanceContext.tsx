@@ -654,6 +654,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     invoices,
     budgets,
     auditLogs,
+    monthlyClosings,
     isMonthClosed,
     setCategories,
     setFundSources,

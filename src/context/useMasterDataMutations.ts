@@ -3,6 +3,10 @@ import { useCallback } from 'react';
 import {
   doc,
   deleteField,
+  getDocsFromServer,
+  collection,
+  query,
+  where,
   serverTimestamp,
   writeBatch,
 } from 'firebase/firestore';
@@ -83,6 +87,7 @@ type Props = {
   invoices: Invoice[];
   budgets: Budget[];
   auditLogs: AuditLog[];
+  monthlyClosings: Array<{ periodMonth: string; status: string }>;
   isMonthClosed: (periodMonth: string) => boolean;
   setCategories: Dispatch<SetStateAction<Category[]>>;
   setFundSources: Dispatch<SetStateAction<FundSource[]>>;
@@ -131,6 +136,7 @@ export function useMasterDataMutations({
   invoices,
   budgets,
   auditLogs,
+  monthlyClosings,
   isMonthClosed,
   setCategories,
   setFundSources,
@@ -143,6 +149,35 @@ export function useMasterDataMutations({
   persistDemo,
   appendDemoAudit,
 }: Props) {
+  // shortcut: lookup dari server per bulan tertutup dengan limit(1) (≤ belasan
+  // query kecil), bukan satu query seluruh histori dana. Upgrade ke satu
+  // query dengan indeks komposit bila jumlah bulan tertutup tumbuh besar.
+  const findClosedPeriodTx = useCallback(
+    async (fundId: string): Promise<string | null> => {
+      if (mode !== 'cloud') {
+        return cashflows.find((tx) => tx.fundSourceId === fundId && isMonthClosed(tx.periodMonth))?.periodMonth ?? null;
+      }
+      try {
+        const closedMonths = [...new Set(monthlyClosings.filter((c) => c.status === 'closed').map((c) => c.periodMonth))];
+        for (const periodMonth of closedMonths) {
+          const snap = await getDocsFromServer(
+            query(
+              collection(db, 'cashflows'),
+              where('schoolId', '==', SCHOOL_ID),
+              where('fundSourceId', '==', fundId),
+              where('periodMonth', '==', periodMonth)
+            )
+          );
+          if (!snap.empty) return periodMonth;
+        }
+        return null;
+      } catch (err) {
+        notifyError(`Gagal memeriksa transaksi periode tertutup: ${err instanceof Error ? err.message : 'jaringan/cloud tidak tersedia.'}`);
+        return '__error__';
+      }
+    },
+    [mode, cashflows, monthlyClosings, isMonthClosed, notifyError]
+  );
   /**
    * Pintu tulis cloud beraudit di hook ini — menggantikan 16 salinan skeleton
    * `try { batch + buildAuditLogEntry + stageAuditLog + commit } catch {
@@ -705,10 +740,10 @@ export function useMasterDataMutations({
       // punya transaksi di periode tertutup; perubahan nama/keterangan
       // lain tetap boleh.
       if (input.kind !== target.kind) {
-        const closedTx = cashflows.find((tx) => tx.fundSourceId === fundId && isMonthClosed(tx.periodMonth));
-        if (closedTx) {
+        const closedPeriod = await findClosedPeriodTx(fundId);
+        if (closedPeriod) {
           notifyError(
-            `Jenis sumber dana "${target.name}" tidak dapat diubah: sudah ada transaksi pada periode tertutup (${closedTx.periodMonth}). Buat sumber dana baru untuk klasifikasi berbeda.`
+            `Jenis sumber dana "${target.name}" tidak dapat diubah: sudah ada transaksi pada periode tertutup (${closedPeriod === '__error__' ? 'tidak dapat diperiksa' : closedPeriod}). Buat sumber dana baru untuk klasifikasi berbeda.`
           );
           return false;
         }
@@ -768,7 +803,7 @@ export function useMasterDataMutations({
       notify(`Sumber dana "${target.name}" berhasil diperbarui.`);
       return true;
     },
-    [currentUser, fundSources, cashflows, isMonthClosed, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
+    [currentUser, fundSources, findClosedPeriodTx, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
   const updateFundSourceOpeningBalance = useCallback(
@@ -793,10 +828,10 @@ export function useMasterDataMutations({
       // yang sudah ditandatangani. Tolak dengan arah perbaikan yang benar:
       // jurnal penyesuaian pada periode terbuka.
       if (openingBalance !== target.openingBalance) {
-        const closedTx = cashflows.find((tx) => tx.fundSourceId === fundId && isMonthClosed(tx.periodMonth));
-        if (closedTx) {
+        const closedPeriod = await findClosedPeriodTx(fundId);
+        if (closedPeriod) {
           notifyError(
-            `Saldo awal "${target.name}" tidak dapat diubah: sudah ada transaksi pada periode tertutup (${closedTx.periodMonth}). Buat jurnal penyesuaian pada periode terbuka sebagai gantinya.`
+            `Saldo awal "${target.name}" tidak dapat diubah: sudah ada transaksi pada periode tertutup (${closedPeriod === '__error__' ? 'tidak dapat diperiksa' : closedPeriod}). Buat jurnal penyesuaian pada periode terbuka sebagai gantinya.`
           );
           return false;
         }
@@ -841,7 +876,7 @@ export function useMasterDataMutations({
       notify(`Saldo awal "${target.name}" berhasil diperbarui menjadi ${formatIDR(openingBalance)}.`);
       return true;
     },
-    [currentUser, fundSources, cashflows, isMonthClosed, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
+    [currentUser, fundSources, findClosedPeriodTx, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
   const toggleFundSourceActive = useCallback(

@@ -26,10 +26,8 @@ lalu perbaiki dokumen ini pada slice yang sama.
 ## Snapshot
 
 - HEAD saat dokumen ini ditulis/diperbarui: adalah commit kode terakhir + commit docs ini (sengaja tanpa hash persis agar tidak basi oleh commit-nya sendiri).
-- Live saat itu: `9ed1d91-1797573745778`.
-- Working tree saat itu: perubahan #3/#4 (belum commit) + #1 tracked-config
-  site key + #5 lazy contacts — semuanya tercatat di barisnya masing-masing
-  di bawah.
+- Live saat itu: adalah stempel `/version.json` produksi pada saat commit kode terakhir ter-deploy (baca langsung dari URL live, jangan percaya catatan ini).
+- Working tree saat itu: bersih kecuali perubahan yang tercatat di barisnya masing-masing di bawah.
 
 ## Saran aktif
 
@@ -146,12 +144,15 @@ lalu perbaiki dokumen ini pada slice yang sama.
 - **Kalau dilewatkan:** biaya baca login linear terhadap total taruna
   termasuk alumni yang tidak pernah dihubungi.
 
-### #6 — Guard saldo awal membaca dari server, bukan jendela listener
+### #6 — Guard saldo awal dari server, bukan jendela listener
 
-- **Status:** `BELUM` — guard saat ini membaca state jendela
-  (`cashflows.find(tx.fundSourceId === fundId && isMonthClosed(...))`,
-  `src/context/useMasterDataMutations.ts` blok
-  `updateFundSourceOpeningBalance`).
+- **Status:** `SELESAI` di working tree (belum commit) — helper bersama
+  `findClosedPeriodTx(fundId)` dipakai kedua guard (ganti `kind` dan saldo
+  awal): mode cloud me-query server per bulan tertutup dengan
+  `getDocsFromServer` (fail-closed sebagai `'__error__'`), mode demo tetap
+  dari state. Assertion baru di `deleteAuditGuard` melarang kedua fungsi
+  itu membaca `cashflows.find` dari jendela, dan mengunci
+  `getDocsFromServer` di helper-nya.
 - **Bukti:** jendela cashflows ter-clamp 9.999 (`listenerWindow.ts:92-93`);
   transaksi periode tertutup yang lebih tua dari jendela tidak terlihat
   state, sehingga guard lolos padahal seharusnya menolak — persis

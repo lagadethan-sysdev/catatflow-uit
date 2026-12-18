@@ -235,3 +235,18 @@ test('importCadets: NISN divalidasi ulang, batch di-chunk, cloud beraudit per ba
   assert.match(block.body, /buildAuditLogEntry\(/, 'Setiap batch impor cloud wajib membangun entri audit.');
   assert.match(block.body, /stageAuditLog\(batch, entry\)/, 'Entri audit impor wajib distaging ke batch yang sama.');
 });
+
+test('guard dana periode tertutup wajib dari server, bukan jendela listener', () => {
+  assert.match(source, /findClosedPeriodTx/, 'helper pemeriksaan transaksi periode tertutup wajib ada.');
+  assert.match(source, /getDocsFromServer\(/, 'pemeriksaan cloud wajib dari server (bukan cache/jendela).');
+  for (const name of ['updateFundSourceDetails', 'updateFundSourceOpeningBalance']) {
+    const block = blocks.find((b) => b.name === name);
+    assert.ok(block, `Fungsi ${name} harus tetap ada.`);
+    assert.match(block.body, /findClosedPeriodTx\(fundId\)/, `${name} wajib memeriksa transaksi periode tertutup lewat helper server.`);
+    assert.doesNotMatch(
+      block.body,
+      /cashflows\.find\(\(tx\) => tx\.fundSourceId/,
+      `${name} tidak boleh hanya membaca state jendela untuk guard periode tertutup.`
+    );
+  }
+});
