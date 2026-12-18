@@ -34,17 +34,20 @@ lalu perbaiki dokumen ini pada slice yang sama.
 
 ### #1 — CI harus hijau: sediakan site key App Check untuk runner
 
-- **Status:** `SELESAI` di working tree (belum commit) — jalur (b) dipilih
-  atas (a): `recaptchaSiteKey` di `firebase-applet-config.json` (tracked)
-  kini terisi dari `.env.local` yang sama (key publik, sudah tertanam di
-  bundle live). `node scripts/check-appcheck-key.mjs` lolos dari sumber
-  config tracked pada sesi ini. Jalur secret GitHub menjadi tidak perlu.
-  Verifikasi akhir yang masih tersisa: satu run CI hijau penuh setelah
-  commit ini ter-push — catat hash run-nya di sini saat itu terjadi.
+- **Status:** `SEBAGIAN` — jalur (b) sudah dikirim di commit `eedd6ab`:
+  `recaptchaSiteKey` di `firebase-applet-config.json` (tracked) kini
+  terisi dari `.env.local` yang sama (key publik, sudah tertanam di
+  bundle live). Jalur secret GitHub menjadi tidak perlu.
+  `node scripts/check-appcheck-key.mjs` exit 0 pada sesi ini, tetapi
+  sumber yang terbaca adalah `.env.local` lokal — kecocokan jalur
+  tracked di CI (tanpa `.env.local`) belum terbukti di sini. Sisa:
+  satu run CI hijau penuh setelah commit ter-push — catat hash run-nya
+  di sini saat itu terjadi.
 - **Bukti:** `.github/workflows/ci.yml:47-48` menjalankan `npm run build`
   tanpa env apa pun; `scripts/check-appcheck-key.mjs:54-63` gagal exit 1
   bila key kosong di semua sumber; `firebase-applet-config.json:11`
-  (`recaptchaSiteKey: ""`) kosong di repo tracked; `.env.local` lokal ada
+  kini terisi (kondisi awal saat saran ditulis: `recaptchaSiteKey: ""`
+  kosong di repo tracked); `.env.local` lokal ada
   tetapi gitignored (`.gitignore:11`, pola `.env*`) sehingga tidak ikut
   ke checkout CI.
 - **Dampak konkret:** setiap push → job `verify` merah di langkah build →
@@ -67,17 +70,20 @@ lalu perbaiki dokumen ini pada slice yang sama.
 
 ### #2 — Deploy berikutnya wajib urutan indeks → rules → hosting
 
-- **Status:** `SEBAGIAN` — urutan sudah dijalankan pada deploy
-  `e59a4fc` (18 Des); belum menjadi checklist tertulis di dokumen deploy.
+- **Status:** `SELESAI` — checklist tiga perintah (indeks → rules →
+  hosting) kini tertulis di `TECH-STACK.md` §Hosting & deploy pada
+  slice docs yang sama; urutannya sendiri sudah dijalankan pada deploy
+  `e59a4fc` (18 Des). Antrean `PROGRES.md` per-slice tetap praktik
+  manual.
 - **Bukti:** listener `paymentAllocations` memakai query komposit yang
   butuh indeks (`src/services/listenerWindow.ts:75-80` target koleksi;
   `firestore.indexes.json:51-58`); guard struktur indeks di
   `regressionClassGuard` hanya memverifikasi keberadaan entri di file,
   bukan urutan deploy-nya.
-- **Fix terkecil:** satu blok checklist tiga perintah di `TECH-STACK.md`
-  §Hosting & deploy (saat ini hanya memuat perintah gabungan lama), dan
-  satu baris di `PROGRES.md` antrean setiap slice yang menyentuh
-  `firestore.indexes.json`/`firestore.rules`.
+- **Fix terkecil:** checklist tiga perintah beserta kalimat kewajiban
+  menempelkannya pada slice yang menyentuh `firestore.indexes.json`/
+  `firestore.rules` kini ada di `TECH-STACK.md` §Hosting & deploy;
+  antrean di `PROGRES.md` tetap praktik manual tiap slice.
 - **Anti-regresi:** slice yang mengubah `firestore.indexes.json` tanpa
   baris checklist deploy pada PR/commit yang sama dianggap belum selesai
   (definisi selesai di `AGENTS.md`).
@@ -87,16 +93,19 @@ lalu perbaiki dokumen ini pada slice yang sama.
 
 ### #3 — Urutan jendela cadets: createdAt, bukan fullName
 
-- **Status:** `SEBAGIAN` — kode di working tree sudah diubah
-  (`src/services/listenerWindow.ts:54-59` `orderBy: 'createdAt'`;
-  `firestore.indexes.json:27-34` indeks `schoolId+createdAt ASC`);
-  belum commit, belum deploy indeks.
+- **Status:** `SELESAI` di `eedd6ab` — kode
+  (`src/services/listenerWindow.ts:59` `orderBy: 'createdAt'` pada
+  jendela `cadets`) dan indeks (`firestore.indexes.json:27-34` indeks
+  `schoolId+createdAt ASC`) ter-commit; indeks ter-deploy ke server dan
+  terverifikasi live pada sesi sebelumnya (belum diverifikasi ulang di
+  sesi ini).
 - **Bukti:** query di `src/context/useFinanceData.ts:286-291` memakai
   `LISTENER_WINDOW.cadets.orderBy` dengan `limit(cadetWindow + 1)`; pada
   urutan alfabet lama, taruna aktif bernama akhir alfabet terpotong
   lebih dulu saat koleksi melewati 1.000 (alumni ikut terhitung).
-- **Fix:** sudah diterapkan di working tree. Sisa langkah: commit +
-  deploy `firestore:indexes` **sebelum** hosting yang memuat kode ini.
+- **Fix:** sudah diterapkan dan ter-deploy (lihat Status). Urutan
+  `firestore:indexes` **sebelum** hosting dijalankan pada deploy sesi
+  lalu; tertulisnya menjadi checklist di `TECH-STACK.md` (lihat #2).
 - **Anti-regresi:** guard indeks kelas 5 di `regressionClassGuard`
   memaksa config ↔ indeks sinkron; bila seseorang mengembalikan
   `fullName` tanpa mengganti indeks, test merah sebelum deploy.
@@ -105,15 +114,18 @@ lalu perbaiki dokumen ini pada slice yang sama.
 
 ### #4 — Ringkasan integritas AuditView: tampilkan penyebutnya
 
-- **Status:** `SEBAGIAN` — teks header sudah diubah di working tree
-  (`src/components/AuditView.tsx` menghitung `checkedAuditCount` dan
-  menampilkan "sudah diperiksa X dari Y entri termuat"); belum commit.
+- **Status:** `SELESAI` di `eedd6ab` — `src/components/AuditView.tsx`
+  menghitung `checkedAuditCount` dan menampilkan "sudah diperiksa X dari
+  Y entri termuat" (ada di HEAD; spesifikasi e2e yang mengunjungi
+  AuditView lulus 56 passed + 4 skipped pada sesi audit ini, tanpa
+  assertion khusus atas teks header).
 - **Bukti:** `summarizeVerdicts` hanya mengagregasi verdict yang ada di
   cache (`AuditView.tsx:214-222` versi sebelum perubahan ini), sementara
   verifikasi kini per halaman tampil (`:156-212`). Persentase "100%
   cocok" bisa berarti 25 dari 400 entri.
-- **Fix:** sudah diterapkan (penyebut eksplisit). Sisa: commit;
-  verifikasi visual lewat e2e layout yang sudah mengunjungi AuditView.
+- **Fix:** sudah diterapkan dan ter-commit (penyebut eksplisit).
+  Verifikasi: spesifikasi e2e yang mengunjungi AuditView lulus; assertion
+  khusus atas teks header belum ada.
 - **Anti-regresi:** bila kelak verifikasi halaman diganti mode lain,
   teks header wajib tetap menyebut cakupan pemeriksaannya — ubah teks
   dan perilaku dalam slice yang sama.
@@ -122,11 +134,14 @@ lalu perbaiki dokumen ini pada slice yang sama.
 
 ### #5 — Kontak wali: fetch lazy per taruna, bukan seluruh roster saat login
 
-- **Status:** `SELESAI` di working tree (belum commit) — `ensureGuardianPhone(cadetId)`
-  di `FinanceContext` me-`get` sekali per id (cache ref yang sama) dan efek
-  roster-login dihapus; pembuka modal WA di `useCadetDuesModals` memanggilnya
-  sebelum membangun pesan. Admin tetap lewat listener `list` yang sudah ada
-  (di `useFinanceData`), demo tetap dari state.
+- **Status:** `SEBAGIAN` — kode sudah di-commit `eedd6ab`:
+  `ensureGuardianPhone(cadetId)` di `FinanceContext` me-`get` sekali per
+  id (cache ref yang sama) dan efek roster-login dihapus; pembuka modal
+  WA di `useCadetDuesModals` memanggilnya sebelum membangun pesan.
+  Admin tetap lewat listener `list` yang sudah ada (di `useFinanceData`),
+  demo tetap dari state. Sisa: anti-regresi belum ditegakkan — nol
+  kecocokan `ensureGuardianPhone`/`contactCadetIdsKey` di file
+  `*.test.ts` (dipindai sesi ini).
 - **Bukti:** efek di `FinanceContext.tsx:430-460` berjalan saat
   `contactCadetIdsKey` berubah; untuk bendahara (non-admin, rules
   menolak `list` — `firestore.rules` match `cadetContacts` hanya
@@ -147,13 +162,13 @@ lalu perbaiki dokumen ini pada slice yang sama.
 
 ### #6 — Guard saldo awal dari server, bukan jendela listener
 
-- **Status:** `SELESAI` di working tree (belum commit) — helper bersama
+- **Status:** `SELESAI` di `9b15d9f` — helper bersama
   `findClosedPeriodTx(fundId)` dipakai kedua guard (ganti `kind` dan saldo
   awal): mode cloud me-query server per bulan tertutup dengan
   `getDocsFromServer` (fail-closed sebagai `'__error__'`), mode demo tetap
-  dari state. Assertion baru di `deleteAuditGuard` melarang kedua fungsi
-  itu membaca `cashflows.find` dari jendela, dan mengunci
-  `getDocsFromServer` di helper-nya.
+  dari state. Assertion `deleteAuditGuard` (ada di HEAD, terverifikasi
+  sesi ini) melarang kedua fungsi membaca `cashflows.find` dari jendela
+  dan mengunci `getDocsFromServer` di helper-nya.
 - **Bukti:** jendela cashflows ter-clamp 9.999 (`listenerWindow.ts:92-93`);
   transaksi periode tertutup yang lebih tua dari jendela tidak terlihat
   state, sehingga guard lolos padahal seharusnya menolak — persis
