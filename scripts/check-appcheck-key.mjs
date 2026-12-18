@@ -35,11 +35,15 @@ function readEnvFile(path) {
 }
 
 function resolveSiteKey() {
-  const fromProcess = String(process.env.VITE_APPCHECK_SITE_KEY ?? '').trim();
-  if (fromProcess) return { value: fromProcess, source: 'env proses' };
+  // Sumber pertama yang TERDEFINISI menang — termasuk yang kosong.
+  // Ini meniru presedensi Vite (env proses mengalahkan file .env):
+  // melewati nilai kosong ke sumber berikutnya membuat guard lolos
+  // padahal bundle tertanam kosong (jalur diam-diam tanpa App Check).
+  const fromProcess = process.env.VITE_APPCHECK_SITE_KEY;
+  if (fromProcess !== undefined) return { value: fromProcess.trim(), source: 'env proses' };
   for (const file of ['.env.production.local', '.env.production', '.env.local', '.env']) {
     const value = readEnvFile(file);
-    if (value) return { value, source: file };
+    if (value !== null) return { value: value.trim(), source: file };
   }
   try {
     const config = JSON.parse(readFileSync('firebase-applet-config.json', 'utf8'));

@@ -48,4 +48,9 @@ test('T-5: build produksi gagal keras bila site key App Check kosong', () => {
   assert.match(guard, /VITE_APPCHECK_SITE_KEY/, 'Guard wajib memeriksa sumber env yang sama dengan firebase.ts.');
   assert.match(guard, /recaptchaSiteKey/, 'Guard wajib memeriksa fallback firebase-applet-config.json.');
   assert.match(guard, /process\.exit\(1\)/, 'Guard wajib menggagalkan build bila key kosong.');
+  // Presedensi: sumber pertama yang TERDEFINISI menang (termasuk kosong),
+  // meniru Vite — melewati env kosong ke .env.local membuat guard lolos
+  // padahal bundle tertanam kosong.
+  assert.match(guard, /process\.env\.VITE_APPCHECK_SITE_KEY !== undefined|fromProcess !== undefined/, 'Guard wajib berhenti di env proses yang terdefinisi walau kosong.');
+  assert.match(guard, /value !== null/, 'Guard wajib berhenti di file .env pertama yang terdefinisi walau kosong.');
 });

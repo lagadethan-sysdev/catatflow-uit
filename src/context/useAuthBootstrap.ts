@@ -76,8 +76,11 @@ export function useAuthBootstrap({
           setLoadingData(true);
           const userRef = doc(db, 'users', user.uid);
           const snap = await getDoc(userRef);
-          const isBootAdmin =
-            user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase() && user.emailVerified;
+          // Samakan dengan rules (banding persis terhadap token.email):
+          // perbandingan case-insensitive di sini membuat klien mengambil
+          // jalur bootstrap lalu batch-nya ditolak rules tanpa jalan keluar
+          // selain reload. Gagal tertutup ke layar belum-terdaftar lebih baik.
+          const isBootAdmin = user.email === BOOTSTRAP_ADMIN_EMAIL && user.emailVerified;
 
           if (!snap.exists()) {
             // --- TEMUAN K-1: TIDAK ADA LAGI PENDAFTARAN MANDIRI ---
