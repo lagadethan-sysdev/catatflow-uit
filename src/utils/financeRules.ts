@@ -42,7 +42,20 @@ import {
   WeeklyBankReconciliationSummary,
 } from '../types/finance';
 
-export const APP_TIME_ZONE = 'Asia/Makassar';
+// Helper tanggal/format dipindah ke dateFormat.ts (slice seam graphify);
+// financeRules tetap mengekspor ulang nama publiknya agar semua import
+// path lama tidak berubah, dan mengimpor yang masih dipakai internal.
+import { MONTH_NAMES_ID, formatDateID, formatMonthLabel, getTodayISO } from './dateFormat';
+
+export {
+  addDaysISO,
+  APP_TIME_ZONE,
+  formatDateID,
+  formatMonthLabel,
+  formatTimeID,
+  getCurrentMonthISO,
+  getTodayISO,
+} from './dateFormat';
 
 const CADET_FEE_CATEGORY_IDS = new Set<string>(STANDARD_CADET_FEE_PRESETS.map((p) => p.id));
 
@@ -52,46 +65,6 @@ const CADET_FEE_CATEGORY_IDS = new Set<string>(STANDARD_CADET_FEE_PRESETS.map((p
 export function isCadetFeeCategory(categoryId: string): boolean {
   return CADET_FEE_CATEGORY_IDS.has(categoryId);
 }
-
-const appDateFormatter = new Intl.DateTimeFormat('en-CA', {
-  timeZone: APP_TIME_ZONE,
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-});
-
-const appTimeFormatter = new Intl.DateTimeFormat('en-GB', {
-  timeZone: APP_TIME_ZONE,
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-
-// Hanya string dengan zona eksplisit yang dianggap instant. Datetime tanpa
-// zona tidak boleh digeser karena artinya bergantung pada browser pemakai.
-const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/i;
-
-function dateISOInAppZone(date: Date): string {
-  const parts = appDateFormatter.formatToParts(date);
-  const part = (type: 'year' | 'month' | 'day') =>
-    parts.find((item) => item.type === type)?.value ?? '';
-  return `${part('year')}-${part('month')}-${part('day')}`;
-}
-
-const MONTH_NAMES_ID = [
-  'Januari',
-  'Februari',
-  'Maret',
-  'April',
-  'Mei',
-  'Juni',
-  'Juli',
-  'Agustus',
-  'September',
-  'Oktober',
-  'November',
-  'Desember',
-];
 
 export function formatIDR(amount: number): string {
   const safe = Number.isFinite(amount) ? Math.round(amount) : 0;
@@ -142,62 +115,6 @@ export function nextReferenceNo(
     if (Number.isInteger(seq) && seq > max) max = seq;
   }
   return formatReferenceNo(prefix, periodMonth, max + 1);
-}
-
-export function formatMonthLabel(periodMonth: string): string {
-  const parts = periodMonth.split('-');
-  if (parts.length !== 2) return periodMonth;
-  const year = Number(parts[0]);
-  const monthIdx = Number(parts[1]) - 1;
-  if (monthIdx < 0 || monthIdx > 11 || !Number.isFinite(year)) return periodMonth;
-  return `${MONTH_NAMES_ID[monthIdx]} ${year}`;
-}
-
-export function formatDateID(value: string): string {
-  if (!value) return '-';
-  const text = value.trim();
-  let isoDate = text.slice(0, 10);
-  if (ISO_INSTANT.test(text)) {
-    const parsed = new Date(text);
-    if (!Number.isNaN(parsed.getTime())) isoDate = dateISOInAppZone(parsed);
-  }
-  const parts = isoDate.split('-');
-  if (parts.length !== 3) return value;
-  const monthIdx = Number(parts[1]) - 1;
-  if (monthIdx < 0 || monthIdx > 11) return value;
-  return `${Number(parts[2])} ${MONTH_NAMES_ID[monthIdx].slice(0, 3)} ${parts[0]}`;
-}
-
-export function formatTimeID(value: string): string {
-  const text = value.trim();
-  if (!ISO_INSTANT.test(text)) return '--:--';
-  const parsed = new Date(text);
-  if (Number.isNaN(parsed.getTime())) return '--:--';
-  const parts = appTimeFormatter.formatToParts(parsed);
-  const part = (type: 'hour' | 'minute') =>
-    parts.find((item) => item.type === type)?.value ?? '00';
-  return `${part('hour')}:${part('minute')}`;
-}
-
-export function getTodayISO(now: Date = new Date()): string {
-  return dateISOInAppZone(now);
-}
-
-export function addDaysISO(isoDate: string, days: number): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
-  if (!match || !Number.isInteger(days)) return isoDate;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  if (month < 1 || month > 12 || day < 1 || day > daysInMonth) return isoDate;
-  const date = new Date(Date.UTC(year, month - 1, day));
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
-export function getCurrentMonthISO(): string {
-  return getTodayISO().slice(0, 7);
 }
 
 export function canPerformAction(role: UserRole, permission: PermissionKey): boolean {
@@ -514,44 +431,73 @@ export function evaluateCadetClearance(
   invoices: Invoice[],
   todayIso: string
 ): CadetClearance {
-  const cadetInvoices = invoices.filter((inv) => inv.cadetId === cadetId);
-  let totalBilled = 0;
-  let totalDiscount = 0;
-  let totalPaid = 0;
-  let unpaidInvoiceCount = 0;
-  let overdueInvoiceCount = 0;
+  return buildCadetClearances(invoices.filter((inv) => inv.cadetId === cadetId), todayIso).get(cadetId) ?? {
+    cadetId,
+    totalBilled: 0,
+    totalDiscount: 0,
+    totalPaid: 0,
+    totalArrears: 0,
+    unpaidInvoiceCount: 0,
+    overdueInvoiceCount: 0,
+    canTakeExam: true,
+    canJoinShipPKL: true,
+    canTransferSchool: true,
+    statusLabel: 'Memenuhi Syarat',
+  };
+}
 
-  for (const inv of cadetInvoices) {
+/**
+ * Kelayakan semua taruna dalam SATU lintasan atas daftar tagihan.
+ * Setara dengan memanggil evaluateCadetClearance per taruna, tetapi tanpa
+ * filter O(tagihan) per taruna (450 × 12.000 → sekali jalan). Dipakai
+ * FinanceContext untuk peta clearances.
+ */
+export function buildCadetClearances(
+  invoices: Invoice[],
+  todayIso: string
+): Map<string, CadetClearance> {
+  const byCadet = new Map<string, {
+    totalBilled: number;
+    totalDiscount: number;
+    totalPaid: number;
+    unpaidInvoiceCount: number;
+    overdueInvoiceCount: number;
+  }>();
+  for (const inv of invoices) {
+    let agg = byCadet.get(inv.cadetId);
+    if (!agg) {
+      agg = { totalBilled: 0, totalDiscount: 0, totalPaid: 0, unpaidInvoiceCount: 0, overdueInvoiceCount: 0 };
+      byCadet.set(inv.cadetId, agg);
+    }
     const disc = getInvoiceDiscount(inv);
     const net = getInvoiceNetAmount(inv);
-    totalBilled += net;
-    totalDiscount += disc;
-    totalPaid += inv.paidAmount;
-    const rem = Math.max(0, net - inv.paidAmount);
-    if (rem > 0) {
-      unpaidInvoiceCount += 1;
-      if (inv.dueDate < todayIso) {
-        overdueInvoiceCount += 1;
-      }
+    agg.totalBilled += net;
+    agg.totalDiscount += disc;
+    agg.totalPaid += inv.paidAmount;
+    if (Math.max(0, net - inv.paidAmount) > 0) {
+      agg.unpaidInvoiceCount += 1;
+      if (inv.dueDate < todayIso) agg.overdueInvoiceCount += 1;
     }
   }
-
-  const totalArrears = Math.max(0, totalBilled - totalPaid);
-  const isClear = totalArrears === 0;
-
-  return {
-    cadetId,
-    totalBilled,
-    totalDiscount,
-    totalPaid,
-    totalArrears,
-    unpaidInvoiceCount,
-    overdueInvoiceCount,
-    canTakeExam: isClear,
-    canJoinShipPKL: isClear,
-    canTransferSchool: isClear,
-    statusLabel: isClear ? 'Memenuhi Syarat' : 'Tertahan (Belum Lunas)',
-  };
+  const result = new Map<string, CadetClearance>();
+  for (const [cadetId, agg] of byCadet) {
+    const totalArrears = Math.max(0, agg.totalBilled - agg.totalPaid);
+    const isClear = totalArrears === 0;
+    result.set(cadetId, {
+      cadetId,
+      totalBilled: agg.totalBilled,
+      totalDiscount: agg.totalDiscount,
+      totalPaid: agg.totalPaid,
+      totalArrears,
+      unpaidInvoiceCount: agg.unpaidInvoiceCount,
+      overdueInvoiceCount: agg.overdueInvoiceCount,
+      canTakeExam: isClear,
+      canJoinShipPKL: isClear,
+      canTransferSchool: isClear,
+      statusLabel: isClear ? 'Memenuhi Syarat' : 'Tertahan (Belum Lunas)',
+    });
+  }
+  return result;
 }
 
 export interface BudgetRealizationRow {
@@ -1344,11 +1290,6 @@ export function requiresStampDuty(amount: number): boolean {
   return Number.isFinite(amount) && amount > STAMP_DUTY_THRESHOLD_IDR;
 }
 
-export function getStampDutyLabel(amount: number): string {
-  if (!requiresStampDuty(amount)) return 'Bebas Meterai (≤ Rp 5.000.000)';
-  return `Wajib Meterai ${formatIDR(STAMP_DUTY_AMOUNT_IDR)} (UU No. 10/2020 · > Rp 5 jt)`;
-}
-
 /**
  * Validates SPJ proof attachment rules for daily cashflow and payment entries:
  * - Either 'ada_bukti' with a valid compressed image Data URL
@@ -1364,7 +1305,9 @@ export function isAcceptableProofUrl(value: string | undefined): boolean {
   const url = (value ?? '').trim();
   // Rujukan dokumen diperiksa lebih dulu: id transaksi bisa lebih pendek dari 20 karakter.
   if (url.startsWith('proofFiles/')) return url.length > 'proofFiles/'.length;
-  if (url.startsWith('data:image/')) return url.length >= 20;
+  // Batas atas sama dengan rules (data.dataUrl <= 300000): tanpa ini data URL
+  // raksasa lolos validasi klien lalu membunuh batch dengan error permission mentah.
+  if (url.startsWith('data:image/')) return url.length >= 20 && url.length <= 300000;
   return false;
 }
 
@@ -1599,6 +1542,45 @@ export function parseBankStatementCsv(
   });
 
   return { items, errors };
+}
+
+/**
+ * Kunci dedup satu baris mutasi: dana+tanggal+arah+nominal+keterangan.
+ * Ref hasil parser tidak bisa jadi kunci — ref hasil generate menyematkan
+ * posisi baris dalam tempelan, jadi tempelan yang sama menghasilkan ref
+ * yang sama hanya bila urutannya sama.
+ */
+export function bankStatementDedupKey(row: {
+  fundSourceId: string;
+  date: string;
+  type: string;
+  amount: number;
+  description: string;
+}): string {
+  return `${row.fundSourceId}|${row.date}|${row.type}|${Math.round(row.amount)}|${row.description.trim().toLowerCase()}`;
+}
+
+/** Saring draft impor terhadap baris yang sudah ada dan terhadap sesamanya. */
+export function dedupeBankStatementDrafts<T extends {
+  fundSourceId: string;
+  date: string;
+  type: string;
+  amount: number;
+  description: string;
+}>(drafts: readonly T[], existing: readonly T[]): { fresh: T[]; skipped: number } {
+  const seen = new Set(existing.map((row) => bankStatementDedupKey(row)));
+  const fresh: T[] = [];
+  let skipped = 0;
+  for (const draft of drafts) {
+    const key = bankStatementDedupKey(draft);
+    if (seen.has(key)) {
+      skipped += 1;
+      continue;
+    }
+    seen.add(key);
+    fresh.push(draft);
+  }
+  return { fresh, skipped };
 }
 
 /**
@@ -2200,7 +2182,7 @@ export function chunkByWrites<T>(
 export interface BulkInvoiceWriteGroup {
   invoice: Invoice;
   allocation?: PaymentAllocation;
-  creditUpdate?: { creditId: string; newBalance: number };
+  creditUpdate?: { creditId: string; newBalance: number; deductAmount: number };
 }
 
 /**
@@ -2211,7 +2193,7 @@ export interface BulkInvoiceWriteGroup {
 export function buildBulkInvoiceWriteChunks(applied: {
   invoices: readonly Invoice[];
   allocations: readonly PaymentAllocation[];
-  creditUpdates: readonly { creditId: string; newBalance: number }[];
+  creditUpdates: readonly { creditId: string; newBalance: number; deductAmount: number }[];
 }): BulkInvoiceWriteGroup[][] {
   const allocationByInvoice = new Map(applied.allocations.map((a) => [a.invoiceId, a]));
   const creditByKey = new Map(applied.creditUpdates.map((u) => [u.creditId, u]));

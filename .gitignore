@@ -10,3 +10,4 @@ blob-report/
 *.log
 .env*
 !.env.example
+graphify-out/

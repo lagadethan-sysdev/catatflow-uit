@@ -107,11 +107,6 @@ export function usePaymentMutations({
         notifyError(err);
         return { ok: false, error: err };
       }
-      if (currentUser.role === 'staf' && params.paymentMethod !== 'tunai') {
-        const err = 'Staf Wakil Bendahara hanya boleh menerima tunai di loket. Transfer/QRIS dicatat Bendahara.';
-        notifyError(err);
-        return { ok: false, error: err };
-      }
       const inv = invoices.find((i) => i.id === params.invoiceId);
       if (!inv) return { ok: false, error: 'Tagihan tidak ditemukan.' };
 
@@ -457,11 +452,6 @@ export function usePaymentMutations({
     }): Promise<{ ok: boolean; referenceNo?: string; titipanAmount?: number; allocatedCount?: number; error?: string }> => {
       if (!currentUser || !canPerformAction(currentUser.role, 'record_installment')) {
         const err = 'Akses ditolak: peran Anda tidak memiliki izin mencatat pembayaran iuran.';
-        notifyError(err);
-        return { ok: false, error: err };
-      }
-      if (currentUser.role === 'staf' && params.paymentMethod !== 'tunai') {
-        const err = 'Staf Wakil Bendahara hanya boleh menerima tunai di loket (multi lump sum tunai). Transfer/QRIS dicatat Bendahara.';
         notifyError(err);
         return { ok: false, error: err };
       }

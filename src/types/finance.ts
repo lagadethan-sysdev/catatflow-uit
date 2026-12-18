@@ -3,7 +3,7 @@ export const SCHOOL_NAME = 'SMK Maritim Nusantara Kupang';
 export const SCHOOL_ADDRESS = 'Jl. Timor Raya KM 12, Kel. Lasiana, Kec. Kelapa Lima, Kota Kupang, NTT';
 export const BOOTSTRAP_ADMIN_EMAIL = 'lagadethan@gmail.com';
 
-export type UserRole = 'admin' | 'bendahara' | 'auditor' | 'staf';
+export type UserRole = 'admin' | 'bendahara' | 'auditor';
 
 export type TransactionType = 'pemasukan' | 'pengeluaran';
 export type PaymentMethod = 'tunai' | 'transfer' | 'qris';
@@ -710,7 +710,6 @@ export type PermissionKey =
 export const ROLE_LABELS: Record<UserRole, string> = {
   admin: 'Admin Sistem',
   bendahara: 'Bendahara Sekolah',
-  staf: 'Staf Administrasi (Wakil Bendahara)',
   auditor: 'Auditor Internal',
 };
 
@@ -719,10 +718,6 @@ export const ROLE_LABELS: Record<UserRole, string> = {
  * - Admin Sistem: creates staff accounts by role, manages master data (kelas & taruna) and Saldo Awal kantong kas.
  * - Bendahara Sekolah: executes all daily financial input (arus kas, tagihan/cicilan taruna, pagu anggaran, WA, koreksi kas)
  *   plus manages Kategori Pemasukan/Pengeluaran and Sumber Dana / Kantong Kas Sekolah.
- * - Staf Administrasi (Wakil Bendahara): menerima pembayaran TUNAI dari orang tua
- *   (cicilan per-tagihan maupun multi-tagihan lump sum) saat bendahara berhalangan,
- *   kirim WA pengingat/kuitansi, dan cetak PDF. Transfer/QRIS, refund titipan,
- *   koreksi, dan kelola master tetap eksklusif Bendahara.
  * - Auditor Internal: full read-only audit & PDF reporting access.
  */
 export const ROLE_PERMISSIONS: Record<UserRole, Record<PermissionKey, boolean>> = {
@@ -753,23 +748,6 @@ export const ROLE_PERMISSIONS: Record<UserRole, Record<PermissionKey, boolean>> 
     manage_opening_balance: false,
     manage_roles: false,
     delete_records: true,
-  },
-  staf: {
-    view_all: true,
-    record_cashflow: false,
-    // Staf = Wakil Bendahara (kasir tunai): menerima tunai + multi tunai
-    // dari orang tua saat bendahara berhalangan (sakit/kegiatan luar).
-    // Transfer/QRIS, refund, koreksi, dan kelola master tetap Bendahara.
-    record_installment: true,
-    manage_invoices: false,
-    manage_budgets: false,
-    send_wa_reminder: true,
-    export_pdf: true,
-    manage_master_data: false,
-    manage_categories: false,
-    manage_opening_balance: false,
-    manage_roles: false,
-    delete_records: false,
   },
   auditor: {
     view_all: true,

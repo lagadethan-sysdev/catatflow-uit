@@ -138,12 +138,47 @@ export function useFinanceData({
         ? query(baseQuery, orderBy(cfg.orderBy, 'desc'), limit(windowSize + 1))
         : baseQuery;
 
+      // Cache objek hasil mapper per id dokumen: snapshot berikutnya hanya
+      // memetakan ulang dokumen yang berubah (docChanges), dokumen lain
+      // mempertahankan referensi objek yang sama sehingga memo konsumen
+      // (clearances, recap, derived) tidak ikut invalid. Sebelumnya setiap
+      // snapshot — termasuk perubahan 1 dokumen — memetakan ulang seluruh
+      // jendela (hingga 12.000 dokumen).
+      let cache = new Map<string, T>();
       const u = onSnapshot(
         q,
         (snap) => {
           const hasMore = cfg ? snap.docs.length > windowSize : false;
           const visible = hasMore ? snap.docs.slice(0, windowSize) : snap.docs;
-          setter(visible.map((d) => mapper(d.id, d.data() as Record<string, unknown>)));
+          // Dokumen yang berubah/dihapus di snapshot ini dibuang dari cache
+          // agar pemetaan ulang hanya terjadi untuk dokumen itu.
+          for (const change of snap.docChanges()) {
+            if (change.type !== 'added') cache.delete(change.doc.id);
+          }
+          const visibleIds = new Set<string>();
+          const items: T[] = [];
+          for (const d of visible) {
+            visibleIds.add(d.id);
+            const cachedItem = cache.get(d.id);
+            if (cachedItem !== undefined) {
+              items.push(cachedItem);
+            } else {
+              const mapped = mapper(d.id, d.data() as Record<string, unknown>);
+              cache.set(d.id, mapped);
+              items.push(mapped);
+            }
+          }
+          // Buang entri di luar jendela agar cache tidak tumbuh tanpa batas
+          // (jendela bergeser saat dokumen baru masuk / batas berubah).
+          if (cache.size > visibleIds.size) {
+            const next = new Map<string, T>();
+            for (const id of visibleIds) {
+              const v = cache.get(id);
+              if (v !== undefined) next.set(id, v);
+            }
+            cache = next;
+          }
+          setter(items);
 
           if (cfg) {
             setTruncatedCols((prev) =>

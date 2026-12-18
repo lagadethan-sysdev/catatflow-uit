@@ -77,6 +77,10 @@ test('layout tidak meluber di semua lebar dan bagian', async ({ page }) => {
     await page.waitForTimeout(500);
     periksa('arus-kas/transaksi', w, await ukur(page));
 
+    await tampak(page.getByRole('button', { name: /Buku Kas Umum/ })).click();
+    await page.waitForTimeout(500);
+    periksa('arus-kas/bku', w, await ukur(page));
+
     await tampak(page.getByRole('button', { name: /Buku Pembantu Bank/ })).click();
     await page.waitForTimeout(500);
     periksa('arus-kas/buku-bank', w, await ukur(page));
@@ -124,6 +128,10 @@ test('layout tidak meluber di semua lebar dan bagian', async ({ page }) => {
     await bukaBagian(page, /Anggaran/);
     await page.waitForTimeout(600);
     periksa('anggaran', w, await ukur(page));
+
+    await bukaBagian(page, /Akun & Kategori/);
+    await page.waitForTimeout(600);
+    periksa('pengaturan', w, await ukur(page));
   }
 
   expect(violations, violations.join('\n')).toEqual([]);

@@ -14,7 +14,7 @@ const invoiceSource = readFileSync(join(here, 'useInvoiceMutations.ts'), 'utf8')
 
 const invoice = (id: string) => ({ id, cadetId: `cadet-${id}`, categoryId: 'cat-spp' }) as never;
 const allocation = (invoiceId: string) => ({ id: `alloc-${invoiceId}`, invoiceId }) as never;
-const credit = (creditId: string) => ({ creditId, newBalance: 1 }) as never;
+const credit = (creditId: string) => ({ creditId, newBalance: 1, deductAmount: 1 });
 
 test('tagihan massal di-chunk per tulisan, bukan per jumlah invoice', () => {
   const ids = Array.from({ length: 200 }, (_, i) => `inv-${i}`);
@@ -54,4 +54,49 @@ test('kedua jalur tagihan massal memakai helper chunk beraudit', () => {
     assert.match(body, /commitBulkInvoiceChunks\(/, `${name} wajib lewat helper chunk beraudit.`);
     assert.doesNotMatch(body, /const batch = writeBatch\(db\);/, `${name} tidak boleh membuka batch tak terchunk.`);
   }
+  // Commit per chunk wajib transaksi baca-ulang saldo titipan (bukan batch
+  // absolut): dua sesi konkuren tidak boleh membelanjakan titipan yang sama.
+  const chunkStart = invoiceSource.indexOf('async function commitBulkInvoiceChunks');
+  const hookStart = invoiceSource.indexOf('export function useInvoiceMutations');
+  assert.ok(chunkStart > -1 && hookStart > chunkStart, 'commitBulkInvoiceChunks harus tetap ada sebelum hook.');
+  const chunkBody = invoiceSource.slice(chunkStart, hookStart);
+  assert.match(chunkBody, /runTransaction\(db, async \(transaction\)/, 'chunk massal wajib commit via transaksi.');
+  assert.doesNotMatch(chunkBody, /const batch = writeBatch\(db\)/, 'chunk massal tidak boleh memakai batch absolut.');
+  assert.match(chunkBody, /deductAmount/, 'saldo titipan wajib dikurangi dari saldo segar hasil baca transaksi.');
+  assert.match(chunkBody, /existingInvoiceIds/, 'invoice deterministik yang sudah ada wajib dilewati, bukan ditulis ulang.');
+  // Id invoice massal deterministik per taruna+kategori+periode agar
+  // retry/run konkuren tidak membuat duplikat tagihan.
+  assert.match(invoiceSource, /inv-\$\{periodMonth\}-\$\{sppCat\.id\}-\$\{c\.id\}/, 'id tagihan SPP massal wajib deterministik.');
+  assert.match(invoiceSource, /inv-\$\{d\.periodMonth\}-\$\{d\.categoryId\}-\$\{d\.cadetId\}/, 'id tagihan tahunan massal wajib deterministik.');
+  // Urutan transaksi chunk: baca invoice (getAll) HARUS mendahului
+  // validasi saldo titipan — retry setelah chunk ter-commit tidak boleh
+  // gagal "saldo berubah" padahal tidak ada yang perlu dikurangi lagi.
+  // Baca massal wajib paralel (Promise.all di dalam transaksi); baca
+  // berurutan satu per satu menembus latensi jaringan sekolah (finding #10).
+  const invoiceReadAt = chunkBody.indexOf('Promise.all(');
+  const validateAt = chunkBody.indexOf('Saldo titipan sudah berubah');
+  assert.ok(
+    invoiceReadAt > -1 && validateAt > invoiceReadAt,
+    'validasi titipan wajib SETELAH cek keberadaan invoice deterministik'
+  );
+  assert.equal(
+    (chunkBody.match(/Promise\.all\(/g) ?? []).length,
+    2,
+    'kedua fase baca chunk wajib paralel (invoice + kredit)'
+  );
+  assert.doesNotMatch(
+    chunkBody,
+    /for \(const group of chunk\) \{\s*\n\s*const snap = await transaction\.get/,
+    'chunk tidak boleh membaca invoice satu per satu secara berurutan'
+  );
+  assert.match(
+    chunkBody,
+    /writtenGroups\.length > 0[\s\S]*?stageAuditLog\(transaction, entry\)/,
+    'audit chunk wajib hanya di-stage bila ada invoice tertulis'
+  );
+  assert.match(
+    chunkBody,
+    /writtenCount === 0\) rollbackAuditChainHead\(\)/,
+    'kepala rantai wajib direset bila chunk nol tulisan (retry penuh)'
+  );
 });

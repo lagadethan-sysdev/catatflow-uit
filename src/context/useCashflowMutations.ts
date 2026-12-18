@@ -1,8 +1,13 @@
 import { useCallback } from 'react';
 
 import {
+  collection,
   doc,
+  getDocsFromServer,
+  query,
+  runTransaction,
   serverTimestamp,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import {
@@ -54,7 +59,8 @@ import {
   CorrectCashflowInput,
 } from './financeContextTypes';
 import { makeDocId } from './financeContextUtils';
-import { buildAuditLogEntry, rollbackAuditChainHead, stageAuditLog } from './auditLogWriter';
+import { createAuditEntry, getAuditChainHead, setAuditChainHead, withAuditChainLock } from './auditChain';
+import { buildAuditLogEntry, fetchAuditChainHead, rollbackAuditChainHead, stageAuditLog } from './auditLogWriter';
 
 import type { Dispatch, SetStateAction } from 'react';
 
@@ -420,8 +426,31 @@ export function useCashflowMutations({
         notifyError(`Transaksi ${target.referenceNo} sudah pernah dibalik. Pembalikan kedua ditolak agar kas dan piutang tidak selisih.`);
         return false;
       }
-      const linkedAllocations = paymentAllocations.filter((a) => a.cashflowId === target.id);
-      if (linkedAllocations.length > 0) {
+      // Pemeriksaan alokasi: cloud memakai query terarah per cashflowId dari
+      // SERVER (bukan cache lokal — jawaban cache bisa 0 untuk alokasi lama
+      // di luar jendela). Jendela listener paymentAllocations hanya 1000
+      // terbaru, jadi state tidak lengkap untuk transaksi lama. Gagal
+      // memeriksa = tolak (fail-closed): jurnal pembalik tanpa tahu alokasi
+      // adalah celah lama.
+      let linkedAllocationCount: number;
+      if (mode === 'cloud') {
+        try {
+          const allocSnap = await getDocsFromServer(
+            query(
+              collection(db, 'paymentAllocations'),
+              where('schoolId', '==', SCHOOL_ID),
+              where('cashflowId', '==', target.id)
+            )
+          );
+          linkedAllocationCount = allocSnap.size;
+        } catch (err) {
+          notifyError(`Gagal memeriksa alokasi pembayaran: ${err instanceof Error ? err.message : 'jaringan/cloud tidak tersedia.'}`);
+          return false;
+        }
+      } else {
+        linkedAllocationCount = paymentAllocations.filter((a) => a.cashflowId === target.id).length;
+      }
+      if (linkedAllocationCount > 0) {
         notifyError('Transaksi ini terkait pembayaran multi-tagihan (alokasi pembayaran). Koreksi dilakukan per tagihan, bukan dengan satu jurnal pembalik kas.');
         return false;
       }
@@ -518,56 +547,107 @@ export function useCashflowMutations({
 
       if (mode === 'cloud') {
         try {
-          const batch = writeBatch(db);
           const { id: _id, ...payload } = contraTx;
-          batch.set(doc(db, 'cashflows', id), {
-            ...payload,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          if (linkedInvoice && invoiceReversal) {
-            batch.update(doc(db, 'invoices', linkedInvoice.id), {
-              paidAmount: invoiceReversal.newPaidAmount,
-              status: invoiceReversal.newStatus,
-              updatedAt: serverTimestamp(),
+          const korRef = doc(db, 'cashflows', id);
+          // Transaksi seperti pembayaran: invoice dibaca segar di server dan
+          // pembalikan dihitung darinya — snapshot lokal yang basi tidak
+          // boleh menimpa pembayaran konkuren dengan nilai absolut. Dokumen
+          // kor-<txId> yang sudah ada = sudah pernah dibalik (tab kedua).
+          // Kepala rantai dimajukan hanya setelah commit sukses.
+          await withAuditChainLock(async () => {
+            if (!getAuditChainHead()) {
+              setAuditChainHead(await fetchAuditChainHead());
+            }
+            const head = getAuditChainHead();
+            const reversalSummary = `Jurnal pembalikan ${referenceNo} terhadap ${target.referenceNo} (${formatIDR(target.amount)}): ${cleanReason}` +
+              (linkedInvoice ? ` — invoice ${linkedInvoice.cadetName} ${linkedInvoice.categoryName}` : '');
+            const entry = await createAuditEntry({
+              logId: makeDocId('log'),
+              actor: currentUser,
+              action: 'koreksi_transaksi',
+              entityType: 'cashflow',
+              entityId: id,
+              summary: reversalSummary,
+              amount: target.amount,
+              prevLogId: head?.id ?? '',
+              prevHash: head?.hash ?? '',
+              schoolId: SCHOOL_ID,
+              createdAt: serverTimestamp(),
             });
-          }
-          const reversalSummary = `Jurnal pembalikan ${referenceNo} terhadap ${target.referenceNo} (${formatIDR(target.amount)}): ${cleanReason}` +
-            (linkedInvoice && invoiceReversal
-              ? ` — invoice ${linkedInvoice.cadetName} ${linkedInvoice.categoryName} kembali ${formatIDR(invoiceReversal.remainingAmount)}`
-              : '');
-          const reversalLog = await buildAuditLogEntry(
-            currentUser,
-            'koreksi_transaksi',
-            'cashflow',
-            id,
-            reversalSummary,
-            target.amount
-          );
-          stageAuditLog(batch, reversalLog);
-          await batch.commit();
+            await runTransaction(db, async (transaction) => {
+              const existingKor = await transaction.get(korRef);
+              if (existingKor.exists()) {
+                throw new Error(`Transaksi ${target.referenceNo} sudah pernah dibalik.`);
+              }
+              if (linkedInvoice) {
+                const invoiceRef = doc(db, 'invoices', linkedInvoice.id);
+                const freshSnap = await transaction.get(invoiceRef);
+                if (!freshSnap.exists()) {
+                  throw new Error('Tagihan terkait tidak ditemukan. Muat ulang data lalu coba lagi.');
+                }
+                const fresh = freshSnap.data() as Invoice;
+                if (isMonthClosed(fresh.periodMonth)) {
+                  throw new Error(`Invoice berada pada periode ${fresh.periodMonth} yang sudah ditutup.`);
+                }
+                const freshReversal = reverseInstallmentPayment(fresh, target.amount);
+                if (!freshReversal.valid) {
+                  throw new Error(freshReversal.error ?? 'Pembalikan cicilan tidak valid.');
+                }
+                transaction.update(invoiceRef, {
+                  paidAmount: freshReversal.newPaidAmount,
+                  status: freshReversal.newStatus,
+                  updatedAt: serverTimestamp(),
+                });
+              }
+              transaction.set(korRef, {
+                ...payload,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+              stageAuditLog(transaction, entry);
+            }).then(() => {
+              setAuditChainHead({ id: entry.logId, hash: entry.integrityHash });
+            });
+          });
         } catch (err) {
-          rollbackAuditChainHead();
-          handleFirestoreError(err, OperationType.CREATE, `cashflows/${id}`);
+          const detail = err instanceof Error ? err.message : String(err);
+          console.error('Firestore Error: ', detail);
+          notifyError(`Gagal membuat jurnal pembalik: ${detail}`);
+          return false;
         }
       } else {
+        // Paritas demo dengan cloud: pembalikan dihitung dari invoice di
+        // state SAAT COMMIT (bukan snapshot saat dialog dibuka), dan
+        // contra ganda dicek id deterministiknya — sama seperti cabang
+        // transaksi cloud. Tanpa ini demo menimpa pembayaran konkuren
+        // dengan nilai absolut yang basi.
+        const demoCurrent = linkedInvoice ? invoices.find((i) => i.id === linkedInvoice.id) : undefined;
+        const demoReversal = demoCurrent ? reverseInstallmentPayment(demoCurrent, target.amount) : null;
+        if (linkedInvoice && demoCurrent && (demoReversal?.valid === false)) {
+          notifyError(demoReversal.error ?? 'Pembalikan cicilan tidak valid.');
+          return false;
+        }
+        if (cashflows.some((c) => c.id === id)) {
+          notifyError(`Transaksi ${target.referenceNo} sudah pernah dibalik.`);
+          return false;
+        }
         const nextCashflows = [contraTx, ...cashflows];
         const nextInvoices =
-          linkedInvoice && invoiceReversal
+          demoCurrent && demoReversal?.valid
             ? invoices.map((i) =>
-                i.id === linkedInvoice.id
+                i.id === demoCurrent.id
                   ? {
                       ...i,
-                      paidAmount: invoiceReversal!.newPaidAmount,
-                      status: invoiceReversal!.newStatus,
+                      paidAmount: demoReversal.newPaidAmount,
+                      status: demoReversal.newStatus,
                       updatedAt: new Date().toISOString(),
                     }
                   : i
               )
             : invoices;
         const reversalSummary = `Jurnal pembalikan ${referenceNo} terhadap ${target.referenceNo} (${formatIDR(target.amount)}): ${cleanReason}` +
-          (linkedInvoice && invoiceReversal
-            ? ` — invoice ${linkedInvoice.cadetName} ${linkedInvoice.categoryName} kembali ${formatIDR(invoiceReversal.remainingAmount)}`
+          (demoCurrent && demoReversal?.valid
+            ? ` — invoice ${demoCurrent.cadetName} ${demoCurrent.categoryName} kembali ${formatIDR(demoReversal.remainingAmount)}`
             : '');
         const nextLogs = await appendDemoAudit(
           auditLogs,
@@ -578,7 +658,7 @@ export function useCashflowMutations({
           target.amount
         );
         setCashflows(nextCashflows);
-        if (linkedInvoice && invoiceReversal) setInvoices(nextInvoices);
+        if (demoCurrent && demoReversal?.valid) setInvoices(nextInvoices);
         setAuditLogs(nextLogs);
         persistDemo({ cashflows: nextCashflows, invoices: nextInvoices, auditLogs: nextLogs });
       }

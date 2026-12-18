@@ -396,7 +396,9 @@ export function useCashflowModals({
     const pairs = weeklyRecon.suggestions
       .filter((sug) => {
         const tx = cashflowById.get(sug.cashflowId);
-        return Boolean(tx) && canVerifyBankTransfer(tx!).ok;
+        // Periode tertutup dikeluarkan di sini juga (hook menolak seluruh
+        // batch bila satu saja tertutup) agar cocokan lain tetap jalan.
+        return Boolean(tx) && !isMonthClosed(tx!.periodMonth) && canVerifyBankTransfer(tx!).ok;
       })
       .map((sug) => ({ statementId: sug.statementId, cashflowId: sug.cashflowId }));
     if (pairs.length === 0) return;

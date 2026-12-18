@@ -172,7 +172,6 @@ export function Sidebar({ activeSection, onSelectSection, mobileOpen, onCloseMob
             >
               <option value="bendahara">Bendahara Sekolah</option>
               <option value="admin">Admin Sistem</option>
-              <option value="staf">Staf Administrasi</option>
               <option value="auditor">Auditor Internal (Baca Saja)</option>
             </select>
           </div>

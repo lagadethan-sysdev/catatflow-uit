@@ -43,8 +43,11 @@ export function CashflowBkuTab({ ledger, selectedMonth }: Props) {
         </div>
       </div>
 
-      <div className="overflow-x-auto">
-        <TableScrollHint hideFrom="2xl" />
+      {/* Tabel hanya mulai 1400px: lebar terukur tabel 987px tidak muat di
+          konten 1024/1280 (654/910px) — sama seperti pola BankBuku di xl,
+          tetapi ambang BKU lebih tinggi karena tabelnya lebih lebar. */}
+      <div className="hidden min-[1400px]:block overflow-x-auto">
+        <TableScrollHint hideFrom="min1400" />
         <table className="w-full min-w-[900px] text-left border-collapse">
           <thead>
             <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
@@ -123,7 +126,7 @@ export function CashflowBkuTab({ ledger, selectedMonth }: Props) {
           </tfoot>
         </table>
       </div>
-      <div className="lg:hidden space-y-2">
+      <div className="min-[1400px]:hidden space-y-2">
         <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 min-w-0">
           <p className="text-[11px] text-slate-500">Saldo Awal Periode {formatMonthLabel(selectedMonth)}</p>
           <p className="text-base num-amount font-bold text-slate-900 mt-0.5">{formatIDR(ledger.openingBalance)}</p>

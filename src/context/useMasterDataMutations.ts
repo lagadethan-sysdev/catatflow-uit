@@ -83,6 +83,7 @@ type Props = {
   invoices: Invoice[];
   budgets: Budget[];
   auditLogs: AuditLog[];
+  isMonthClosed: (periodMonth: string) => boolean;
   setCategories: Dispatch<SetStateAction<Category[]>>;
   setFundSources: Dispatch<SetStateAction<FundSource[]>>;
   setClasses: Dispatch<SetStateAction<SchoolClass[]>>;
@@ -130,6 +131,7 @@ export function useMasterDataMutations({
   invoices,
   budgets,
   auditLogs,
+  isMonthClosed,
   setCategories,
   setFundSources,
   setClasses,
@@ -460,6 +462,20 @@ export function useMasterDataMutations({
       }
       const target = categories.find((c) => c.id === categoryId);
       if (!target) return false;
+      // Kategori yang masih dirujuk transaksi/tagihan/anggaran tidak boleh
+      // dihapus: rules menolak pembayaran baru untuk kategori yang hilang
+      // (exists categories) dengan error mentah, dan histori menggantung.
+      // Nonaktifkan saja — sama seperti guard deleteFundSource.
+      const linkedCount =
+        invoices.filter((i) => i.categoryId === categoryId).length +
+        cashflows.filter((tx) => tx.categoryId === categoryId).length +
+        budgets.filter((b) => b.categoryId === categoryId).length;
+      if (linkedCount > 0) {
+        notifyError(
+          `Kategori "${target.name}" masih dipakai ${linkedCount} catatan (tagihan/transaksi/anggaran) dan tidak dapat dihapus. Nonaktifkan saja agar histori tetap utuh.`
+        );
+        return false;
+      }
 
       const auditSpec: MasterAuditSpec = {
         action: 'kelola_kategori',
@@ -755,6 +771,20 @@ export function useMasterDataMutations({
         notifyError('Saldo awal harus berupa angka valid antara Rp 0 hingga Rp 10.000.000.000.');
         return false;
       }
+      // Saldo awal adalah basis SEMUA saldo berjalan; mengubahnya setelah
+      // ada transaksi pada periode yang sudah ditutup buku akan membuat
+      // laporan berjalan tidak sama lagi dengan berita acara tutup buku
+      // yang sudah ditandatangani. Tolak dengan arah perbaikan yang benar:
+      // jurnal penyesuaian pada periode terbuka.
+      if (openingBalance !== target.openingBalance) {
+        const closedTx = cashflows.find((tx) => tx.fundSourceId === fundId && isMonthClosed(tx.periodMonth));
+        if (closedTx) {
+          notifyError(
+            `Saldo awal "${target.name}" tidak dapat diubah: sudah ada transaksi pada periode tertutup (${closedTx.periodMonth}). Buat jurnal penyesuaian pada periode terbuka sebagai gantinya.`
+          );
+          return false;
+        }
+      }
 
       const summaryText = `Menyesuaikan saldo awal ${target.name} dari ${formatIDR(target.openingBalance)} menjadi ${formatIDR(openingBalance)}`.slice(
         0,
@@ -795,7 +825,7 @@ export function useMasterDataMutations({
       notify(`Saldo awal "${target.name}" berhasil diperbarui menjadi ${formatIDR(openingBalance)}.`);
       return true;
     },
-    [currentUser, fundSources, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
+    [currentUser, fundSources, cashflows, isMonthClosed, mode, commitCloudAudit, commitDemoAudit, notify, notifyError]
   );
 
   const toggleFundSourceActive = useCallback(

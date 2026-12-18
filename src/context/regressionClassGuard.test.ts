@@ -50,7 +50,6 @@ const CHUNKED = /chunkByWrites\(|buildBulkInvoiceWriteChunks\(|chunkArray\(|> 44
 /** Loop tulis yang TERBUKTI kecil. Tambah entri hanya dengan alasan + bukti. */
 const BOUNDED_LOOP_WRITERS: Record<string, string> = {
   'context/FinanceContext.tsx#seedCloudData': 'total tulisan seed dikunci <=449 oleh financeContextUtils.test',
-  'context/useInvoiceMutations.ts#addInvoice': 'satu invoice: maks 1 alokasi titipan + 1 pembaruan saldo',
   'context/useProofBankMutations.ts#toggleBankReconciled': 'hanya mutasi bank yang tertaut ke satu transaksi',
 };
 
@@ -75,8 +74,10 @@ test('kelas bug batch: setiap writeBatch yang menulis dalam loop wajib dipotong 
   const sites = loopWriteBatchSites();
   const keys = sites.map((s) => s.key);
   // Bukti pemindai bekerja: situs yang diketahui harus terdeteksi.
+  // (commitBulkInvoiceChunks & addInvoice tidak lagi di daftar ini: keduanya
+  // kini commit via transaksi baca-ulang saldo titipan, dikunci
+  // bulkInvoiceGuard — tidak ada writeBatch loop di sana untuk discan.)
   for (const known of [
-    'context/useInvoiceMutations.ts#commitBulkInvoiceChunks',
     'context/useMasterDataMutations.ts#importCadets',
     'context/useProofBankMutations.ts#addBankStatementMutations',
     'context/useProofBankMutations.ts#matchAllBankSuggestions',
@@ -268,4 +269,58 @@ test('kelas bug periode tertutup: hook payment, invoice, dan proof-bank wajib me
     wiring >= 5,
     `FinanceContext wajib meneruskan isMonthClosed ke hook kas, panjar, invoice(+payment), dan proof-bank (saat ini ${wiring} kemunculan).`
   );
+
+  // Per-fungsi, bukan per-file: file yang sama memuat banyak callback;
+  // satu cek di fungsi lain tidak boleh menutupi fungsi bank yang belum
+  // diperiksa (match-all/unmatch/delete/import terlewat pada audit ulang).
+  const bankText = byPath.get('context/useProofBankMutations.ts') ?? '';
+  const marks: Array<{ name: string; start: number }> = [];
+  for (const m of bankText.matchAll(/const\s+(\w+)\s*=\s*useCallback\(/g)) {
+    marks.push({ name: m[1], start: m.index });
+  }
+  assert.ok(marks.length >= 7, `Pemindai callback proof-bank hanya menemukan ${marks.length}; perbaiki pemindai.`);
+  for (const name of [
+    'updateTransactionProof',
+    'toggleBankReconciled',
+    'addBankStatementMutations',
+    'matchBankStatementToCashflow',
+    'matchAllBankSuggestions',
+    'unmatchBankStatement',
+    'deleteBankStatementMutation',
+  ]) {
+    const idx = marks.findIndex((m) => m.name === name);
+    assert.ok(idx >= 0, `${name} tidak ditemukan pemindai callback.`);
+    const end = idx + 1 < marks.length ? marks[idx + 1].start : bankText.length;
+    const body = bankText.slice(marks[idx].start, end);
+    assert.match(body, /isMonthClosed\(/, `${name} wajib memeriksa periode tertutup sebelum menulis.`);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Kelas bug 5: koleksi berjendela tanpa indeks komposit. Query listener
+// where(schoolId)+orderBy tanpa indeks = FAILED_PRECONDITION di produksi
+// pada setiap login (emulator tidak menegakkan indeks, jadi hanya scan
+// struktur ini yang menangkapnya sebelum deploy).
+// ---------------------------------------------------------------------------
+
+test('kelas bug indeks listener: setiap koleksi berjendela wajib punya indeks komposit schoolId + kolom orderBy', () => {
+  const lwPath = join(srcRoot, 'services/listenerWindow.ts');
+  const lw = readFileSync(lwPath, 'utf8');
+  const entries: Array<[string, string]> = [];
+  for (const m of lw.matchAll(/(\w+): \{\s*\n\s*limit: \d+,\s*\n\s*orderBy: '(\w+)',/g)) {
+    entries.push([m[1], m[2]]);
+  }
+  assert.ok(entries.length >= 6, `Pemindai LISTENER_WINDOW hanya menemukan ${entries.length} entri; perbaiki pemindai.`);
+  const indexes = JSON.parse(readFileSync(join(srcRoot, '..', 'firestore.indexes.json'), 'utf8')) as {
+    indexes: Array<{ collectionGroup: string; fields: Array<{ fieldPath: string; order: string }> }>;
+  };
+  const byColl = new Map(indexes.indexes.map((i) => [i.collectionGroup, i.fields]));
+  for (const [name, orderBy] of entries) {
+    const fields = byColl.get(name);
+    assert.ok(fields, `${name} berjendela tetapi tidak ada indeks komposit di firestore.indexes.json — listener cloud akan gagal FAILED_PRECONDITION. Deploy indeksnya sebelum hosting.`);
+    assert.equal(fields[0].fieldPath, 'schoolId', `${name}: field indeks pertama wajib schoolId.`);
+    assert.equal(fields[1].fieldPath, orderBy, `${name}: field kedua indeks wajib ${orderBy}.`);
+    // cadets adalah satu-satunya jendela ascending (query tanpa 'desc').
+    assert.equal(fields[1].order, name === 'cadets' ? 'ASCENDING' : 'DESCENDING', `${name}: arah indeks tidak cocok dengan query listener.`);
+  }
 });

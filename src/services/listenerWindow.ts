@@ -25,14 +25,18 @@ export interface ListenerWindowConfig {
 }
 
 export const LISTENER_WINDOW: Record<string, ListenerWindowConfig> = {
+  // ±450 taruna: tagihan SPP ±5.400/tahun (12.000 ≈ 2 tahun); arus kas
+  // (pembayaran + pengeluaran) ±7.400/tahun asumsi sekolah (10.000 ≈ 16 bulan).
+  // Bila terpotong, banner memperingatkan dan "Muat semua" hanya menaikkan
+  // dua koleksi berdampak-total ini.
   cashflows: {
-    limit: 3000,
+    limit: 10000,
     orderBy: 'date',
     label: 'transaksi arus kas',
     affectsTotals: true,
   },
   invoices: {
-    limit: 3000,
+    limit: 12000,
     orderBy: 'periodMonth',
     label: 'tagihan taruna',
     affectsTotals: true,
@@ -59,6 +63,15 @@ export const LISTENER_WINDOW: Record<string, ListenerWindowConfig> = {
     limit: 1000,
     orderBy: 'date',
     label: 'mutasi bank',
+    affectsTotals: false,
+  },
+  // Riwayat alokasi tumbuh per pembayaran; hanya jendela terbaru yang
+  // dimuat. Pemeriksaan contra memakai query terarah per cashflowId, bukan
+  // daftar jendela ini, jadi keterpotongan tidak membuka celah pembalikan.
+  paymentAllocations: {
+    limit: 1000,
+    orderBy: 'createdAt',
+    label: 'alokasi pembayaran',
     affectsTotals: false,
   },
 };

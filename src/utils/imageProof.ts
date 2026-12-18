@@ -3,7 +3,8 @@
  * Guarantees Firestore document safety by keeping compressed Data URLs strictly under 180 KB.
  */
 
-export const MAX_PROOF_DATA_URL_LENGTH = 185000;
+/** Batas panjang data URL hasil kompresi (target di bawah batas rules 300.000). */
+export const COMPRESS_TARGET_DATA_URL_LENGTH = 185000;
 
 export interface CompressedProofImage {
   dataUrl: string;
@@ -91,12 +92,12 @@ export async function compressProofImage(
   let resultUrl = canvas.toDataURL('image/jpeg', quality);
 
   // Progressively lower quality if still above safety cap
-  while (resultUrl.length > MAX_PROOF_DATA_URL_LENGTH && quality > 0.25) {
+  while (resultUrl.length > COMPRESS_TARGET_DATA_URL_LENGTH && quality > 0.25) {
     quality = Math.max(0.25, quality - 0.12);
     resultUrl = canvas.toDataURL('image/jpeg', quality);
   }
 
-  if (resultUrl.length > MAX_PROOF_DATA_URL_LENGTH) {
+  if (resultUrl.length > COMPRESS_TARGET_DATA_URL_LENGTH) {
     // Final downscale pass
     const smallCanvas = document.createElement('canvas');
     smallCanvas.width = Math.max(1, Math.round(width * 0.65));
@@ -110,7 +111,7 @@ export async function compressProofImage(
     }
   }
 
-  if (resultUrl.length > MAX_PROOF_DATA_URL_LENGTH) {
+  if (resultUrl.length > COMPRESS_TARGET_DATA_URL_LENGTH) {
     throw new Error('Gambar terlalu kompleks untuk disimpan. Gunakan foto kuitansi yang lebih sederhana.');
   }
 

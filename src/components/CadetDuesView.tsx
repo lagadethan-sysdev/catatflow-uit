@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CadetDuesWaModal } from './CadetDuesWaModal';
 import { TableScrollHint } from './TableScrollHint';
 import { CadetDuesRefundModal } from './CadetDuesRefundModal';
@@ -28,6 +28,7 @@ import {
   InvoiceStatus,
 } from '../types/finance';
 import { maskPhoneNumber } from '../utils/crypto';
+import { paginate } from '../utils/pagination';
 import {
   buildAnnualFeeInvoiceDrafts,
   canPerformAction,
@@ -79,6 +80,11 @@ export function CadetDuesView() {
   const [statusFilter, setStatusFilter] = useState<'semua' | InvoiceStatus>('semua');
   const [agingFilter, setAgingFilter] = useState<'semua' | Exclude<ArrearsAgingBucket, 'lancar'>>('semua');
   const [searchQuery, setSearchQuery] = useState('');
+  // Paginasi daftar tagihan: hanya satu halaman (±50) yang di-render
+  // (tabel desktop + kartu mobile memakai irisan yang sama). Tanpa ini
+  // seluruh jendela listener (hingga 12.000) dibangun dua kali.
+  const INVOICE_PAGE_SIZE = 50;
+  const [invoicePage, setInvoicePage] = useState(1);
 
   const canManageInvoices = currentUser ? canPerformAction(currentUser.role, 'manage_invoices') : false;
   const canManageMaster = currentUser ? canPerformAction(currentUser.role, 'manage_master_data') : false;
@@ -177,6 +183,16 @@ export function CadetDuesView() {
         return order[a.status] - order[b.status] || a.dueDate.localeCompare(b.dueDate);
       });
   }, [invoices, statusFilter, agingFilter, todayIso, searchQuery, titipanMap]);
+
+  useEffect(() => {
+    setInvoicePage(1);
+  }, [statusFilter, agingFilter, searchQuery]);
+
+  const invoicePageSlice = paginate(filteredInvoices, invoicePage, INVOICE_PAGE_SIZE);
+  const totalInvoicePages = invoicePageSlice.totalPages;
+  const clampedInvoicePage = invoicePageSlice.page;
+  const invoicePageStart = invoicePageSlice.pageStart;
+  const invoicePageItems = invoicePageSlice.pageItems;
 
   const filteredCadets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -663,7 +679,7 @@ export function CadetDuesView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
-                {filteredInvoices.map((inv) => {
+                {invoicePageItems.map((inv) => {
                   const disc = getInvoiceDiscount(inv);
                   const net = getInvoiceNetAmount(inv);
                   const remaining = getInvoiceRemaining(inv);
@@ -936,6 +952,38 @@ export function CadetDuesView() {
               <p className="py-6 text-center text-xs text-slate-500">Tidak ada tagihan yang sesuai dengan filter saat ini.</p>
             )}
           </div>
+        )}
+
+        {subTab === 'tagihan' && totalInvoicePages > 1 && (
+          <nav
+            aria-label="Paginasi daftar tagihan"
+            className="mt-4 pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3"
+          >
+            <p className="text-xs text-slate-500 num-amount">
+              Menampilkan {invoicePageStart + 1}–{invoicePageSlice.pageEnd} dari {filteredInvoices.length} tagihan
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setInvoicePage(clampedInvoicePage - 1)}
+                disabled={clampedInvoicePage <= 1}
+                className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Sebelumnya
+              </button>
+              <span className="text-xs font-semibold text-slate-700 whitespace-nowrap">
+                Halaman {clampedInvoicePage} dari {totalInvoicePages}
+              </span>
+              <button
+                type="button"
+                onClick={() => setInvoicePage(clampedInvoicePage + 1)}
+                disabled={clampedInvoicePage >= totalInvoicePages}
+                className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Selanjutnya
+              </button>
+            </div>
+          </nav>
         )}
 
         {/* TAB 2: Kelayakan Taruna & Wali Murid */}

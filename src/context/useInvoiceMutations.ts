@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 
 import {
   doc,
+  runTransaction,
   serverTimestamp,
   writeBatch,
 } from 'firebase/firestore';
@@ -49,7 +50,7 @@ import {
 type BulkInvoiceApplied = {
   invoices: Invoice[];
   allocations: PaymentAllocation[];
-  creditUpdates: Array<{ creditId: string; newBalance: number }>;
+  creditUpdates: Array<{ creditId: string; newBalance: number; deductAmount: number }>;
 };
 
 /** Mode demo: alokasi dan saldo titipan harus ikut tersimpan, bukan hanya di state. */
@@ -83,35 +84,13 @@ async function commitBulkInvoiceChunks(spec: {
   errorPath: string;
   summarize: (chunkIndex: number, chunkCount: number, itemCount: number, amount: number) => string;
   amountOf: (groups: BulkInvoiceWriteGroup[]) => number;
-}): Promise<boolean> {
+}): Promise<number> {
   const chunks = buildBulkInvoiceWriteChunks(spec.applied);
+  let totalWritten = 0;
   for (let i = 0; i < chunks.length; i += 1) {
     const chunk = chunks[i];
     const amount = spec.amountOf(chunk);
     try {
-      const batch = writeBatch(db);
-      for (const group of chunk) {
-        const { id, ...payload } = group.invoice;
-        batch.set(doc(db, 'invoices', id), {
-          ...payload,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        if (group.allocation) {
-          const { id: allocId, ...allocPayload } = group.allocation;
-          batch.set(doc(db, 'paymentAllocations', allocId), {
-            ...allocPayload,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-        if (group.creditUpdate) {
-          batch.update(doc(db, 'cadetCredits', group.creditUpdate.creditId), {
-            balance: group.creditUpdate.newBalance,
-            updatedAt: serverTimestamp(),
-          });
-        }
-      }
       const entry = await buildAuditLogEntry(
         spec.currentUser,
         'buat_tagihan',
@@ -120,15 +99,92 @@ async function commitBulkInvoiceChunks(spec: {
         spec.summarize(i + 1, chunks.length, chunk.length, amount),
         amount
       );
-      stageAuditLog(batch, entry);
-      await batch.commit();
+      // Transaksi per potongan (bukan batch): saldo titipan dibaca ulang di
+      // server dan divalidasi sebelum dikurangi, dan invoice ber-id
+      // deterministik yang sudah ada (run konkuren/retry) dilewati — tanpa
+      // ini dua sesi bisa membelanjakan titipan yang sama dua kali dan
+      // membuat tagihan duplikat. Semua read selesai sebelum write pertama.
+      const writtenCount = await runTransaction(db, async (transaction) => {
+        // Urutan baca: invoice tujuan DULU. Invoice deterministik yang
+        // sudah ada (retry/run konkuren yang sudah commit) dilewati —
+        // validasi dan pengurangan titipan hanya untuk kelompok yang
+        // benar-benar ditulis di transaksi ini. Tanpa urutan ini, retry
+        // setelah titipan terpotong selalu gagal validasi padahal tidak
+        // ada yang perlu dikurangi lagi.
+        // Baca invoice paralel dalam satu Promise.all (transaksi Firestore
+        // menjalankan get secara konkuren-retried — tidak ada read-after-write
+        // di fase ini). Sebelumnya di-await satu per satu: 450 round-trip
+        // berurutan per chunk massal di jaringan sekolah (finding #10 audit).
+        const invoiceSnaps = await Promise.all(
+          chunk.map((g) => transaction.get(doc(db, 'invoices', g.invoice.id)))
+        );
+        const existingInvoiceIds = new Set<string>();
+        invoiceSnaps.forEach((snap, idx) => {
+          if (snap.exists()) existingInvoiceIds.add(chunk[idx].invoice.id);
+        });
+        const writtenGroups = chunk.filter((g) => !existingInvoiceIds.has(g.invoice.id));
+        const creditById = new Map<string, NonNullable<BulkInvoiceWriteGroup['creditUpdate']>>();
+        for (const group of writtenGroups) {
+          if (group.creditUpdate) creditById.set(group.creditUpdate.creditId, group.creditUpdate);
+        }
+        const creditIds = [...creditById.keys()];
+        const creditSnaps =
+          creditIds.length > 0
+            ? await Promise.all(creditIds.map((creditId) => transaction.get(doc(db, 'cadetCredits', creditId))))
+            : [];
+        const freshBalanceById = new Map<string, number>();
+        creditSnaps.forEach((snap, idx) => {
+          if (!snap.exists()) {
+            throw new Error('Saldo titipan tidak ditemukan. Muat ulang data lalu terbitkan ulang.');
+          }
+          freshBalanceById.set(creditIds[idx], Number(snap.data().balance ?? 0));
+        });
+        for (const [creditId, upd] of creditById) {
+          if ((freshBalanceById.get(creditId) ?? 0) < upd.deductAmount) {
+            throw new Error('Saldo titipan sudah berubah (dipakai sesi lain). Muat ulang data lalu terbitkan ulang.');
+          }
+        }
+        for (const group of writtenGroups) {
+          const { id, ...payload } = group.invoice;
+          transaction.set(doc(db, 'invoices', id), {
+            ...payload,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          if (group.allocation) {
+            const { id: allocId, ...allocPayload } = group.allocation;
+            transaction.set(doc(db, 'paymentAllocations', allocId), {
+              ...allocPayload,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+        for (const [creditId, upd] of creditById) {
+          transaction.update(doc(db, 'cadetCredits', creditId), {
+            balance: (freshBalanceById.get(creditId) ?? 0) - upd.deductAmount,
+            updatedAt: serverTimestamp(),
+          });
+        }
+        if (writtenGroups.length > 0) {
+          stageAuditLog(transaction, entry);
+        }
+        return writtenGroups.length;
+      }).then((writtenCount) => {
+        // Nol tulisan (retry penuh): entri audit dibangun dari total chunk
+        // tidak boleh ikut ter-stage, dan kepala rantai optimistisnya
+        // direset agar build berikutnya membaca ulang dari server.
+        if (writtenCount === 0) rollbackAuditChainHead();
+        return writtenCount;
+      });
+      totalWritten += writtenCount;
     } catch (err) {
       rollbackAuditChainHead();
       handleFirestoreError(err, OperationType.CREATE, spec.errorPath);
-      return false;
+      return -1;
     }
   }
-  return true;
+  return totalWritten;
 }
 
 /**
@@ -222,7 +278,7 @@ export function useInvoiceMutations({
           updatedAt: nowIso,
         });
       }
-      const creditUpdates: Array<{ creditId: string; cadetId: string; categoryId: string; newBalance: number }> = [];
+      const creditUpdates: Array<{ creditId: string; cadetId: string; categoryId: string; newBalance: number; deductAmount: number }> = [];
       for (const [key, newBalance] of creditByKey) {
         const original = cadetCredits.find((c) => c.id === key);
         if (original && original.balance !== newBalance) {
@@ -231,6 +287,7 @@ export function useInvoiceMutations({
             cadetId: original.cadetId,
             categoryId: original.categoryId,
             newBalance,
+            deductAmount: original.balance - newBalance,
           });
         }
       }
@@ -319,27 +376,6 @@ export function useInvoiceMutations({
 
       if (mode === 'cloud') {
         try {
-          const batch = writeBatch(db);
-          const { id: _id, ...payload } = appliedInv;
-          batch.set(doc(db, 'invoices', id), {
-            ...payload,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          for (const alloc of titipanApplied.allocations) {
-            const { id: allocId, ...allocPayload } = alloc;
-            batch.set(doc(db, 'paymentAllocations', allocId), {
-              ...allocPayload,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          }
-          for (const upd of titipanApplied.creditUpdates) {
-            batch.update(doc(db, 'cadetCredits', upd.creditId), {
-              balance: upd.newBalance,
-              updatedAt: serverTimestamp(),
-            });
-          }
           const invoiceLog = await buildAuditLogEntry(
             currentUser,
             'buat_tagihan',
@@ -348,8 +384,46 @@ export function useInvoiceMutations({
             `Membuat tagihan ${cat.name} (${input.periodMonth}) untuk ${cadet.fullName} sebesar ${formatIDR(totalAmount)}${discountAmount > 0 ? ` (keringanan ${formatIDR(discountAmount)})` : ''}`,
             netAmount
           );
-          stageAuditLog(batch, invoiceLog);
-          await batch.commit();
+          // Transaksi (bukan batch): saldo titipan dibaca ulang di server
+          // dan divalidasi sebelum dikurangi. Dua sesi yang membuat tagihan
+          // untuk taruna yang sama tidak bisa membelanjakan titipan yang
+          // sama dua kali — yang kedua gagal dengan pesan jelas, bukan
+          // menimpa saldo absolut dari snapshot.
+          await runTransaction(db, async (transaction) => {
+            const freshBalanceById = new Map<string, number>();
+            for (const upd of titipanApplied.creditUpdates) {
+              const snap = await transaction.get(doc(db, 'cadetCredits', upd.creditId));
+              if (!snap.exists()) {
+                throw new Error('Saldo titipan tidak ditemukan. Muat ulang data lalu coba lagi.');
+              }
+              const fresh = Number(snap.data().balance ?? 0);
+              if (fresh < upd.deductAmount) {
+                throw new Error('Saldo titipan sudah berubah (dipakai sesi lain). Muat ulang data lalu coba lagi.');
+              }
+              freshBalanceById.set(upd.creditId, fresh);
+            }
+            const { id: _id, ...payload } = appliedInv;
+            transaction.set(doc(db, 'invoices', id), {
+              ...payload,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            for (const alloc of titipanApplied.allocations) {
+              const { id: allocId, ...allocPayload } = alloc;
+              transaction.set(doc(db, 'paymentAllocations', allocId), {
+                ...allocPayload,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            }
+            for (const upd of titipanApplied.creditUpdates) {
+              transaction.update(doc(db, 'cadetCredits', upd.creditId), {
+                balance: (freshBalanceById.get(upd.creditId) ?? 0) - upd.deductAmount,
+                updatedAt: serverTimestamp(),
+              });
+            }
+            stageAuditLog(transaction, invoiceLog);
+          });
         } catch (err) {
           rollbackAuditChainHead();
           handleFirestoreError(err, OperationType.CREATE, `invoices/${id}`);
@@ -500,8 +574,11 @@ export function useInvoiceMutations({
       const amount = sppCat.defaultAmount > 0 ? sppCat.defaultAmount : 250000;
       const nowIso = new Date().toISOString();
 
+      // Id deterministik per taruna+kategori+periode: run konkuren atau
+      // retry pasca-gagal menimpa/melewati invoice yang sama (transaksi
+      // chunk memeriksa keberadaan), bukan membuat duplikat per taruna.
       const created: Invoice[] = targets.map((c) => ({
-        id: makeDocId('inv'),
+        id: `inv-${periodMonth}-${sppCat.id}-${c.id}`.slice(0, 128),
         cadetId: c.id,
         cadetName: c.fullName,
         cadetNis: c.nisn,
@@ -527,8 +604,9 @@ export function useInvoiceMutations({
       const titipanApplied = applyTitipanToInvoices(created);
       const appliedCreated = titipanApplied.invoices;
 
+      let writtenCount = created.length;
       if (mode === 'cloud') {
-        const ok = await commitBulkInvoiceChunks({
+        const written = await commitBulkInvoiceChunks({
           currentUser,
           applied: titipanApplied,
           entityId: `bulk-${periodMonth}`,
@@ -537,7 +615,12 @@ export function useInvoiceMutations({
             `Menerbitkan ${itemCount} tagihan massal ${sppCat.name} periode ${periodMonth} (batch ${chunkIndex}/${chunkCount}, ${formatIDR(chunkAmount)})`,
           amountOf: (groups) => groups.reduce((sum, group) => sum + group.invoice.totalAmount, 0),
         });
-        if (!ok) return 0;
+        if (written < 0) return 0;
+        writtenCount = written;
+        if (written === 0) {
+          notify(`Seluruh tagihan ${sppCat.name} periode ${periodMonth} sudah pernah diterbitkan (tidak ada yang baru).`);
+          return 0;
+        }
       } else {
         const nextInvoices = [...appliedCreated, ...invoices];
         const { nextAllocations, nextCredits } = nextDemoTitipanState(titipanApplied, paymentAllocations, cadetCredits);
@@ -556,8 +639,8 @@ export function useInvoiceMutations({
         persistDemo({ users, categories, cadets, invoices: nextInvoices, cashflows, budgets, paymentAllocations: nextAllocations, cadetCredits: nextCredits, auditLogs: nextLogs });
       }
 
-      notify(`${created.length} tagihan ${sppCat.name} (${formatIDR(amount)}) untuk periode ${periodMonth} berhasil diterbitkan.`);
-      return created.length;
+      notify(`${writtenCount} tagihan ${sppCat.name} (${formatIDR(amount)}) untuk periode ${periodMonth} berhasil diterbitkan.`);
+      return writtenCount;
     },
     [currentUser, categories, cadets, invoices, mode, paymentAllocations, cadetCredits, auditLogs, users, cashflows, budgets, isMonthClosed, appendDemoAudit, persistDemo, notify, notifyError]
   );
@@ -589,7 +672,8 @@ export function useInvoiceMutations({
 
       const nowIso = new Date().toISOString();
       const created: Invoice[] = drafts.map((d) => ({
-        id: makeDocId('inv'),
+        // Id deterministik seperti tagihan bulanan massal (lihat di atas).
+        id: `inv-${d.periodMonth}-${d.categoryId}-${d.cadetId}`.slice(0, 128),
         cadetId: d.cadetId,
         cadetName: d.cadetName,
         cadetNis: d.cadetNis,
@@ -616,8 +700,9 @@ export function useInvoiceMutations({
       const titipanApplied = applyTitipanToInvoices(created);
       const appliedCreated = titipanApplied.invoices;
 
+      let writtenCount = created.length;
       if (mode === 'cloud') {
-        const ok = await commitBulkInvoiceChunks({
+        const written = await commitBulkInvoiceChunks({
           currentUser,
           applied: titipanApplied,
           entityId: `bulk-annual-${ayLabel.replace('/', '-')}`,
@@ -626,7 +711,12 @@ export function useInvoiceMutations({
             `Menerbitkan ${itemCount} tagihan iuran tahunan (Sarpras, Komite, OSIS) TA ${ayLabel} (batch ${chunkIndex}/${chunkCount}, ${formatIDR(chunkAmount)})`,
           amountOf: (groups) => groups.reduce((sum, group) => sum + group.invoice.totalAmount, 0),
         });
-        if (!ok) return 0;
+        if (written < 0) return 0;
+        writtenCount = written;
+        if (written === 0) {
+          notify(`Seluruh tagihan iuran tahunan TA ${ayLabel} sudah pernah diterbitkan (tidak ada yang baru).`);
+          return 0;
+        }
       } else {
         const nextInvoices = [...appliedCreated, ...invoices];
         const { nextAllocations, nextCredits } = nextDemoTitipanState(titipanApplied, paymentAllocations, cadetCredits);
@@ -645,8 +735,8 @@ export function useInvoiceMutations({
         persistDemo({ invoices: nextInvoices, paymentAllocations: nextAllocations, cadetCredits: nextCredits, auditLogs: nextLogs });
       }
 
-      notify(`${created.length} tagihan iuran tahunan TA ${ayLabel} (${formatIDR(totalIssued)}) berhasil diterbitkan.`);
-      return created.length;
+      notify(`${writtenCount} tagihan iuran tahunan TA ${ayLabel} (${formatIDR(totalIssued)}) berhasil diterbitkan.`);
+      return writtenCount;
     },
     [currentUser, cadets, categories, invoices, mode, paymentAllocations, cadetCredits, auditLogs, isMonthClosed, appendDemoAudit, persistDemo, notify, notifyError]
   );

@@ -69,6 +69,11 @@ auditLogs, clearances, counters, meta, proofFiles`.
    Gunakan `chunkByWrites` (maks 449 + 1 audit). Semua loop `writeBatch(db)` di `src/`
    dikunci `regressionClassGuard`; seed cloud satu batch dijaga test ≤449
    (`financeContextUtils.test`). Setiap loop penulis baru wajib dipotong per tulisan.
+   Penerbitan tagihan memakai saldo titipan hanya lewat transaksi yang membaca ulang
+   `cadetCredits` di server (`addInvoice` dan per chunk massal): dua sesi konkuren tidak
+   bisa membelanjakan titipan yang sama, dan id invoice massal deterministik
+   (taruna+kategori+periode) membuat retry/run konkuren melewati invoice yang sudah
+   ada, bukan menduplikatnya.
 10. **ID closing & seed cloud**: id dokumen `monthlyClosings` wajib `close-<periodMonth>`
    di create dan update (rules menegakkan; klien di demo memakai konvensi yang sama) —
    kunci periode membaca id itu, jadi id lain tidak boleh menjadi celah. Seed cloud

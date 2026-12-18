@@ -17,14 +17,12 @@ function cashflowCreateBlock(): string {
   return rules.slice(start, end);
 }
 
-test('T-2: staf Wakil Bendahara hanya tunai (transfer eksklusif bendahara)', () => {
+test('peran staf dihapus: penerimaan kas eksklusif bendahara di semua jalur', () => {
   const block = cashflowCreateBlock();
-  // Staf boleh menulis penerimaan TUNAI; transfer/QRIS ditolak.
-  assert.match(block, /isStaf\(\)/);
-  assert.match(block, /incoming\(\)\.paymentMethod == 'tunai'/);
-  assert.match(block, /incoming\(\)\.cadetId\.size\(\) > 0/);
+  // Branch tunai staf (T-2 lama) sudah dihapus bersama perannya: tidak ada
+  // satupun jalur rules yang masih menanyakan peran staf.
+  assert.doesNotMatch(rules, /isStaf\(\)/, 'rules tidak boleh lagi mengenali peran staf');
   assert.match(block, /isBendahara\(\)/);
-  // Helper relasional lama tidak dipakai lagi setelah jalur staf dibuka (tunai).
   assert.equal(rules.includes('isLinkedInvoiceValidForReceipt'), false);
   assert.equal(rules.includes('isLinkedInvoiceDataValid'), false);
 });

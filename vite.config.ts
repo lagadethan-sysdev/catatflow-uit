@@ -10,6 +10,18 @@ export default defineConfig(() => {
     plugins: [react(), tailwindcss()],
     build: {
       chunkSizeWarningLimit: 1100,
+      rollupOptions: {
+        output: {
+          // Vendor dipisah agar perubahan kode aplikasi tidak membatalkan
+          // cache chunk besar (firebase/react jarang berubah; chunk utama
+          // aplikasi jauh lebih kecil dan lebih sering berganti hash).
+          manualChunks(id) {
+            if (id.includes('node_modules/firebase') || id.includes('node_modules/@firebase')) return 'vendorFirebase';
+            if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/') || id.includes('node_modules/scheduler/')) return 'vendorReact';
+            return undefined;
+          },
+        },
+      },
     },
     resolve: {
       alias: {

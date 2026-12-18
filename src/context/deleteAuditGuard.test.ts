@@ -134,21 +134,33 @@ test('createContraCashflow ikut membalik paidAmount invoice penerimaan', () => {
   const block = blocks.find((b) => b.name === 'createContraCashflow');
   assert.ok(block, 'Fungsi createContraCashflow harus tetap ada.');
   assert.match(block.body, /reverseInstallmentPayment\(/, 'Pembalikan kas wajib menghitung pembalikan piutang.');
-  assert.match(
-    block.body,
-    /batch\.update\(doc\(db,\s*'invoices'/,
-    'Batch cloud wajib menurunkan paidAmount invoice pada transaksi yang sama.'
-  );
   assert.match(block.body, /persistDemo\(\{[^}]*invoices/, 'Mode demo wajib menyimpan invoice yang dibalik.');
   assert.match(block.body, /isMonthClosed\(linkedInvoice\.periodMonth\)/, 'Invoice periode tertutup tidak boleh diubah.');
+  // Cloud wajib transaksi baca-segar: nilai absolut dari snapshot lokal
+  // menimpa pembayaran konkuren (temuan audit). Batch lama dilarang di sini.
+  assert.match(block.body, /runTransaction\(db, async \(transaction\)/, 'Contra cloud wajib commit via transaksi.');
+  assert.match(block.body, /transaction\.get\(korRef\)/, 'Contra wajib abort bila dokumen kor-<txId> sudah ada.');
+  assert.match(block.body, /transaction\.update\(invoiceRef/, 'Pembalikan invoice wajib dari baca segar transaksi.');
+  assert.doesNotMatch(block.body, /batch\.update\(doc\(db,\s*'invoices'/, 'Contra tidak boleh menulis paidAmount absolut dari snapshot.');
+  assert.match(block.body, /getDocsFromServer\(/, 'Pemeriksaan alokasi cloud wajib dari server, bukan cache lokal.');
   // Kelengkapan contra (temuan audit): presence di atas tidak cukup — contra
   // wajib menolak transaksi yang tidak bisa dibalik utuh hanya dengan kas.
   assert.match(block.body, /target\.isCorrection/, 'Jurnal koreksi tidak boleh dibalik lagi.');
   assert.match(block.body, /c\.correctionOfId === txId/, 'Transaksi yang sudah punya jurnal pembalik wajib ditolak (klik ganda/tab kedua).');
-  assert.match(block.body, /linkedAllocations\.length > 0/, 'Transaksi beralokasi pembayaran multi wajib ditolak, bukan dibalik sebagian.');
+  assert.match(block.body, /linkedAllocationCount > 0/, 'Transaksi beralokasi pembayaran multi wajib ditolak, bukan dibalik sebagian.');
   assert.match(block.body, /isCadetFeeCategory\(target\.categoryId\)/, 'Refund titipan (pengeluaran kategori iuran) wajib ditolak — saldo titipan tidak pulih dari jurnal kas.');
   assert.match(block.body, /disbursementTxId === target\.id/, 'Transaksi panjar wajib ditolak — koreksi lewat data panjar.');
   assert.match(block.body, /kor-\$\{txId\}/, 'Id jurnal pembalik wajib deterministik dari id sasaran agar dobel klik menimpa dokumen yang sama.');
+});
+
+test('deleteCategory wajib menolak kategori yang masih dirujuk catatan keuangan', () => {
+  const block = blocks.find((b) => b.name === 'deleteCategory');
+  assert.ok(block, 'Fungsi deleteCategory harus tetap ada.');
+  assert.match(block.body, /linkedCount/, 'deleteCategory wajib menghitung catatan terkait sebelum menghapus.');
+  assert.match(block.body, /i\.categoryId === categoryId/, 'tagihan terkait wajib dihitung.');
+  assert.match(block.body, /tx\.categoryId === categoryId/, 'transaksi terkait wajib dihitung.');
+  assert.match(block.body, /b\.categoryId === categoryId/, 'anggaran terkait wajib dihitung.');
+  assert.match(block.body, /tidak dapat dihapus/, 'penolakan harus memberi tahu pengguna.');
 });
 
 test('updateCadetStatus cloud menulis perubahan status dan audit dalam satu batch', () => {

@@ -33,10 +33,6 @@ export function isValidGuardianPhone(phone: string): boolean {
   return new RegExp(`^[0-9]{${MIN_GUARDIAN_PHONE_DIGITS},${MAX_GUARDIAN_PHONE_DIGITS}}$`).test(phone);
 }
 
-export function cadetContactRefPath(cadetId: string): string {
-  return `${CADET_CONTACT_COLLECTION}/${cadetId}`;
-}
-
 /** Bentuk dokumen kontak wali yang disimpan. `updatedAt` diisi `serverTimestamp()` oleh pemanggil. */
 export function buildCadetContactDoc(phone: string, updatedBy: string): CadetContactPayload {
   const digits = normalizeGuardianPhone(phone);
@@ -60,5 +56,5 @@ export function readCadetContactPhone(
 
 /** Peran yang boleh melihat nomor wali. `auditor` sengaja tidak termasuk. */
 export function canReadGuardianContacts(role: string): boolean {
-  return role === 'admin' || role === 'bendahara' || role === 'staf';
+  return role === 'admin' || role === 'bendahara';
 }

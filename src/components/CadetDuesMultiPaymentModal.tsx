@@ -50,7 +50,6 @@ export function CadetDuesMultiPaymentModal({
   fundSources,
   categoryMap,
   cadetCredits,
-  currentUser,
   cadetId,
   onCadetIdChange,
   catIds,
@@ -144,8 +143,7 @@ export function CadetDuesMultiPaymentModal({
               <label htmlFor="multi-method" className="block text-xs font-semibold text-slate-700 mb-1.5">Metode</label>
               <select
                 id="multi-method"
-                value={currentUser?.role === 'staf' ? 'tunai' : method}
-                disabled={currentUser?.role === 'staf'}
+                value={method}
                 onChange={(e) => onMethodChange(e.target.value as PaymentMethod)}
                 className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
               >

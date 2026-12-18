@@ -65,7 +65,7 @@ export function useAuthBootstrap({
     const params = new URLSearchParams(window.location.search);
     const shouldAutostart = import.meta.env.DEV && params.get('autostart') === '1';
     const requestedRole = params.get('role') as UserRole | null;
-    const validRoles: UserRole[] = ['admin', 'bendahara', 'staf', 'auditor'];
+    const validRoles: UserRole[] = ['admin', 'bendahara', 'auditor'];
     const initialDemoRole: UserRole =
       requestedRole && validRoles.includes(requestedRole) ? requestedRole : 'bendahara';
 

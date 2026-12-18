@@ -156,8 +156,9 @@ export function CashflowBankReconTab({
         </div>
       </div>
 
-      {/* Auto-Match Suggestion Callout */}
-      {canRecord && weeklyRecon.suggestions.length > 0 && (
+      {/* Auto-Match Suggestion Callout (hanya bulan terbuka: pencocokan
+          menyentuh transaksi, dan periode tertutup terkunci) */}
+      {canRecord && !monthLocked && weeklyRecon.suggestions.length > 0 && (
         <div className="px-4 py-3 rounded-lg bg-blue-50 border border-blue-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-800">
           <div className="flex items-start gap-2">
             <Sparkles className="w-4 h-4 text-[#0F3D73] shrink-0 mt-0.5" aria-hidden="true" />

@@ -25,7 +25,6 @@ import {
 
 const ROLE_HINTS: Record<UserRole, string> = {
   bendahara: 'Mengelola keuangan harian: arus kas, tagihan taruna, dan anggaran.',
-  staf: 'Membantu menerima cicilan taruna, mengirim pengingat WA, dan mencetak kwitansi.',
   auditor: 'Hanya dapat melihat laporan dan riwayat perubahan.',
   admin: 'Mengelola akun staf, data taruna dan kelas, serta kategori keuangan.',
 };
@@ -338,7 +337,7 @@ export function SettingsView() {
                 <thead>
                   <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
                     <th className="py-2.5 px-3">Nama Staf</th>
-                    <th className="py-2.5 px-3">Email Google Terdaftar</th>
+                    <th className="py-2.5 px-3 hidden min-[1400px]:table-cell">Email Google Terdaftar</th>
                     <th className="py-2.5 px-3">Peran Ditugaskan</th>
                     <th className="py-2.5 px-3">Status Aktivasi</th>
                     <th className="py-2.5 px-3 text-right">Aksi</th>
@@ -350,7 +349,7 @@ export function SettingsView() {
                       <td className="py-2.5 px-3 font-semibold text-slate-900 whitespace-nowrap">
                         {inv.displayName}
                       </td>
-                      <td className="py-2.5 px-3 text-xs font-mono text-slate-600 whitespace-nowrap">
+                      <td className="hidden min-[1400px]:table-cell py-2.5 px-3 text-xs font-mono text-slate-600 whitespace-nowrap">
                         {inv.email}
                       </td>
                       <td className="py-2.5 px-3 text-xs whitespace-nowrap">
@@ -363,7 +362,6 @@ export function SettingsView() {
                           className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-800"
                         >
                           <option value="bendahara">Bendahara Sekolah</option>
-                          <option value="staf">Staf Administrasi</option>
                           <option value="auditor">Auditor Internal (Baca Saja)</option>
                           <option value="admin">Admin Sistem</option>
                         </select>
@@ -415,7 +413,7 @@ export function SettingsView() {
               <thead>
                 <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
                   <th className="py-3 px-3">Nama Staf</th>
-                  <th className="py-3 px-3">Email Terverifikasi</th>
+                  <th className="py-3 px-3 hidden min-[1400px]:table-cell">Email Terverifikasi</th>
                   <th className="py-3 px-3">Peran Akses</th>
                   <th className="py-3 px-3">Status Akun</th>
                 </tr>
@@ -429,7 +427,7 @@ export function SettingsView() {
                         <span className="text-xs font-normal text-slate-500 ml-1.5">(Anda)</span>
                       )}
                     </td>
-                    <td className="py-3 px-3 text-xs font-mono text-slate-600 whitespace-nowrap">
+                    <td className="hidden min-[1400px]:table-cell py-3 px-3 text-xs font-mono text-slate-600 whitespace-nowrap">
                       {u.email}
                     </td>
                     <td className="py-3 px-3 text-xs whitespace-nowrap">
@@ -441,7 +439,6 @@ export function SettingsView() {
                           className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-800"
                         >
                           <option value="bendahara">Bendahara Sekolah</option>
-                          <option value="staf">Staf Administrasi</option>
                           <option value="auditor">Auditor Internal (Baca Saja)</option>
                           <option value="admin">Admin Sistem</option>
                         </select>
@@ -485,12 +482,6 @@ export function SettingsView() {
             <p className="font-bold text-slate-900">Admin Sistem</p>
             <p className="text-slate-600 mt-1">
               Membuat akun staf, mengelola data kelas dan taruna, serta menentukan kategori pemasukan dan pengeluaran sekolah.
-            </p>
-          </div>
-          <div>
-            <p className="font-bold text-slate-900">Staf Administrasi</p>
-            <p className="text-slate-600 mt-1">
-              Membantu menerima cicilan taruna, mengirim pengingat WhatsApp ke wali murid, dan mencetak kwitansi pembayaran.
             </p>
           </div>
           <div>
@@ -541,7 +532,7 @@ export function SettingsView() {
               <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
                 <th className="py-3 px-3">Nama Sumber Dana</th>
                 <th className="py-3 px-3">Jenis & Info Rekening</th>
-                <th className="py-3 px-3 text-right">Saldo Awal Basis</th>
+                <th className="py-3 px-3 text-right hidden min-[1400px]:table-cell">Saldo Awal Basis</th>
                 <th className="py-3 px-3 text-right">Saldo Awal 1 Jul {ayReport.range.startYear}</th>
                 <th className="py-3 px-3 text-right">Saldo Saat Ini</th>
                 <th className="py-3 px-3">Status</th>
@@ -557,7 +548,7 @@ export function SettingsView() {
                 const account = splitFundAccountInfo(fund.accountInfo);
                 return (
                   <tr key={fund.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-3 min-w-[200px]">
+                    <td className="py-3 px-3 min-[1400px]:min-w-[200px]">
                       <p className="font-semibold text-slate-900">{fund.name}</p>
                       {fund.description && (
                         <p className="text-xs text-slate-500 mt-0.5">{fund.description}</p>
@@ -590,7 +581,7 @@ export function SettingsView() {
                         </div>
                       )}
                     </td>
-                    <td className="py-3 px-3 text-right num-amount text-xs text-slate-600 whitespace-nowrap">
+                    <td className="hidden min-[1400px]:table-cell py-3 px-3 text-right num-amount text-xs text-slate-600 whitespace-nowrap">
                       {formatIDR(fund.openingBalance)}
                     </td>
                     <td className="py-3 px-3 text-right num-amount text-xs font-semibold text-[#0F3D73] whitespace-nowrap">
@@ -611,10 +602,11 @@ export function SettingsView() {
                             <button
                               type="button"
                               onClick={() => openEditOpeningModal(fund)}
+                              aria-label={`Ubah saldo awal ${fund.name}`}
                               className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F3D73] hover:underline"
                             >
                               <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
-                              Ubah Saldo Awal
+                              <span className="hidden min-[1400px]:inline">Ubah Saldo Awal</span>
                             </button>
                           )}
                           {canManageCategories && (
@@ -622,17 +614,19 @@ export function SettingsView() {
                               <button
                                 type="button"
                                 onClick={() => openRenameModal(fund)}
+                                aria-label={`Ubah sumber dana ${fund.name}`}
                                 className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F3D73] hover:underline"
                               >
                                 <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
-                                Ubah
+                                <span className="hidden min-[1400px]:inline">Ubah</span>
                               </button>
                               <button
                                 type="button"
                                 onClick={() => void toggleFundSourceActive(fund.id)}
+                                aria-label={`${fund.active ? 'Nonaktifkan' : 'Aktifkan'} sumber dana ${fund.name}`}
                                 className="text-xs font-semibold text-slate-700 hover:underline"
                               >
-                                {fund.active ? 'Nonaktifkan' : 'Aktifkan'}
+                                <span className="hidden min-[1400px]:inline">{fund.active ? 'Nonaktifkan' : 'Aktifkan'}</span>
                               </button>
                               <button
                                 type="button"
@@ -718,8 +712,8 @@ export function SettingsView() {
             <thead>
               <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
                 <th className="py-3 px-3">Nama Kategori</th>
-                <th className="py-3 px-3">Jenis</th>
-                <th className="py-3 px-3">Siklus & Jadwal Tagihan</th>
+                <th className="py-3 px-3 hidden min-[1400px]:table-cell">Jenis</th>
+                <th className="py-3 px-3 hidden min-[1400px]:table-cell">Siklus & Jadwal Tagihan</th>
                 <th className="py-3 px-3 text-right">Tarif Standar</th>
                 <th className="py-3 px-3">Status</th>
                 {canManageCategories && <th className="py-3 px-3 text-right">Aksi</th>}
@@ -728,16 +722,16 @@ export function SettingsView() {
             <tbody className="divide-y divide-slate-100 text-sm">
               {categories.map((cat) => (
                 <tr key={cat.id} className="hover:bg-slate-50/70">
-                  <td className="py-3 px-3 min-w-[220px]">
+                  <td className="py-3 px-3 min-[1400px]:min-w-[220px]">
                     <p className="font-semibold text-slate-900">{cat.name}</p>
                     {cat.description && <p className="text-xs text-slate-500 mt-0.5">{cat.description}</p>}
                   </td>
-                  <td className="py-3 px-3 text-xs whitespace-nowrap">
+                  <td className="hidden min-[1400px]:table-cell py-3 px-3 text-xs whitespace-nowrap">
                     <span className={cat.type === 'pemasukan' ? 'text-emerald-700 font-semibold' : 'text-red-700 font-semibold'}>
                       {cat.type === 'pemasukan' ? 'Pemasukan' : 'Pengeluaran'}
                     </span>
                   </td>
-                  <td className="py-3 px-3 text-xs text-slate-600 whitespace-nowrap">
+                  <td className="hidden min-[1400px]:table-cell py-3 px-3 text-xs text-slate-600 whitespace-nowrap">
                     {formatCategorySchedule(cat)}
                   </td>
                   <td className="py-3 px-3 text-right num-amount text-slate-800 whitespace-nowrap">
@@ -858,7 +852,6 @@ export function SettingsView() {
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                 >
                   <option value="bendahara">Bendahara Sekolah</option>
-                  <option value="staf">Staf Administrasi</option>
                   <option value="auditor">Auditor Internal (Baca Saja)</option>
                   <option value="admin">Admin Sistem</option>
                 </select>

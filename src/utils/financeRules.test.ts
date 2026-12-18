@@ -13,6 +13,7 @@ import {
   validateTitipanRefund,
   buildAcademicYearTrend,
   buildAnnualFeeInvoiceDrafts,
+  buildCadetClearances,
   buildDeadlineCalendarItems,
   buildGeneralLedger,
   buildWhatsAppBillingMessage,
@@ -47,7 +48,6 @@ import {
   getInvoiceNetAmount,
   getInvoiceRemaining,
   getRoutineDueReminders,
-  getStampDutyLabel,
   getTodayISO,
   hasProofAttachment,
   isAcceptableProofUrl,
@@ -56,6 +56,7 @@ import {
   normalizeWhatsAppPhone,
   nextReferenceNo,
   parseBankStatementCsv,
+  dedupeBankStatementDrafts,
   requiresStampDuty,
   splitFundAccountInfo,
   suggestFundSourceForCategory,
@@ -196,6 +197,19 @@ test('evaluateCadetClearance blocks Ujian Semester, PKL di Kapal, and Pindah Sek
   assert.equal(cleared.statusLabel, 'Memenuhi Syarat');
 });
 
+test('buildCadetClearances sama dengan evaluateCadetClearance per taruna (ekuivalensi)', () => {
+  const list = [
+    baseInvoice,
+    { ...baseInvoice, id: 'inv-2', cadetId: 'cadet-2', totalAmount: 300000, paidAmount: 300000, status: 'lunas' as const, dueDate: '2026-10-10' },
+    { ...baseInvoice, id: 'inv-3', cadetId: 'cadet-1', totalAmount: 200000, discountAmount: 50000, paidAmount: 100000, status: 'cicilan' as const, dueDate: '2026-12-31' },
+  ];
+  const grouped = buildCadetClearances(list, '2026-11-20');
+  for (const id of ['cadet-1', 'cadet-2']) {
+    assert.deepEqual(grouped.get(id), evaluateCadetClearance(id, list, '2026-11-20'));
+  }
+  assert.equal(grouped.has('cadet-tanpa-tagihan'), false);
+});
+
 test('computeMonthlyRecap calculates monthly income, expense, net, and budget absorption accurately', () => {
   const cashflows: Cashflow[] = [
     {
@@ -324,9 +338,7 @@ test('RBAC permission matrix enforces strict segregation between Admin (accounts
   assert.equal(canPerformAction('bendahara', 'manage_master_data'), false);
   assert.equal(canPerformAction('bendahara', 'manage_categories'), true); // Bendahara kelola Kategori & Kantong Kas
 
-  // Staf & Auditor
-  assert.equal(canPerformAction('staf', 'record_installment'), true); // Wakil Bendahara: tunai + multi tunai
-  assert.equal(canPerformAction('staf', 'record_cashflow'), false);
+  // Auditor
   assert.equal(canPerformAction('auditor', 'record_installment'), false);
   assert.equal(canPerformAction('auditor', 'export_pdf'), true);
 });
@@ -345,7 +357,7 @@ test('K-2: pemisahan nomor wali tidak lagi memakai enkripsi klien, dan SHA-256 t
   assert.equal(isValidGuardianPhone('0812'), false);
   assert.equal(isValidGuardianPhone('+6281238990011'), false, 'tanda + harus sudah dibuang normalizer');
   assert.equal(canReadGuardianContacts('auditor'), false);
-  assert.equal(canReadGuardianContacts('staf'), true);
+  assert.equal(canReadGuardianContacts('bendahara'), true);
 
   const hashA = await computeIntegrityHash({ amount: 450000, ref: 'KM-01' });
   const hashB = await computeIntegrityHash({ ref: 'KM-01', amount: 450000 });
@@ -730,7 +742,6 @@ test('UU No. 10/2020 stamp duty rule requires Meterai Rp 10.000 strictly for rec
   assert.equal(requiresStampDuty(5_000_000), false);
   assert.equal(requiresStampDuty(5_000_001), true);
   assert.equal(requiresStampDuty(5_500_000), true);
-  assert.match(getStampDutyLabel(5_500_000), /Meterai Rp\s10\.000/);
 
   const bigInv: Invoice = {
     ...baseInvoice,
@@ -831,6 +842,15 @@ test('parseBankStatementCsv menolak tanggal mustahil dan tidak membengkakkan nom
     parsed.items.map((item) => item.amount),
     [1_500_000, 15_000, 1_500_000]
   );
+});
+
+test('dedupeBankStatementDrafts: tempelan yang sama tidak terimpor dua kali', () => {
+  const row = { fundSourceId: 'fund-1', date: '2026-11-30', type: 'pemasukan' as const, amount: 1500000, description: 'IURAN NOVEMBER' };
+  const same = { ...row, description: 'iuran november' };
+  const differentAmount = { ...row, amount: 999 };
+  const result = dedupeBankStatementDrafts([row, same, differentAmount], [row]);
+  assert.deepEqual(result.fresh, [differentAmount]);
+  assert.equal(result.skipped, 2);
 });
 
 test('parseBankStatementCsv and computeWeeklyBankReconciliation detect auto-matches, missing transfer proofs, and bank fee variance', () => {
@@ -1115,7 +1135,6 @@ test('computeAcademicYearReport rolls prior-year mutations into Saldo Awal 1 Jul
   // RBAC check for manage_opening_balance (kini eksklusif Admin Sistem)
   assert.equal(canPerformAction('admin', 'manage_opening_balance'), true);
   assert.equal(canPerformAction('bendahara', 'manage_opening_balance'), false); // Saldo Awal pindah ke Admin
-  assert.equal(canPerformAction('staf', 'manage_opening_balance'), false);
   assert.equal(canPerformAction('auditor', 'manage_opening_balance'), false);
 });
 
@@ -1321,6 +1340,12 @@ test('isAcceptableProofUrl menerima data URL dan rujukan proofFiles, menolak tau
   assert.equal(isAcceptableProofUrl('proofs/SMK/tx/x.jpg'), false);
   assert.equal(isAcceptableProofUrl(''), false);
   assert.equal(isAcceptableProofUrl(undefined), false);
+  // Batas atas sama dengan rules (300.000): data URL raksasa ditolak di
+  // klien, bukan membunuh batch dengan error permission mentah.
+  const atLimit = 'data:image/jpeg;base64,' + 'A'.repeat(300000 - 'data:image/jpeg;base64,'.length);
+  const overLimit = atLimit + 'A';
+  assert.equal(isAcceptableProofUrl(atLimit), true);
+  assert.equal(isAcceptableProofUrl(overLimit), false);
 });
 
 test('hasProofAttachment mensyaratkan status ada_bukti DAN rujukan bukti yang bisa dijangkau', () => {

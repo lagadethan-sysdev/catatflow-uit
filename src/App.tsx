@@ -9,20 +9,48 @@ import { NavSection, Sidebar } from './components/Sidebar';
 const DashboardView = lazy(() => import('./components/DashboardView').then((module) => ({ default: module.DashboardView })));
 function PrefetchRoutes() {
   useEffect(() => {
-    const prefetch = () => {
-      void Promise.all([
-        import('./components/CashflowView'),
-        import('./components/ClosingView'),
-        import('./components/CadetDuesView'),
-        import('./components/AdvancesCalendarView'),
-        import('./components/BudgetView'),
-        import('./components/AuditView'),
-        import('./components/MasterDataView'),
-        import('./components/SettingsView'),
-      ]);
+    let cancelled = false;
+    // Sekuensial saat idle: tidak mengunduh kedelapan chunk sekaligus
+    // berebut dengan sinkronisasi Firestore pertama. requestIdleCallback
+    // bila tersedia; fallback timeout tetap.
+    const loaders = [
+      () => import('./components/CashflowView'),
+      () => import('./components/ClosingView'),
+      () => import('./components/CadetDuesView'),
+      () => import('./components/AdvancesCalendarView'),
+      () => import('./components/BudgetView'),
+      () => import('./components/AuditView'),
+      () => import('./components/MasterDataView'),
+      () => import('./components/SettingsView'),
+    ];
+    const ric = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+    let idleId = 0;
+    let timerId = 0;
+    const runSequential = async () => {
+      for (const load of loaders) {
+        if (cancelled) return;
+        try {
+          await load();
+        } catch {
+          // Prefetch gagal hanya berarti navigasi pertama sedikit lebih lambat.
+        }
+        await new Promise<void>((resolve) => {
+          if (ric) ric(resolve, { timeout: 2000 });
+          else window.setTimeout(resolve, 250);
+        });
+      }
     };
-    const idle = window.setTimeout(prefetch, 1500);
-    return () => window.clearTimeout(idle);
+    if (ric) {
+      idleId = ric(() => void runSequential(), { timeout: 4000 });
+    } else {
+      timerId = window.setTimeout(() => void runSequential(), 1500);
+    }
+    return () => {
+      cancelled = true;
+      const cic = (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
+      if (idleId && cic) cic(idleId);
+      if (timerId) window.clearTimeout(timerId);
+    };
   }, []);
   return null;
 }

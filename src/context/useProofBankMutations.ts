@@ -32,6 +32,7 @@ import {
   canMatchBankStatement,
   canVerifyBankTransfer,
   chunkByWrites,
+  dedupeBankStatementDrafts,
   formatIDR,
   getTodayISO,
   ParsedBankStatementDraft,
@@ -332,9 +333,22 @@ export function useProofBankMutations({
         return 0;
       }
       if (items.length === 0) return 0;
+      const closedItem = items.find((i) => isMonthClosed(i.periodMonth || i.date.slice(0, 7)));
+      if (closedItem) {
+        notifyError(`Periode ${closedItem.periodMonth || closedItem.date.slice(0, 7)} sudah ditutup buku (locked). Impor mutasi untuk periode tertutup ditolak.`);
+        return 0;
+      }
 
+      const { fresh, skipped } = dedupeBankStatementDrafts(items, bankStatements);
+      if (fresh.length === 0) {
+        notify(`Seluruh ${items.length} baris mutasi sudah pernah diimpor (dilewati ${skipped}).`);
+        return 0;
+      }
+      if (skipped > 0) {
+        notify(`${skipped} baris dilewati karena sudah pernah diimpor.`);
+      }
       const nowIso = new Date().toISOString();
-      const created: BankStatementMutation[] = items.map((item) => ({
+      const created: BankStatementMutation[] = fresh.map((item) => ({
         id: makeDocId('stmt'),
         date: item.date,
         periodMonth: item.periodMonth || item.date.slice(0, 7),
@@ -406,7 +420,7 @@ export function useProofBankMutations({
       notify(`${created.length} baris mutasi rekening koran berhasil ditambahkan.`);
       return created.length;
     },
-    [currentUser, bankStatements, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, bankStatements, mode, auditLogs, isMonthClosed, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
   const matchBankStatementToCashflow = useCallback(
@@ -524,6 +538,10 @@ export function useProofBankMutations({
           notifyError('Saran pencocokan berisi mutasi atau transaksi yang sama lebih dari sekali.');
           return 0;
         }
+        if (isMonthClosed(tx.periodMonth)) {
+          notifyError(`Periode ${tx.periodMonth} sudah ditutup buku (locked). Pencocokan massal untuk transaksi periode tertutup ditolak.`);
+          return 0;
+        }
         const proof = canVerifyBankTransfer(tx);
         if (!proof.ok) {
           notifyError(
@@ -624,7 +642,7 @@ export function useProofBankMutations({
       notify(`${validated.length} mutasi berhasil dicocokkan.`);
       return validated.length;
     },
-    [currentUser, bankStatements, cashflows, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, bankStatements, cashflows, mode, auditLogs, isMonthClosed, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
   const unmatchBankStatement = useCallback(
@@ -637,6 +655,10 @@ export function useProofBankMutations({
       if (!stmt || !stmt.matchedCashflowId) return false;
       const linkedTxId = stmt.matchedCashflowId;
       const linkedTx = cashflows.find((t) => t.id === linkedTxId);
+      if ((linkedTx && isMonthClosed(linkedTx.periodMonth)) || isMonthClosed(stmt.periodMonth)) {
+        notifyError(`Periode ${linkedTx?.periodMonth ?? stmt.periodMonth} sudah ditutup buku (locked). Pencocokan mutasi untuk periode tertutup tidak dapat dilepas.`);
+        return false;
+      }
       const nowIso = new Date().toISOString();
       const summaryText = `Melepas pencocokan mutasi rek. koran ${stmt.statementRef} dari buku bank ${linkedTx?.referenceNo || linkedTxId}`;
 
@@ -705,7 +727,7 @@ export function useProofBankMutations({
       notify(`Pencocokan mutasi ${stmt.statementRef} dilepas.`);
       return true;
     },
-    [currentUser, bankStatements, cashflows, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, bankStatements, cashflows, mode, auditLogs, isMonthClosed, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
   const deleteBankStatementMutation = useCallback(
@@ -717,6 +739,10 @@ export function useProofBankMutations({
       const stmt = bankStatements.find((s) => s.id === statementId);
       if (!stmt) return false;
       const linkedTx = stmt.matchedCashflowId ? cashflows.find((t) => t.id === stmt.matchedCashflowId) : undefined;
+      if ((linkedTx && isMonthClosed(linkedTx.periodMonth)) || isMonthClosed(stmt.periodMonth)) {
+        notifyError(`Periode ${linkedTx?.periodMonth ?? stmt.periodMonth} sudah ditutup buku (locked). Baris mutasi periode tertutup tidak dapat dihapus.`);
+        return false;
+      }
       const nowIso = new Date().toISOString();
 
       if (mode === 'cloud') {
@@ -783,7 +809,7 @@ export function useProofBankMutations({
       notify(`Baris mutasi rekening koran ${stmt.statementRef} dihapus.`);
       return true;
     },
-    [currentUser, bankStatements, cashflows, mode, auditLogs, appendDemoAudit, persistDemo, notify, notifyError]
+    [currentUser, bankStatements, cashflows, mode, auditLogs, isMonthClosed, appendDemoAudit, persistDemo, notify, notifyError]
   );
 
   return { updateTransactionProof, toggleBankReconciled, addBankStatementMutations, matchBankStatementToCashflow, matchAllBankSuggestions, unmatchBankStatement, deleteBankStatementMutation };

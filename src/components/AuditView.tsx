@@ -91,11 +91,14 @@ export function AuditView() {
   // yang dimuat; paginasi mengatur seberapa banyak yang ditampilkan per halaman.
   const AUDIT_PAGE_SIZE = 25;
   const [auditPage, setAuditPage] = useState(1);
+  const PAYMENT_PAGE_SIZE = 25;
+  const [paymentPage, setPaymentPage] = useState(1);
 
   // Reset ke halaman 1 bila filter atau pencarian berubah. Halaman yang lebih
   // besar dari total saat data menipis ditangani oleh clamp di bawah.
   useEffect(() => {
     setAuditPage(1);
+    setPaymentPage(1);
   }, [actionFilter, searchQuery, viewMode]);
 
   const filteredLogs = useMemo(() => {
@@ -137,56 +140,83 @@ export function AuditView() {
     });
   }, [cashflows, searchQuery]);
 
-  // K-4: hitung ulang sidik saat data dibaca. Diverifikasi bertahap agar satu
-  // entri gagal tidak membuang seluruh hasil dan UI tidak terkunci "memeriksa…".
+  const paymentPageSlice = paginate(paymentHistory, paymentPage, PAYMENT_PAGE_SIZE);
+  const totalPaymentPages = paymentPageSlice.totalPages;
+  const clampedPaymentPage = paymentPageSlice.page;
+  const paymentPageStart = paymentPageSlice.pageStart;
+  const paymentPageTxs = paymentPageSlice.pageItems;
+
+  // K-4: hitung ulang sidik untuk halaman yang TAMPIL saja (log halaman audit
+  // + pembayaran halaman pembayaran). Cache verdict dikunci per id+hash
+  // tersimpan: entri yang sidiknya berubah di bawah id yang sama (kasus
+  // tamper) dianggap basi dan diverifikasi ulang — kunci-id-saja akan
+  // terus menampilkan verdict lama selamanya. Pindah halaman/search pada
+  // item yang sudah diperiksa tidak menghitung ulang, dan data baru hanya
+  // memicu item barunya. Sebelumnya seluruh jendela (hingga ±8.400 sidik
+  // SHA-256) diverifikasi ulang pada setiap perubahan, dengan render per
+  // 25 entri di atas daftar 16.000 baris.
   useEffect(() => {
     let cancelled = false;
+    const staleLogs = auditPageLogs.filter((log) => {
+      const v = verifiedLogs[log.id];
+      return !v || v.stored !== log.integrityHash;
+    });
+    const staleTxs = paymentPageTxs.filter((tx) => {
+      const v = verifiedPayments[tx.id];
+      return !v || v.stored !== tx.integrityHash;
+    });
+    if (staleLogs.length === 0 && staleTxs.length === 0) return;
+    setVerifying(true);
+    const total = staleLogs.length + staleTxs.length;
+    setVerifyProgress({ done: 0, total });
     const logVerdicts: Record<string, IntegrityVerdict> = {};
     const txVerdicts: Record<string, IntegrityVerdict> = {};
-
-    const logTasks = auditLogs.map((log) => async () => {
-      try {
-        logVerdicts[log.id] = await verifyAuditLogIntegrity(log);
-      } catch {
-        logVerdicts[log.id] = { status: 'gagal', stored: log.integrityHash, computed: '' };
-      }
-    });
-    const txTasks = paymentHistory.map((tx) => async () => {
-      try {
-        txVerdicts[tx.id] = await verifyCashflowIntegrity(tx);
-      } catch {
-        txVerdicts[tx.id] = { status: 'gagal', stored: tx.integrityHash, computed: '' };
-      }
-    });
-    const tasks = [...logTasks, ...txTasks];
+    const tasks: Array<() => Promise<void>> = [
+      ...staleLogs.map((log) => async () => {
+        try {
+          logVerdicts[log.id] = await verifyAuditLogIntegrity(log);
+        } catch {
+          logVerdicts[log.id] = { status: 'gagal', stored: log.integrityHash, computed: '' };
+        }
+      }),
+      ...staleTxs.map((tx) => async () => {
+        try {
+          txVerdicts[tx.id] = await verifyCashflowIntegrity(tx);
+        } catch {
+          txVerdicts[tx.id] = { status: 'gagal', stored: tx.integrityHash, computed: '' };
+        }
+      }),
+    ];
     const CHUNK = 25;
-
-    setVerifying(true);
-    setVerifiedLogs({});
-    setVerifiedPayments({});
-    setVerifyProgress({ done: 0, total: tasks.length });
-
     const run = async () => {
       for (let i = 0; i < tasks.length; i += CHUNK) {
         await Promise.all(tasks.slice(i, i + CHUNK).map((task) => task()));
         if (cancelled) return;
-        setVerifiedLogs({ ...logVerdicts });
-        setVerifiedPayments({ ...txVerdicts });
-        setVerifyProgress({ done: Math.min(i + CHUNK, tasks.length), total: tasks.length });
+        if (Object.keys(logVerdicts).length > 0) {
+          setVerifiedLogs((prev) => ({ ...prev, ...logVerdicts }));
+        }
+        if (Object.keys(txVerdicts).length > 0) {
+          setVerifiedPayments((prev) => ({ ...prev, ...txVerdicts }));
+        }
+        setVerifyProgress({ done: Math.min(i + CHUNK, tasks.length), total });
       }
       if (!cancelled) setVerifying(false);
     };
     void run();
-
     return () => {
       cancelled = true;
     };
-  }, [auditLogs, paymentHistory]);
+    // verifiedLogs/verifiedPayments adalah cache yang dibaca untuk
+    // menyaring item basi di awal efek; sengaja tidak ada di deps agar
+    // menulis hasil tidak memicu putaran baru.
+  }, [auditPageLogs, paymentPageTxs]);
 
   const integritySummary = useMemo(
     () =>
       summarizeVerdicts(
-        auditLogs.map((log) => verifiedLogs[log.id]).filter((v): v is IntegrityVerdict => Boolean(v))
+        auditLogs
+          .filter((log) => verifiedLogs[log.id])
+          .map((log) => verifiedLogs[log.id])
       ),
     [auditLogs, verifiedLogs]
   );
@@ -225,8 +255,8 @@ export function AuditView() {
             </p>
             <p className="text-xs text-slate-700 mt-2 font-semibold" aria-live="polite">
               {verifying
-                ? `Memeriksa sidik jejak audit… (${verifyProgress.done}/${verifyProgress.total})`
-                : `Jejak audit: ${integritySummary.cocok} cocok · ${integritySummary.tidakCocok} tidak cocok · ${integritySummary.tanpaHash} tanpa hash${integritySummary.gagal > 0 ? ` · ${integritySummary.gagal} gagal diperiksa` : ''} (${integritySummary.persenCocok}% dari yang dapat diverifikasi)`}
+                ? `Memeriksa sidik halaman tampil… (${verifyProgress.done}/${verifyProgress.total})`
+                : `Jejak audit (sudah diperiksa): ${integritySummary.cocok} cocok · ${integritySummary.tidakCocok} tidak cocok · ${integritySummary.tanpaHash} tanpa hash${integritySummary.gagal > 0 ? ` · ${integritySummary.gagal} gagal diperiksa` : ''} (${integritySummary.persenCocok}% dari yang dapat diverifikasi)`}
             </p>
             <p
               className={`text-[11px] mt-1 ${
@@ -433,7 +463,7 @@ export function AuditView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
-                {paymentHistory.map((tx) => (
+                {paymentPageTxs.map((tx) => (
                   <tr key={tx.id} className="hover:bg-slate-50/70">
                     <td className="py-3 px-3 text-xs num-amount text-slate-600 whitespace-nowrap">
                       {formatDateID(tx.date)}
@@ -487,6 +517,37 @@ export function AuditView() {
               <p className="py-6 text-center text-xs text-slate-500">Belum ada histori pembayaran iuran taruna.</p>
             )}
           </div>
+          {totalPaymentPages > 1 && (
+            <nav
+              aria-label="Paginasi histori pembayaran"
+              className="mt-4 pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3"
+            >
+              <p className="text-xs text-slate-500 num-amount">
+                Menampilkan {paymentPageStart + 1}–{paymentPageSlice.pageEnd} dari {paymentHistory.length} pembayaran
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPaymentPage(clampedPaymentPage - 1)}
+                  disabled={clampedPaymentPage <= 1}
+                  className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Sebelumnya
+                </button>
+                <span className="text-xs font-semibold text-slate-700 whitespace-nowrap">
+                  Halaman {clampedPaymentPage} dari {totalPaymentPages}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPaymentPage(clampedPaymentPage + 1)}
+                  disabled={clampedPaymentPage >= totalPaymentPages}
+                  className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Selanjutnya
+                </button>
+              </div>
+            </nav>
+          )}
           </>
         )}
       </section>

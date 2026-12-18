@@ -81,8 +81,8 @@ const adminUid = 'admin_uid';
 const adminEmail = 'admin@smkmaritimkupang.sch.id';
 const bendaharaUid = 'bendahara_uid';
 const bendaharaEmail = 'bendahara@smkmaritimkupang.sch.id';
-const stafUid = 'staf_uid';
-const stafEmail = 'staf@smkmaritimkupang.sch.id';
+const auditorUid = 'auditor_uid';
+const auditorEmail = 'auditor@smkmaritimkupang.sch.id';
 
 // ---------------------------------------------------------------------------
 // K-1 — pendaftaran mandiri tanpa undangan
@@ -126,14 +126,14 @@ test('R-3: undangan yang tidak ada DITOLAK dibaca, sehingga email tidak bisa dit
   await assertFails(getDoc(doc(db, 'staffInvites', 'inv_ghost_example_com')));
 });
 
-test('K-1: admin yang sudah aktif masih boleh mendaftarkan staf baru', async () => {
+test('K-1: admin yang sudah aktif masih boleh mendaftarkan bendahara baru', async () => {
   await seedUser(adminUid, adminEmail, 'admin', 'Admin Uji');
   const db = verified(adminUid, adminEmail).firestore();
-  const newUid = 'new_staff_uid';
+  const newUid = 'new_bendahara_uid';
   await assertSucceeds(
     setDoc(
       doc(db, 'users', newUid),
-      userDoc(newUid, 'staf.baru@smkmaritimkupang.sch.id', 'staf', 'Staf Baru')
+      userDoc(newUid, 'bendahara.baru@smkmaritimkupang.sch.id', 'bendahara', 'Bendahara Baru')
     )
   );
 });
@@ -197,7 +197,7 @@ function auditLogDoc(
 
 function chainedAuditLogDoc(prevLogId: string, prevHash: string) {
   return {
-    ...auditLogDoc(stafUid, 'staf', stafEmail, 'Staf Uji'),
+    ...auditLogDoc(bendaharaUid, 'bendahara', bendaharaEmail, 'Bendahara Uji'),
     prevLogId,
     prevHash,
   };
@@ -213,7 +213,7 @@ function withoutChainFields(log: ReturnType<typeof auditLogDoc>) {
 async function seedAuditLogChainPredecessor(id: string, hash: string) {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     await setDoc(doc(ctx.firestore(), 'auditLogs', id), {
-      ...auditLogDoc(stafUid, 'staf', stafEmail, 'Staf Uji'),
+      ...auditLogDoc(auditorUid, 'auditor', auditorEmail, 'Auditor Uji'),
       integrityHash: hash,
     });
   });
@@ -221,51 +221,51 @@ async function seedAuditLogChainPredecessor(id: string, hash: string) {
 
 // K-4 — rantai hash ditegakkan di server Firestore, bukan hanya di browser.
 test('K-4: rantai DITERIMA bila prevLogId ada dan prevHash sama dengan hash pendahulu', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Uji');
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
   await seedAuditLogChainPredecessor('log-chain-parent', 'c'.repeat(64));
 
-  const db = verified(stafUid, stafEmail).firestore();
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
   await assertSucceeds(
     setDoc(doc(db, 'auditLogs', 'log-chain-ok'), chainedAuditLogDoc('log-chain-parent', 'c'.repeat(64)))
   );
 });
 
 test('K-4: rantai DITOLAK bila prevHash tidak sama dengan hash pendahulu', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Uji');
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
   await seedAuditLogChainPredecessor('log-chain-parent', 'c'.repeat(64));
 
-  const db = verified(stafUid, stafEmail).firestore();
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
   await assertFails(
     setDoc(doc(db, 'auditLogs', 'log-chain-bad-hash'), chainedAuditLogDoc('log-chain-parent', 'd'.repeat(64)))
   );
 });
 
 test('K-4: rantai DITOLAK bila prevLogId tidak ditemukan', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Uji');
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
 
-  const db = verified(stafUid, stafEmail).firestore();
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
   await assertFails(
     setDoc(doc(db, 'auditLogs', 'log-chain-ghost'), chainedAuditLogDoc('log-chain-hantu', 'c'.repeat(64)))
   );
 });
 
 test('K-4: prevHash tanpa prevLogId DITOLAK', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Uji');
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
 
-  const db = verified(stafUid, stafEmail).firestore();
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
   await assertFails(
     setDoc(doc(db, 'auditLogs', 'log-chain-orphan'), chainedAuditLogDoc('', 'c'.repeat(64)))
   );
 });
 
 test('K-4: create baru tanpa field rantai DITOLAK', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Uji');
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
 
-  const db = verified(stafUid, stafEmail).firestore();
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
   await assertFails(
     setDoc(
       doc(db, 'auditLogs', 'log-chain-missing'),
-      withoutChainFields(auditLogDoc(stafUid, 'staf', stafEmail, 'Staf Uji'))
+      withoutChainFields(auditLogDoc(bendaharaUid, 'bendahara', bendaharaEmail, 'Bendahara Uji'))
     )
   );
 });
@@ -345,27 +345,27 @@ test('Pembalikan tanpa alasan DITOLAK', async () => {
 // T-3 — identitas audit log tidak boleh dikarang klien
 // ---------------------------------------------------------------------------
 
-test('T-3: staf DITERIMA menulis log dengan peran dan email sesuai profilnya', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Uji');
-  const db = verified(stafUid, stafEmail).firestore();
+test('T-3: bendahara DITERIMA menulis log dengan peran dan email sesuai profilnya', async () => {
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
   await assertSucceeds(
-    setDoc(doc(db, 'auditLogs', 'log-t3-ok'), auditLogDoc(stafUid, 'staf', stafEmail, 'Staf Uji'))
+    setDoc(doc(db, 'auditLogs', 'log-t3-ok'), auditLogDoc(bendaharaUid, 'bendahara', bendaharaEmail, 'Bendahara Uji'))
   );
 });
 
-test('T-3: staf DITOLAK menulis log dengan actorRole admin', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Uji');
-  const db = verified(stafUid, stafEmail).firestore();
+test('T-3: bendahara DITOLAK menulis log dengan actorRole admin', async () => {
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
   await assertFails(
-    setDoc(doc(db, 'auditLogs', 'log-t3-palsu'), auditLogDoc(stafUid, 'admin', stafEmail, 'Staf Uji'))
+    setDoc(doc(db, 'auditLogs', 'log-t3-palsu'), auditLogDoc(bendaharaUid, 'admin', bendaharaEmail, 'Bendahara Uji'))
   );
 });
 
-test('T-3: staf DITOLAK memakai email orang lain pada log', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Uji');
-  const db = verified(stafUid, stafEmail).firestore();
+test('T-3: bendahara DITOLAK memakai email orang lain pada log', async () => {
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
   await assertFails(
-    setDoc(doc(db, 'auditLogs', 'log-t3-email'), auditLogDoc(stafUid, 'staf', adminEmail, 'Staf Uji'))
+    setDoc(doc(db, 'auditLogs', 'log-t3-email'), auditLogDoc(bendaharaUid, 'bendahara', adminEmail, 'Bendahara Uji'))
   );
 });
 
@@ -390,7 +390,7 @@ test('T-3: admin bootstrap tanpa profil tetap DITERIMA menulis log sebagai admin
 });
 
 // ---------------------------------------------------------------------------
-// T-2 — invoice relasional untuk penerimaan oleh staf
+// T-2 — invoice relasional untuk penerimaan oleh non-bendahara
 // ---------------------------------------------------------------------------
 
 const invoiceId = 'inv-uji-01';
@@ -398,7 +398,7 @@ const cadetId = 'cadet-uji-01';
 
 async function seedInvoiceContext(status: string, paidAmount: number, invoiceCadetId = cadetId) {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
-    await setDoc(doc(ctx.firestore(), 'users', stafUid), userDoc(stafUid, stafEmail, 'staf', 'Staf Uji'));
+    await setDoc(doc(ctx.firestore(), 'users', auditorUid), userDoc(auditorUid, auditorEmail, 'auditor', 'Auditor Uji'));
     await setDoc(doc(ctx.firestore(), 'categories', 'cat-uji'), { name: 'Uji', active: true });
     await setDoc(doc(ctx.firestore(), 'invoices', invoiceId), {
       cadetId: invoiceCadetId,
@@ -424,9 +424,9 @@ async function seedInvoiceContext(status: string, paidAmount: number, invoiceCad
   });
 }
 
-function stafReceipt(overrides: Record<string, unknown> = {}) {
+function auditorReceipt(overrides: Record<string, unknown> = {}) {
   return {
-    ...cashflowDoc(stafUid),
+    ...cashflowDoc(auditorUid),
     type: 'pemasukan',
     amount: 100000,
     invoiceId,
@@ -435,44 +435,44 @@ function stafReceipt(overrides: Record<string, unknown> = {}) {
   };
 }
 
-test('T-2: staf TRANSFER DITOLAK mencatat penerimaan (tunai saja — Wakil Bendahara)', async () => {
-  // Staf = Wakil Bendahara: tunai diterima, transfer tetap eksklusif bendahara.
+test('T-2: auditor TRANSFER DITOLAK mencatat penerimaan (tunai saja — Wakil Bendahara)', async () => {
+  // Non-bendahara: semua penerimaan ditolak rules (peran staf sudah dihapus).
   await seedInvoiceContext('cicilan', 100000);
-  const db = verified(stafUid, stafEmail).firestore();
+  const db = verified(auditorUid, auditorEmail).firestore();
   await assertFails(
-    setDoc(doc(db, 'cashflows', 'tx-t2-ok'), stafReceipt({ paymentMethod: 'transfer' }))
+    setDoc(doc(db, 'cashflows', 'tx-t2-ok'), auditorReceipt({ paymentMethod: 'transfer' }))
   );
 });
 
 test('T-2: invoice rekaan DITOLAK', async () => {
   await seedInvoiceContext('cicilan', 100000);
-  const db = verified(stafUid, stafEmail).firestore();
+  const db = verified(auditorUid, auditorEmail).firestore();
   await assertFails(
-    setDoc(doc(db, 'cashflows', 'tx-t2-palsu'), stafReceipt({ invoiceId: 'inv-tidak-ada' }))
+    setDoc(doc(db, 'cashflows', 'tx-t2-palsu'), auditorReceipt({ invoiceId: 'inv-tidak-ada' }))
   );
 });
 
-test('T-2: invoice sudah lunas DITOLAK untuk transfer staf (tunai lunas termasuk batas rules yang diketahui)', async () => {
+test('T-2: invoice sudah lunas DITOLAK untuk transfer auditor (tunai lunas termasuk batas rules yang diketahui)', async () => {
   await seedInvoiceContext('lunas', 500000);
-  const db = verified(stafUid, stafEmail).firestore();
+  const db = verified(auditorUid, auditorEmail).firestore();
   await assertFails(
-    setDoc(doc(db, 'cashflows', 'tx-t2-lunas'), stafReceipt({ paymentMethod: 'transfer' }))
+    setDoc(doc(db, 'cashflows', 'tx-t2-lunas'), auditorReceipt({ paymentMethod: 'transfer' }))
   );
 });
 
-test('T-2: nominal melebihi sisa tagihan DITOLAK untuk transfer staf (tunai termasuk batas rules yang diketahui)', async () => {
+test('T-2: nominal melebihi sisa tagihan DITOLAK untuk transfer auditor (tunai termasuk batas rules yang diketahui)', async () => {
   await seedInvoiceContext('cicilan', 100000);
-  const db = verified(stafUid, stafEmail).firestore();
+  const db = verified(auditorUid, auditorEmail).firestore();
   await assertFails(
-    setDoc(doc(db, 'cashflows', 'tx-t2-nominal'), stafReceipt({ amount: 900000, paymentMethod: 'transfer' }))
+    setDoc(doc(db, 'cashflows', 'tx-t2-nominal'), auditorReceipt({ amount: 900000, paymentMethod: 'transfer' }))
   );
 });
 
-test('T-2: invoice milik taruna lain DITOLAK untuk transfer staf (tunai termasuk batas rules yang diketahui)', async () => {
+test('T-2: invoice milik taruna lain DITOLAK untuk transfer auditor (tunai termasuk batas rules yang diketahui)', async () => {
   await seedInvoiceContext('cicilan', 100000, 'cadet-lain');
-  const db = verified(stafUid, stafEmail).firestore();
+  const db = verified(auditorUid, auditorEmail).firestore();
   await assertFails(
-    setDoc(doc(db, 'cashflows', 'tx-t2-cadet'), stafReceipt({ paymentMethod: 'transfer' }))
+    setDoc(doc(db, 'cashflows', 'tx-t2-cadet'), auditorReceipt({ paymentMethod: 'transfer' }))
   );
 });
 
@@ -908,7 +908,7 @@ test('Jurnal pembalikan: recordedBy bukan penulis DITOLAK', async () => {
 
   const db = verified(bendaharaUid, bendaharaEmail).firestore();
   await assertFails(
-    setDoc(doc(db, 'cashflows', 'kor-palsu'), cashflowDocFixed(stafUid, {
+    setDoc(doc(db, 'cashflows', 'kor-palsu'), cashflowDocFixed(auditorUid, {
       type: 'pengeluaran',
       isCorrection: true,
       correctionOfId: txId,
@@ -956,17 +956,17 @@ test('Bukti transaksi: bendahara DITERIMA menulis cashflow dan proofFiles se-bat
   await assertSucceeds(batch.commit());
 });
 
-test('Bukti transaksi: staf DITOLAK menghapus proofFiles', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Uji');
-  await seedAt('proofFiles/tx-proof-02', proofFileDoc(stafUid));
+test('Bukti transaksi: auditor DITOLAK menghapus proofFiles', async () => {
+  await seedUser(auditorUid, auditorEmail, 'auditor', 'Auditor Uji');
+  await seedAt('proofFiles/tx-proof-02', proofFileDoc(auditorUid));
 
-  const db = verified(stafUid, stafEmail).firestore();
+  const db = verified(auditorUid, auditorEmail).firestore();
   await assertFails(deleteDoc(doc(db, 'proofFiles', 'tx-proof-02')));
 });
 
 test('S10: bendahara DITOLAK menghapus bukti yang diunggah orang lain', async () => {
   await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
-  await seedAt('proofFiles/tx-proof-other', proofFileDoc(stafUid));
+  await seedAt('proofFiles/tx-proof-other', proofFileDoc(auditorUid));
 
   const db = verified(bendaharaUid, bendaharaEmail).firestore();
   await assertFails(deleteDoc(doc(db, 'proofFiles', 'tx-proof-other')));
@@ -982,12 +982,25 @@ test('S10: bendahara DITERIMA menghapus bukti miliknya sendiri', async () => {
 
 test('S10: bendahara DITOLAK menimpa bukti yang diunggah orang lain', async () => {
   await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
-  await seedAt('proofFiles/tx-proof-other', proofFileDoc(stafUid));
+  await seedAt('proofFiles/tx-proof-other', proofFileDoc(auditorUid));
 
   const db = verified(bendaharaUid, bendaharaEmail).firestore();
   await assertFails(
-    setDoc(doc(db, 'proofFiles', 'tx-proof-other'), proofFileDoc(stafUid))
+    setDoc(doc(db, 'proofFiles', 'tx-proof-other'), proofFileDoc(auditorUid))
   );
+});
+
+test('S10: auditor DITOLAK menanam proofFiles untuk transaksi bendahara yang sudah ada; bendahara tetap bisa melampirkan belakangan', async () => {
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
+  await seedUser(auditorUid, auditorEmail, 'auditor', 'Auditor Uji');
+  await seedAt('categories/cat-uji', categoryDocFixed());
+  await seedAt('cashflows/tx-proof-bendahara', cashflowDocFixed(bendaharaUid, { type: 'pemasukan', amount: 250000 }));
+
+  const auditorDb = verified(auditorUid, auditorEmail).firestore();
+  await assertFails(setDoc(doc(auditorDb, 'proofFiles', 'tx-proof-bendahara'), proofFileDoc(auditorUid)));
+
+  const bendaharaDb = verified(bendaharaUid, bendaharaEmail).firestore();
+  await assertSucceeds(setDoc(doc(bendaharaDb, 'proofFiles', 'tx-proof-bendahara'), proofFileDoc(bendaharaUid)));
 });
 
 test('Tarif cohort: hanya bendahara dapat menyimpan tarif per angkatan', async () => {
@@ -1061,14 +1074,14 @@ test('Invoice: bendahara DITOLAK menghapus tagihan', async () => {
   await assertFails(deleteDoc(doc(db, 'invoices', invoiceId)));
 });
 
-test('Invoice: staf DITOLAK membuat tagihan', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Uji');
+test('Invoice: auditor DITOLAK membuat tagihan', async () => {
+  await seedUser(auditorUid, auditorEmail, 'auditor', 'Auditor Uji');
   await seedAt('categories/cat-uji', categoryDocFixed());
   await seedAt(`cadets/${cadetId}`, cadetDocFixed());
 
-  const db = verified(stafUid, stafEmail).firestore();
+  const db = verified(auditorUid, auditorEmail).firestore();
   await assertFails(
-    setDoc(doc(db, 'invoices', 'inv-staf-uji'), invoiceDoc({}, stafUid))
+    setDoc(doc(db, 'invoices', 'inv-auditor-uji'), invoiceDoc({}, auditorUid))
   );
 });
 
@@ -1088,12 +1101,12 @@ test('Keringanan: bendahara DITERIMA mengubah discount', async () => {
   );
 });
 
-test('Keringanan: staf DITOLAK mengubah discount', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Uji');
+test('Keringanan: auditor DITOLAK mengubah discount', async () => {
+  await seedUser(auditorUid, auditorEmail, 'auditor', 'Auditor Uji');
   await seedAt('categories/cat-uji', categoryDocFixed());
   await seedAt(`invoices/${invoiceId}`, invoiceDocFixed({}, bendaharaUid));
 
-  const db = verified(stafUid, stafEmail).firestore();
+  const db = verified(auditorUid, auditorEmail).firestore();
   await assertFails(
     updateDoc(doc(db, 'invoices', invoiceId), {
       discountAmount: 100000,
@@ -1103,12 +1116,12 @@ test('Keringanan: staf DITOLAK mengubah discount', async () => {
   );
 });
 
-test('WA reminder: staf DITERIMA menaikkan waSentCount dan menulis audit log', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Uji');
+test('WA reminder: bendahara DITERIMA menaikkan waSentCount dan menulis audit log', async () => {
+  await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
   await seedAt('categories/cat-uji', categoryDocFixed());
   await seedAt(`invoices/${invoiceId}`, invoiceDocFixed({}, bendaharaUid));
 
-  const db = verified(stafUid, stafEmail).firestore();
+  const db = verified(bendaharaUid, bendaharaEmail).firestore();
   const batch = writeBatch(db);
   batch.update(doc(db, 'invoices', invoiceId), {
     waSentCount: 1,
@@ -1116,7 +1129,7 @@ test('WA reminder: staf DITERIMA menaikkan waSentCount dan menulis audit log', a
     updatedAt: serverTimestamp(),
   });
   batch.set(doc(db, 'auditLogs', 'log-wa'), {
-    ...auditLogDoc(stafUid, 'staf', stafEmail, 'Staf Uji'),
+    ...auditLogDoc(bendaharaUid, 'bendahara', bendaharaEmail, 'Bendahara Uji'),
     action: 'kirim_wa',
     entityType: 'invoice',
     entityId: invoiceId,
@@ -1255,7 +1268,7 @@ test('Kompetensi: admin DITERIMA membuat & mengganti nama major, bendahara DITOL
       updatedAt: serverTimestamp(),
     })
   );
-  // Staf berwenang tetap boleh membaca registry untuk dropdown (query terfilter schoolId, seperti listener aplikasi).
+  // Bendahara tetap boleh membaca registry untuk dropdown (query terfilter schoolId, seperti listener aplikasi).
   await assertSucceeds(getDocs(query(collection(bendaharaDb, 'majors'), where('schoolId', '==', SCHOOL_ID))));
 });
 
@@ -1313,26 +1326,26 @@ test('Kontak wali: dokumen ciphertext lama DITOLAK', async () => {
   );
 });
 
-test('Peran: admin DITERIMA mengubah peran staf menjadi bendahara', async () => {
+test('Peran: admin DITERIMA mengubah peran auditor menjadi bendahara', async () => {
   await seedUser(adminUid, adminEmail, 'admin', 'Admin Uji');
-  await seedAt(`users/${stafUid}`, userDocFixed(stafUid, stafEmail, 'staf', 'Staf Uji'));
+  await seedAt(`users/${auditorUid}`, userDocFixed(auditorUid, auditorEmail, 'auditor', 'Auditor Uji'));
 
   const db = verified(adminUid, adminEmail).firestore();
   await assertSucceeds(
-    updateDoc(doc(db, 'users', stafUid), {
-      ...userDocFixed(stafUid, stafEmail, 'bendahara', 'Staf Uji'),
+    updateDoc(doc(db, 'users', auditorUid), {
+      ...userDocFixed(auditorUid, auditorEmail, 'bendahara', 'Auditor Uji'),
       updatedAt: serverTimestamp(),
     })
   );
 });
 
-test('Peran: staf DITOLAK mengubah perannya sendiri', async () => {
-  await seedAt(`users/${stafUid}`, userDocFixed(stafUid, stafEmail, 'staf', 'Staf Uji'));
+test('Peran: auditor DITOLAK mengubah perannya sendiri', async () => {
+  await seedAt(`users/${auditorUid}`, userDocFixed(auditorUid, auditorEmail, 'auditor', 'Auditor Uji'));
 
-  const db = verified(stafUid, stafEmail).firestore();
+  const db = verified(auditorUid, auditorEmail).firestore();
   await assertFails(
-    updateDoc(doc(db, 'users', stafUid), {
-      ...userDocFixed(stafUid, stafEmail, 'bendahara', 'Staf Uji'),
+    updateDoc(doc(db, 'users', auditorUid), {
+      ...userDocFixed(auditorUid, auditorEmail, 'bendahara', 'Auditor Uji'),
       updatedAt: serverTimestamp(),
     })
   );
@@ -1542,13 +1555,13 @@ test('Tutup buku: cicilan bendahara DITERIMA pada invoice periode yang sudah clo
   );
 });
 
-test('Tutup buku: staf tetap DITOLAK menambah paidAmount invoice periode yang sudah closed', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Uji');
+test('Tutup buku: auditor tetap DITOLAK menambah paidAmount invoice periode yang sudah closed', async () => {
+  await seedUser(auditorUid, auditorEmail, 'auditor', 'Auditor Uji');
   await seedAt('categories/cat-uji', categoryDocFixed());
   await seedAt(`invoices/${invoiceId}`, invoiceDocFixed({}, bendaharaUid));
   await seedAt('monthlyClosings/close-2026-12', closingDocFixed('closed'));
 
-  const db = verified(stafUid, stafEmail).firestore();
+  const db = verified(auditorUid, auditorEmail).firestore();
   await assertFails(
     updateDoc(doc(db, 'invoices', invoiceId), {
       paidAmount: 100000,
@@ -1740,13 +1753,13 @@ test('Rekening bank: bendahara DITERIMA membuat baris statement', async () => {
   );
 });
 
-test('Rekening bank: staf DITOLAK membuat baris statement', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Uji');
+test('Rekening bank: auditor DITOLAK membuat baris statement', async () => {
+  await seedUser(auditorUid, auditorEmail, 'auditor', 'Auditor Uji');
   await seedAt('fundSources/fund-uji', fundSourceDocFixed());
 
-  const db = verified(stafUid, stafEmail).firestore();
+  const db = verified(auditorUid, auditorEmail).firestore();
   await assertFails(
-    setDoc(doc(db, 'bankStatements', 'stmt-uji'), bankStatementDoc(stafUid))
+    setDoc(doc(db, 'bankStatements', 'stmt-uji'), bankStatementDoc(auditorUid))
   );
 });
 
@@ -1831,18 +1844,18 @@ test('DD-06 Auditor Write: auditor DITOLAK membuat cashflow dan mengubah invoice
   );
 });
 
-test('DD-07 Staf Category/Budget Mutation: staf DITOLAK membuat kategori dan mengubah anggaran', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Uji');
+test('DD-07 Non-Admin Category/Budget Mutation: auditor DITOLAK membuat kategori dan mengubah anggaran', async () => {
+  await seedUser(auditorUid, auditorEmail, 'auditor', 'Auditor Uji');
   await seedAt('budgets/dd07-budget', {
     ...budgetDoc(bendaharaUid),
     createdAt: fixedCreatedAt,
     updatedAt: fixedCreatedAt,
   });
 
-  const db = verified(stafUid, stafEmail).firestore();
+  const db = verified(auditorUid, auditorEmail).firestore();
   await assertFails(
     setDoc(doc(db, 'categories', 'dd07-cat'), {
-      ...categoryDocFixed(stafUid),
+      ...categoryDocFixed(auditorUid),
       cohortAmounts: { '2024': 275000 },
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -1869,12 +1882,12 @@ test('DD-08 ID Poisoning: ID cashflow dengan karakter ilegal atau 200 karakter D
   );
 });
 
-test('DD-09 Overpayment/Negative Amount: staf DITOLAK menulis paidAmount di luar batas', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Uji');
+test('DD-09 Overpayment/Negative Amount: auditor DITOLAK menulis paidAmount di luar batas', async () => {
+  await seedUser(auditorUid, auditorEmail, 'auditor', 'Auditor Uji');
   await seedAt('categories/cat-uji', categoryDocFixed());
   await seedAt(`invoices/${invoiceId}`, invoiceDocFixed({}, bendaharaUid));
 
-  const db = verified(stafUid, stafEmail).firestore();
+  const db = verified(auditorUid, auditorEmail).firestore();
   await assertFails(
     updateDoc(doc(db, 'invoices', invoiceId), {
       paidAmount: 600000,
@@ -1889,15 +1902,15 @@ test('DD-09 Overpayment/Negative Amount: staf DITOLAK menulis paidAmount di luar
   );
 });
 
-test('DD-10 Terminal State Violation: staf DITOLAK mengubah invoice yang sudah lunas', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Uji');
+test('DD-10 Terminal State Violation: auditor DITOLAK mengubah invoice yang sudah lunas', async () => {
+  await seedUser(auditorUid, auditorEmail, 'auditor', 'Auditor Uji');
   await seedAt('categories/cat-uji', categoryDocFixed());
   await seedAt(
     `invoices/${invoiceId}`,
     invoiceDocFixed({ paidAmount: 500000, status: 'lunas' }, bendaharaUid)
   );
 
-  const db = verified(stafUid, stafEmail).firestore();
+  const db = verified(auditorUid, auditorEmail).firestore();
   await assertFails(
     updateDoc(doc(db, 'invoices', invoiceId), {
       paidAmount: 400000,
@@ -1931,17 +1944,17 @@ test('DD-11 Identity Spoofing: recordedBy milik orang lain DITOLAK', async () =>
 
   const db = verified(bendaharaUid, bendaharaEmail).firestore();
   await assertFails(
-    setDoc(doc(db, 'cashflows', 'dd11-tx'), cashflowDoc(stafUid))
+    setDoc(doc(db, 'cashflows', 'dd11-tx'), cashflowDoc(auditorUid))
   );
 });
 
-test('DD-12 PII Blanket Read: staf DITOLAK get dan list /users', async () => {
+test('DD-12 PII Blanket Read: auditor DITOLAK get dan list /users', async () => {
   const otherUid = 'dd12_other_uid';
   const otherEmail = 'dd12-other@smkmaritimkupang.sch.id';
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Uji');
-  await seedAt(`users/${otherUid}`, userDocFixed(otherUid, otherEmail, 'staf', 'Staf Lain'));
+  await seedUser(auditorUid, auditorEmail, 'auditor', 'Auditor Uji');
+  await seedAt(`users/${otherUid}`, userDocFixed(otherUid, otherEmail, 'auditor', 'Auditor Lain'));
 
-  const db = verified(stafUid, stafEmail).firestore();
+  const db = verified(auditorUid, auditorEmail).firestore();
   await assertFails(getDoc(doc(db, 'users', otherUid)));
   await assertFails(
     getDocs(query(collection(db, 'users'), where('schoolId', '==', SCHOOL_ID)))
@@ -1989,15 +2002,6 @@ test('Model B: bendahara DITERIMA menulis alokasi pembayaran tunai', async () =>
   const db = verified(bendaharaUid, bendaharaEmail).firestore();
   await assertSucceeds(
     setDoc(doc(db, 'paymentAllocations', 'tx-multi-01__inv-uji'), allocationDocFixed())
-  );
-});
-
-test('Model B: staf DITERIMA menulis alokasi pembayaran (Wakil Bendahara tunai)', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Wakil');
-  await seedAt(`invoices/${invoiceId}`, invoiceDocFixed({}, bendaharaUid));
-  const db = verified(stafUid, stafEmail).firestore();
-  await assertSucceeds(
-    setDoc(doc(db, 'paymentAllocations', 'tx-multi-staf'), allocationDocFixed({ createdBy: stafUid, cashflowId: 'tx-staf-multi' }))
   );
 });
 
@@ -2056,10 +2060,10 @@ test('Titipan: bendahara DITERIMA memperbarui saldo saja', async () => {
   );
 });
 
-test('Titipan: staf DITOLAK memperbarui saldo', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Uji');
+test('Titipan: auditor DITOLAK memperbarui saldo', async () => {
+  await seedUser(auditorUid, auditorEmail, 'auditor', 'Auditor Uji');
   await seedAt(`cadetCredits/${cadetId}__cat-uji`, creditDocFixed());
-  const db = verified(stafUid, stafEmail).firestore();
+  const db = verified(auditorUid, auditorEmail).firestore();
   await assertFails(
     updateDoc(doc(db, 'cadetCredits', `${cadetId}__cat-uji`), {
       balance: 600000,
@@ -2122,14 +2126,14 @@ test('Refund titipan: bendahara DITERIMA pengeluaran + kurangi saldo dalam satu 
   await assertSucceeds(batch.commit());
 });
 
-test('Refund titipan: staf DITOLAK menambah pengeluaran (penerimaan eksklusif bendahara)', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Uji');
+test('Refund titipan: auditor DITOLAK menambah pengeluaran (penerimaan eksklusif bendahara)', async () => {
+  await seedUser(auditorUid, auditorEmail, 'auditor', 'Auditor Uji');
   await seedAt('categories/cat-uji', categoryDocFixed());
   await seedAt(`cadetCredits/${cadetId}__cat-uji`, creditDocFixed());
-  const db = verified(stafUid, stafEmail).firestore();
+  const db = verified(auditorUid, auditorEmail).firestore();
   await assertFails(
-    setDoc(doc(db, 'cashflows', 'tx-refund-staf'), {
-      ...cashflowDoc(stafUid),
+    setDoc(doc(db, 'cashflows', 'tx-refund-auditor'), {
+      ...cashflowDoc(auditorUid),
       type: 'pengeluaran',
       amount: 100000,
       categoryId: 'cat-uji',
@@ -2139,31 +2143,13 @@ test('Refund titipan: staf DITOLAK menambah pengeluaran (penerimaan eksklusif be
   );
 });
 
-test('Wakil Bendahara (staf): penerimaan TUNAI DITERIMA', async () => {
-  await seedInvoiceContext('cicilan', 100000);
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Wakil');
+test('Non-bendahara: penerimaan TRANSFER DITOLAK', async () => {
+  await seedUser(auditorUid, auditorEmail, 'auditor', 'Auditor Wakil');
   await seedAt('categories/cat-uji', categoryDocFixed());
-  const db = verified(stafUid, stafEmail).firestore();
-  await assertSucceeds(
-    setDoc(doc(db, 'cashflows', 'tx-staf-tunai'), {
-      ...cashflowDoc(stafUid),
-      type: 'pemasukan',
-      amount: 250000,
-      categoryId: 'cat-uji',
-      invoiceId,
-      cadetId,
-      paymentMethod: 'tunai',
-    })
-  );
-});
-
-test('Wakil Bendahara (staf): penerimaan TRANSFER DITOLAK', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Wakil');
-  await seedAt('categories/cat-uji', categoryDocFixed());
-  const db = verified(stafUid, stafEmail).firestore();
+  const db = verified(auditorUid, auditorEmail).firestore();
   await assertFails(
-    setDoc(doc(db, 'cashflows', 'tx-staf-transfer'), {
-      ...cashflowDoc(stafUid),
+    setDoc(doc(db, 'cashflows', 'tx-auditor-transfer'), {
+      ...cashflowDoc(auditorUid),
       type: 'pemasukan',
       amount: 250000,
       categoryId: 'cat-uji',
@@ -2174,40 +2160,13 @@ test('Wakil Bendahara (staf): penerimaan TRANSFER DITOLAK', async () => {
   );
 });
 
-test('Wakil Bendahara (staf): multi lump-sum TUNAI -> invoice + alokasi DITERIMA (batch)', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Wakil');
+test('Non-bendahara: refund titipan (pengeluaran) DITOLAK', async () => {
+  await seedUser(auditorUid, auditorEmail, 'auditor', 'Auditor Wakil');
   await seedAt('categories/cat-uji', categoryDocFixed());
-  await seedAt(`invoices/${invoiceId}`, invoiceDocFixed({}, bendaharaUid));
-  const db = verified(stafUid, stafEmail).firestore();
-  const batch = writeBatch(db);
-  batch.update(doc(db, 'invoices', invoiceId), {
-    paidAmount: 250000,
-    status: 'cicilan',
-    notes: 'Pembayaran multi Rp250.000 (TUNAI) tgl 2026-12-04 — Wakil Bendahara',
-    updatedAt: serverTimestamp(),
-  });
-  batch.set(doc(db, 'paymentAllocations', 'tx-staf-multi__inv-uji'), {
-    ...allocationDocFixed({ createdBy: stafUid, cashflowId: 'tx-staf-multi' }),
-  });
-  batch.set(doc(db, 'cashflows', 'tx-staf-multi'), {
-    ...cashflowDoc(stafUid),
-    type: 'pemasukan',
-    amount: 250000,
-    categoryId: 'cat-uji',
-    invoiceId,
-    cadetId,
-    paymentMethod: 'tunai',
-  });
-  await assertSucceeds(batch.commit());
-});
-
-test('Wakil Bendahara (staf): refund titipan (pengeluaran) DITOLAK', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Wakil');
-  await seedAt('categories/cat-uji', categoryDocFixed());
-  const db = verified(stafUid, stafEmail).firestore();
+  const db = verified(auditorUid, auditorEmail).firestore();
   await assertFails(
-    setDoc(doc(db, 'cashflows', 'tx-staf-refund'), {
-      ...cashflowDoc(stafUid),
+    setDoc(doc(db, 'cashflows', 'tx-auditor-refund'), {
+      ...cashflowDoc(auditorUid),
       type: 'pengeluaran',
       amount: 100000,
       categoryId: 'cat-uji',
@@ -2282,24 +2241,6 @@ test('Refund titipan: satu batch (saldo+kas+audit refund_titipan) DITERIMA', asy
   await assertSucceeds(batch.commit());
 });
 
-test('Wakil Bendahara (staf): titipan boleh NAIK, DITOLAK turun (refund eksklusif bendahara)', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Wakil');
-  await seedAt(`cadetCredits/${cadetId}__cat-uji`, creditDocFixed({ balance: 600000 }));
-  const db = verified(stafUid, stafEmail).firestore();
-  await assertSucceeds(
-    updateDoc(doc(db, 'cadetCredits', `${cadetId}__cat-uji`), {
-      balance: 850000,
-      updatedAt: serverTimestamp(),
-    })
-  );
-  await assertFails(
-    updateDoc(doc(db, 'cadetCredits', `${cadetId}__cat-uji`), {
-      balance: 100000,
-      updatedAt: serverTimestamp(),
-    })
-  );
-});
-
 test('Counters: bendahara DITERIMA mengubah counter nomor referensi (seq >= 1)', async () => {
   await seedUser(bendaharaUid, bendaharaEmail, 'bendahara', 'Bendahara Uji');
   const db = verified(bendaharaUid, bendaharaEmail).firestore();
@@ -2322,20 +2263,6 @@ test('Counters: DITOLAK dengan seq <= 0', async () => {
       prefix: 'KM',
       periodMonth: '2026-11',
       seq: 0,
-      schoolId: SCHOOL_ID,
-      updatedAt: serverTimestamp(),
-    })
-  );
-});
-
-test('Counters: staf DITERIMA menulis counter (staf merekam pembayaran)', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Uji');
-  const db = verified(stafUid, stafEmail).firestore();
-  await assertSucceeds(
-    setDoc(doc(db, 'counters', 'ref-KM-202611'), {
-      prefix: 'KM',
-      periodMonth: '2026-11',
-      seq: 1,
       schoolId: SCHOOL_ID,
       updatedAt: serverTimestamp(),
     })
@@ -2383,7 +2310,7 @@ test('Counters: create DITOLAK bila seq bukan 1 atau id tidak cocok dengan prefi
   await assertFails(setDoc(doc(db, 'counters', 'ref-KM-202611'), counterDoc(1, 'KM', '2026-12')));
 });
 
-test('Counters: staf luar (tanpa profil) DITOLAK menulis counter', async () => {
+test('Counters: pengguna luar (tanpa profil) DITOLAK menulis counter', async () => {
   const db = verified(outsiderUid, outsiderEmail).firestore();
   await assertFails(
     setDoc(doc(db, 'counters', 'ref-KM-202611'), {
@@ -2441,13 +2368,13 @@ test('Titipan: invoice baru + alokasi titipan dibuat dalam satu batch DITERIMA (
   await assertSucceeds(batch.commit());
 });
 
-test('Titipan: staf DITOLAK alokasi titipan ke invoice yang belum ada di server', async () => {
-  await seedUser(stafUid, stafEmail, 'staf', 'Staf Uji');
-  const db = verified(stafUid, stafEmail).firestore();
+test('Titipan: auditor DITOLAK alokasi titipan ke invoice yang belum ada di server', async () => {
+  await seedUser(auditorUid, auditorEmail, 'auditor', 'Auditor Uji');
+  const db = verified(auditorUid, auditorEmail).firestore();
   await assertFails(
     setDoc(
-      doc(db, 'paymentAllocations', 'titipan-staf-hantu'),
-      allocationDocFixed({ invoiceId: 'inv-belum-ada', cashflowId: '', source: 'titipan', createdBy: stafUid })
+      doc(db, 'paymentAllocations', 'titipan-auditor-hantu'),
+      allocationDocFixed({ invoiceId: 'inv-belum-ada', cashflowId: '', source: 'titipan', createdBy: auditorUid })
     )
   );
 });

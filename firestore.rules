@@ -101,8 +101,6 @@ service cloud.firestore {
     // Strict Segregation of Duties:
     // Admin: manages staff accounts (users/staffInvites), master classes, master cadets, and Saldo Awal kantong kas.
     // Bendahara: manages daily financial operations (cashflows, proof attachments, weekly bank reconciliation, bankStatements, corrections, monthlyClosings, cashAdvances, calendarDeadlines, invoices, installments, budgets, WA) plus Kategori Pemasukan/Pengeluaran and Sumber Dana / Kantong Kas Sekolah (except Saldo Awal).
-    // Staf (Wakil Bendahara): menerima TUNAI dari orang tua (cicilan & multi lump sum)
-    // saat bendahara berhalangan; WA reminders/receipts. Transfer/QRIS/refund/koreksi dilarang.
     // Auditor: read-only oversight across all financial & master records.
     function hasActiveRole(profile, role) {
       return profile.active == true && profile.role == role;
@@ -118,18 +116,8 @@ service cloud.firestore {
       return isVerified() && hasStaffProfile() && hasActiveRole(getStaffData(), 'bendahara');
     }
 
-    function isStaf() {
-      // Satu `get()` saja. Sebelumnya `getStaffData()` dipanggil dua kali dan,
-      // bersama validasi invoice di T-2, menabrak batas 1000 ekspresi emulator.
-      return isVerified() && hasStaffProfile() && hasActiveRole(getStaffData(), 'staf');
-    }
-
-    function isFinanceOperator() {
-      return isBendahara() || isStaf();
-    }
-
     function isOperationalActor() {
-      return isAdmin() || isBendahara() || isStaf();
+      return isAdmin() || isBendahara();
     }
 
     function isAuthorizedStaff() {
@@ -175,7 +163,7 @@ service cloud.firestore {
         isValidId(data.uid) &&
         data.email is string && data.email.size() >= 5 && data.email.size() <= 160 &&
         data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100 &&
-        data.role in ['admin', 'bendahara', 'auditor', 'staf'] &&
+        data.role in ['admin', 'bendahara', 'auditor'] &&
         data.active is bool &&
         (!('inviteId' in data) || (data.inviteId is string && data.inviteId.size() <= 128)) &&
         isSameSchool(data) &&
@@ -188,7 +176,7 @@ service cloud.firestore {
         data.keys().hasOnly(['email', 'displayName', 'role', 'active', 'claimed', 'claimedByUid', 'schoolId', 'createdBy', 'createdAt', 'updatedAt']) &&
         data.email is string && data.email.size() >= 5 && data.email.size() <= 160 &&
         data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100 &&
-        data.role in ['admin', 'bendahara', 'auditor', 'staf'] &&
+        data.role in ['admin', 'bendahara', 'auditor'] &&
         data.active is bool &&
         data.claimed is bool &&
         data.claimedByUid is string && data.claimedByUid.size() <= 128 &&
@@ -523,7 +511,7 @@ service cloud.firestore {
         isValidId(data.actorUid) &&
         data.actorEmail is string && data.actorEmail.size() >= 5 && data.actorEmail.size() <= 160 &&
         data.actorName is string && data.actorName.size() >= 2 && data.actorName.size() <= 100 &&
-        data.actorRole in ['admin', 'bendahara', 'auditor', 'staf'] &&
+        data.actorRole in ['admin', 'bendahara', 'auditor'] &&
         data.action in [
           'catat_transaksi',
           'koreksi_transaksi',
@@ -879,18 +867,9 @@ service cloud.firestore {
           (isBendahara() &&
             isPeriodOpen('close-' + existing().periodMonth) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['totalAmount', 'discountAmount', 'discountReason', 'paidAmount', 'dueDate', 'status', 'allowInstallment', 'waSentCount', 'lastWaSentAt', 'notes', 'updatedAt'])) ||
-          // Action: cicilan/lunas oleh bendahara pada periode terbuka.
-          // Staf tidak boleh menaikkan paidAmount tanpa cashflow; pengecualian
-          // tunai ada di branch berikutnya, pelunasan periode tertutup di branch Model B.
+          // Action: cicilan/lunas oleh bendahara pada periode terbuka;
+          // pelunasan periode tertutup di branch Model B.
           (isBendahara() &&
-            isPeriodOpen('close-' + existing().periodMonth) &&
-            existing().status != 'lunas' &&
-            incoming().paidAmount > existing().paidAmount &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'status', 'notes', 'updatedAt'])) ||
-          // Wakil Bendahara (staf): boleh menambah paidAmount untuk penerimaan
-          // TUNAI (tunai = uang fisik di loket). Transfer tidak diizinkan di sini
-          // karena bukti transfer wajib dilekatkan bendahara.
-          (isStaf() &&
             isPeriodOpen('close-' + existing().periodMonth) &&
             existing().status != 'lunas' &&
             incoming().paidAmount > existing().paidAmount &&
@@ -905,7 +884,7 @@ service cloud.firestore {
             incoming().paidAmount > existing().paidAmount &&
             incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'status', 'notes', 'updatedAt'])) ||
           // Action: Log manual WhatsApp reminder/receipt dispatch
-          (isFinanceOperator() &&
+          (isBendahara() &&
             incoming().waSentCount == existing().waSentCount + 1 &&
             incoming().diff(existing()).affectedKeys().hasOnly(['waSentCount', 'lastWaSentAt', 'updatedAt']))
         );
@@ -925,10 +904,8 @@ service cloud.firestore {
         // `isVerified()` sudah termasuk di isBendahara(); mengulangnya ikut
         // menyumbang biaya ekspresi.
         isValidId(txId) &&
-        // Penerimaan ditulis Bendahara; staf HANYA tunai iuran taruna
-        // (ko-program wakil bendahara, T-2 nuansa): transfer/QRIS tetap
-        // eksklusif bendahara. (isBendahara() || isStaf-tunai)
-        (isBendahara() || (isStaf() && incoming().type == 'pemasukan' && incoming().paymentMethod == 'tunai' && incoming().cadetId.size() > 0)) &&
+        // Penerimaan ditulis Bendahara (transfer/QRIS/tunai sama-sama bendahara).
+        isBendahara() &&
         // Cek murah dan penolakan periode ditutup didahulukan agar tidak
         // tertutup oleh batas 1.000 ekspresi `isValidCashflow`.
         dateMatchesPeriod(incoming()) &&
@@ -980,26 +957,45 @@ service cloud.firestore {
 
       allow create: if isVerified() &&
         isValidId(fileId) &&
-        (isBendahara() || isStaf()) &&
+        isBendahara() &&
         isValidProofFile(incoming()) &&
         incoming().uploadedBy == request.auth.uid &&
-        incoming().createdAt == request.time;
+        incoming().createdAt == request.time &&
+        // Cegah tanam-bukti: staf tidak boleh membuat proofFiles untuk
+        // transaksi yang sudah ada (bendahara yang melampirkan belakangan
+        // akan permanen ditolak sebagai non-pengunggah). Transaksi dalam
+        // batch yang sama belum terlihat exists(), jadi pembuatan se-batch
+        // kas+bukti tetap lolos. Dua get() di sini menembus batas 1000
+        // ekspresi rules pada batch staf — cukup satu exists() (bendahara
+        // selalu lolos; staf melampirkan hanya se-batch dengan kasnya).
+        // CATATAN: batch kas+bukti staf sendiri sudah menembus batas 1000
+        // ekspresi di rules lama (terbukti di emulator pada rules HEAD);
+        // itu bug laten terpisah soal ekonomi ekspresi validator kas.
+        (isBendahara() ||
+          !exists(/databases/$(database)/documents/cashflows/$(fileId)));
 
       // S10: bukti hanya boleh diganti/dihapus oleh pengunggah aslinya.
       // Sebelumnya siapa pun dengan peran yang sama bisa menimpa bukti orang
       // lain lalu mengaku sebagai `uploadedBy` dirinya sendiri.
+      // Pengecualian pencatat: bendahara yang mencatat transaksi boleh
+      // mengganti/menghapus bukti transaksinya sendiri milik pengunggah lain
+      // (jalur lampirkan-belakangan), tetap tidak untuk transaksi orang lain.
       allow update: if isVerified() &&
         isValidId(fileId) &&
         isBendahara() &&
         isValidProofFile(incoming()) &&
-        existing().uploadedBy == request.auth.uid &&
+        (existing().uploadedBy == request.auth.uid ||
+          (exists(/databases/$(database)/documents/cashflows/$(fileId)) &&
+            get(/databases/$(database)/documents/cashflows/$(fileId)).data.recordedBy == request.auth.uid)) &&
         incoming().uploadedBy == existing().uploadedBy &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
 
       allow delete: if isValidId(fileId) &&
         isBendahara() &&
-        existing().uploadedBy == request.auth.uid;
+        (existing().uploadedBy == request.auth.uid ||
+          (exists(/databases/$(database)/documents/cashflows/$(fileId)) &&
+            get(/databases/$(database)/documents/cashflows/$(fileId)).data.recordedBy == request.auth.uid));
 
       allow list: if false;
     }
@@ -1189,7 +1185,7 @@ service cloud.firestore {
     match /paymentAllocations/{allocationId} {
       allow get: if isValidId(allocationId) && isAuthorizedStaff();
       allow list: if isAuthorizedStaff() && isSameSchool(resource.data);
-      allow create: if (isBendahara() || isStaf()) &&
+      allow create: if isBendahara() &&
         isValidId(allocationId) &&
         isValidPaymentAllocation(incoming()) &&
         incoming().createdBy == request.auth.uid &&
@@ -1200,7 +1196,6 @@ service cloud.firestore {
         // di isValidMonthlyClosing), jadi addInvoice/penerbitan massal yang
         // memakai titipan akan selalu ditolak. Pengecualian sempit: hanya
         // bendahara (satu-satunya peran pembuat invoice) + source titipan.
-        // Staf tetap wajib invoice yang sudah ada di server.
         (exists(/databases/$(database)/documents/invoices/$(incoming().invoiceId)) ||
           (isBendahara() && incoming().source == 'titipan'));
       // Alokasi adalah jejak audit pembayaran; tidak boleh diubah/dihapus.
@@ -1223,13 +1218,13 @@ service cloud.firestore {
     match /cadetCredits/{creditId} {
       allow get: if isValidId(creditId) && isAuthorizedStaff();
       allow list: if isAuthorizedStaff() && isSameSchool(resource.data);
-      allow create: if (isBendahara() || isStaf()) &&
+      allow create: if isBendahara() &&
         isValidId(creditId) &&
         isValidCadetCredit(incoming()) &&
         incoming().createdBy == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if (isBendahara() || (isStaf() && incoming().balance >= existing().balance)) &&
+      allow update: if isBendahara() &&
         isValidId(creditId) &&
         isValidCadetCredit(incoming()) &&
         incoming().createdBy == existing().createdBy &&

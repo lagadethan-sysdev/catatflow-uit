@@ -43,14 +43,14 @@ Gunakan `localhost`, bukan `127.0.0.1` atau alamat IP WiFi, karena domain yang d
 | `npm run dev` | Menjalankan Vite dev server di port 3000 |
 | `npm run build` | Membuat bundle produksi di `dist/` |
 | `npm run lint` | `tsc --noEmit` (strict) + ESLint untuk `src` dan `firestore.rules` |
-| `npm test` | 176 test unit/guard dengan `node:test` + `tsx` |
+| `npm test` | 180 test unit/guard dengan `node:test` + `tsx` |
 | `npm run test:rules` | ESLint khusus `firestore.rules` |
-| `npm run test:e2e` | Playwright (38 passed + 4 skipped bawaan) |
-| `npm run test:rules:emulator` | 129 skenario Firestore Emulator (butuh Java 21) |
+| `npm run test:e2e` | Playwright (44 passed + 4 skipped bawaan) |
+| `npm run test:rules:emulator` | 125 skenario Firestore Emulator (butuh Java 21) |
 
 Catatan: `npm run lint` kini mencakup ESLint pada kode `src` (temuan lama M-1 sudah tertutup).
 
-Dari 129 skenario emulator, 12 adalah payload “Dirty Dozen” persis dari `security_spec.md` §2 (`DD-01`…`DD-12`); sisanya menguji alur aplikasi. Semuanya lulus; ke-12 payload memang sudah ditolak oleh `firestore.rules`, jadi tidak perlu ada perubahan aturan.
+Dari 125 skenario emulator, 12 adalah payload “Dirty Dozen” persis dari `security_spec.md` §2 (`DD-01`…`DD-12`); sisanya menguji alur aplikasi. Semuanya lulus; ke-12 payload memang sudah ditolak oleh `firestore.rules`, jadi tidak perlu ada perubahan aturan.
 
 ## Onboarding staf — wajib dibaca
 
@@ -65,7 +65,7 @@ inviteId = "inv_" + email yang disanitasi
 
 Field penting: `email`, `displayName`, `role`, `active: true`, `claimed: false`, `claimedByUid: ""`, `schoolId: "SMK-MARITIM-KUPANG"`, `createdBy`, `createdAt`, `updatedAt`.
 
-Peran yang dikenal: `admin`, `bendahara`, `staf`, `auditor`.
+Peran yang dikenal: `admin`, `bendahara`, `auditor`.
 
 Tanpa undangan, pengguna melihat layar **“akun belum terdaftar”** meskipun login Google berhasil. Ini disengaja. `auditor` bersifat read-only dan **tidak** bisa membaca `cadetContacts`.
 

@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { signInWithPopup, signOut, User } from 'firebase/auth';
 import {
   doc,
@@ -62,7 +62,7 @@ import {
 
 import {
   effectiveMajorNames,
-  evaluateCadetClearance,
+  buildCadetClearances,
   getCurrentMonthISO,
   getTodayISO,
 } from '../utils/financeRules';
@@ -157,10 +157,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const loadAllData = useCallback(() => {
+    // Hanya koleksi berdampak-total yang dinaikkan ke maksimum. Koleksi lain
+    // (taruna, kontak, mutasi bank, alokasi, audit) tetap per jendela dan
+    // bisa ditambah lewat "Muat lebih banyak" per koleksi — menaikkan semua
+    // ke 50.000 dalam sekali klik membakar kuota baca tanpa kebutuhan.
     setWindowLimits((prev) => {
       const next: Record<string, number> = { ...prev };
-      for (const name of Object.keys(LISTENER_WINDOW)) {
-        next[name] = MAX_WINDOW_SIZE;
+      for (const [name, cfg] of Object.entries(LISTENER_WINDOW)) {
+        if (cfg.affectsTotals) next[name] = MAX_WINDOW_SIZE;
       }
       return next;
     });
@@ -417,20 +421,27 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     setTruncatedCols,
   });
 
-  // S7: peran selain admin hanya boleh `get` kontak per taruna. Ambil sekali
-  // saat daftar taruna berubah, bukan lewat query `list` yang bisa memanen semua.
+  // S7: peran selain admin hanya boleh `get` kontak per taruna. Ambil hanya
+  // id yang BELUM pernah dimuat (cache per id di ref) — bukan lewat query
+  // `list` yang bisa memanen semua. Sebelumnya seluruh daftar di-fetch ulang
+  // setiap kali satu taruna ditambah/dihapus.
   const contactCadetIdsKey = useMemo(
     () => cadets.map((c) => c.id).sort().join(','),
     [cadets]
   );
+  const fetchedContactIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (mode !== 'cloud' || !currentUser || currentUser.role === 'admin') return;
     if (!canReadGuardianContacts(currentUser.role)) return;
     const ids = contactCadetIdsKey ? contactCadetIdsKey.split(',') : [];
-    if (ids.length === 0) return;
+    const missing = ids.filter((id) => !fetchedContactIdsRef.current.has(id));
+    if (missing.length === 0) return;
+    // Tandai sekarang agar putaran efek berikutnya tidak mem-fetch ulang id
+    // yang sama saat hasilnya belum kembali; kegagalan get ditulis '' dan
+    // dicoba lagi hanya bila id itu hilang lalu muncul lagi.
     let cancelled = false;
     void Promise.all(
-      ids.map(async (id) => {
+      missing.map(async (id) => {
         try {
           const snap = await getDoc(doc(db, CADET_CONTACT_COLLECTION, id));
           return [id, snap.exists() ? readCadetContactPhone(snap.data()) : ''] as const;
@@ -439,11 +450,13 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         }
       })
     ).then((pairs) => {
+      for (const [id] of pairs) fetchedContactIdsRef.current.add(id);
       if (cancelled) return;
       const phoneByCadet = new Map(pairs);
       setCadets((prev) =>
         prev.map((c) => {
-          const phone = phoneByCadet.get(c.id) ?? '';
+          const phone = phoneByCadet.get(c.id);
+          if (phone === undefined) return c;
           return phone === (c.guardianPhonePlain ?? '')
             ? c
             : { ...c, guardianPhonePlain: phone };
@@ -661,6 +674,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     invoices,
     budgets,
     auditLogs,
+    isMonthClosed,
     setCategories,
     setFundSources,
     setClasses,
@@ -814,9 +828,27 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
   const clearances = useMemo(() => {
     const today = getTodayISO();
+    // Satu lintasan atas semua tagihan (sebelumnya filter O(tagihan) per
+    // taruna). Taruna tanpa tagihan tetap dapat entri nol seperti dulu.
+    const grouped = buildCadetClearances(invoices, today);
     const map = new Map<string, CadetClearance>();
     for (const c of cadets) {
-      map.set(c.id, evaluateCadetClearance(c.id, invoices, today));
+      map.set(
+        c.id,
+        grouped.get(c.id) ?? {
+          cadetId: c.id,
+          totalBilled: 0,
+          totalDiscount: 0,
+          totalPaid: 0,
+          totalArrears: 0,
+          unpaidInvoiceCount: 0,
+          overdueInvoiceCount: 0,
+          canTakeExam: true,
+          canJoinShipPKL: true,
+          canTransferSchool: true,
+          statusLabel: 'Memenuhi Syarat',
+        }
+      );
     }
     return map;
   }, [cadets, invoices]);
@@ -836,103 +868,126 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     [bankStatements]
   );
 
+  const contextValue = useMemo<FinanceContextValue>(() => ({
+    mode,
+    authReady,
+    loadingData,
+    currentUser,
+    accessBlock,
+    selectedMonth,
+    setSelectedMonth,
+    users,
+    staffInvites,
+    classes,
+    majors,
+    categories,
+    fundSources,
+    cadets,
+    invoices,
+    cashflows: sortedCashflows,
+    paymentAllocations,
+    cadetCredits,
+    bankStatements: sortedBankStatements,
+    budgets,
+    monthlyClosings,
+    cashAdvances,
+    calendarDeadlines,
+    auditLogs: sortedAuditLogs,
+    clearances,
+    isMonthClosed,
+    dataWindow,
+    loadMoreData,
+    loadAllData,
+    statusMessage,
+    clearStatusMessage: () => setStatusMessage(null),
+    errorMessage,
+    demoStorageError,
+    clearDemoStorageError: () => setDemoStorageError(null),
+    clearErrorMessage: () => setErrorMessage(null),
+    signInWithGoogle,
+    enterDemoMode,
+    switchDemoRole,
+    logout,
+    seedCloudData,
+    addCashflow,
+    correctCashflow,
+    createContraCashflow,
+    deleteCashflow,
+    updateTransactionProof,
+    toggleBankReconciled,
+    addBankStatementMutations,
+    matchBankStatementToCashflow,
+    matchAllBankSuggestions,
+    unmatchBankStatement,
+    deleteBankStatementMutation,
+    addCategory,
+    updateCategory,
+    toggleCategoryActive,
+    deleteCategory,
+    syncStandardCadetFeeCategories,
+    updateStandardCadetCohortAmount,
+    addFundSource,
+    updateFundSourceDetails,
+    updateFundSourceOpeningBalance,
+    toggleFundSourceActive,
+    deleteFundSource,
+    addClass,
+    updateClass,
+    toggleClassActive,
+    deleteClass,
+    renameMajor,
+    addMajor,
+    addCadet,
+    importCadets,
+    updateCadet,
+    deleteCadet,
+    updateCadetStatus,
+    addInvoice,
+    applyInvoiceDiscount,
+    generateMonthlySppInvoices,
+    generateAnnualCadetInvoices,
+    recordInstallment,
+    recordMultiPayment,
+    recordTitipanRefund,
+    logWhatsAppSent,
+    upsertBudget,
+    saveMonthlyClosing,
+    createCashAdvance,
+    settleCashAdvance,
+    addCalendarDeadline,
+    toggleCalendarDeadline,
+    deleteCalendarDeadline,
+    createStaffAccount,
+    updateStaffInvite,
+    deleteStaffInvite,
+    updateUserRole,
+  }), [
+    mode, authReady, loadingData, currentUser, accessBlock, selectedMonth,
+    users, staffInvites, classes, majors, categories, fundSources, cadets,
+    invoices, sortedCashflows, paymentAllocations, cadetCredits,
+    sortedBankStatements, budgets, monthlyClosings, cashAdvances,
+    calendarDeadlines, sortedAuditLogs, clearances, isMonthClosed,
+    dataWindow, loadMoreData, loadAllData, statusMessage, errorMessage,
+    demoStorageError, signInWithGoogle, enterDemoMode, switchDemoRole,
+    logout, seedCloudData, addCashflow, correctCashflow, createContraCashflow,
+    deleteCashflow, updateTransactionProof, toggleBankReconciled,
+    addBankStatementMutations, matchBankStatementToCashflow,
+    matchAllBankSuggestions, unmatchBankStatement, deleteBankStatementMutation,
+    addCategory, updateCategory, toggleCategoryActive, deleteCategory,
+    syncStandardCadetFeeCategories, updateStandardCadetCohortAmount,
+    addFundSource, updateFundSourceDetails, updateFundSourceOpeningBalance,
+    toggleFundSourceActive, deleteFundSource, addClass, updateClass,
+    toggleClassActive, deleteClass, renameMajor, addMajor, addCadet,
+    importCadets, updateCadet, deleteCadet, updateCadetStatus, addInvoice,
+    applyInvoiceDiscount, generateMonthlySppInvoices, generateAnnualCadetInvoices,
+    recordInstallment, recordMultiPayment, recordTitipanRefund, logWhatsAppSent,
+    upsertBudget, saveMonthlyClosing, createCashAdvance, settleCashAdvance,
+    addCalendarDeadline, toggleCalendarDeadline, deleteCalendarDeadline,
+    createStaffAccount, updateStaffInvite, deleteStaffInvite, updateUserRole,
+  ]);
+
   return (
-    <FinanceContext.Provider
-      value={{
-        mode,
-        authReady,
-        loadingData,
-        currentUser,
-        accessBlock,
-        selectedMonth,
-        setSelectedMonth,
-        users,
-        staffInvites,
-        classes,
-        majors,
-        categories,
-        fundSources,
-        cadets,
-        invoices,
-        cashflows: sortedCashflows,
-        paymentAllocations,
-        cadetCredits,
-        bankStatements: sortedBankStatements,
-        budgets,
-        monthlyClosings,
-        cashAdvances,
-        calendarDeadlines,
-        auditLogs: sortedAuditLogs,
-        clearances,
-        isMonthClosed,
-        dataWindow,
-        loadMoreData,
-        loadAllData,
-        statusMessage,
-        clearStatusMessage: () => setStatusMessage(null),
-        errorMessage,
-        demoStorageError,
-        clearDemoStorageError: () => setDemoStorageError(null),
-        clearErrorMessage: () => setErrorMessage(null),
-        signInWithGoogle,
-        enterDemoMode,
-        switchDemoRole,
-        logout,
-        seedCloudData,
-        addCashflow,
-        correctCashflow,
-        createContraCashflow,
-        deleteCashflow,
-        updateTransactionProof,
-        toggleBankReconciled,
-        addBankStatementMutations,
-        matchBankStatementToCashflow,
-        matchAllBankSuggestions,
-        unmatchBankStatement,
-        deleteBankStatementMutation,
-        addCategory,
-        updateCategory,
-        toggleCategoryActive,
-        deleteCategory,
-        syncStandardCadetFeeCategories,
-        updateStandardCadetCohortAmount,
-        addFundSource,
-        updateFundSourceDetails,
-        updateFundSourceOpeningBalance,
-        toggleFundSourceActive,
-        deleteFundSource,
-        addClass,
-        updateClass,
-        toggleClassActive,
-        deleteClass,
-        renameMajor,
-        addMajor,
-        addCadet,
-        importCadets,
-        updateCadet,
-        deleteCadet,
-        updateCadetStatus,
-        addInvoice,
-        applyInvoiceDiscount,
-        generateMonthlySppInvoices,
-        generateAnnualCadetInvoices,
-        recordInstallment,
-        recordMultiPayment,
-        recordTitipanRefund,
-        logWhatsAppSent,
-        upsertBudget,
-        saveMonthlyClosing,
-        createCashAdvance,
-        settleCashAdvance,
-        addCalendarDeadline,
-        toggleCalendarDeadline,
-        deleteCalendarDeadline,
-        createStaffAccount,
-        updateStaffInvite,
-        deleteStaffInvite,
-        updateUserRole,
-      }}
-    >
+    <FinanceContext.Provider value={contextValue}>
       {children}
     </FinanceContext.Provider>
   );

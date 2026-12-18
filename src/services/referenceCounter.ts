@@ -3,13 +3,11 @@ import { db } from './firebase';
 import { SCHOOL_ID } from '../types/finance';
 import { formatReferenceNo, referenceCounterId } from '../utils/financeRules';
 
-export { formatReferenceNo, referenceCounterId };
-
 /**
  * Nomor referensi diambil dari dokumen counter server per prefix + bulan,
  * di dalam transaksi kecil terpisah dari commit utama.
  *
- * Kenapa bukan `nextReferenceNo` (hitungan dari snapshot klien): dua staf di
+ * Kenapa bukan `nextReferenceNo` (hitungan dari snapshot klien): dua pengguna di
  * dua peramban bisa mencatat nomor yang sama bila keduanya menghitung
  * max dari snapshot yang sama — dua penulisan bersamaan dalam bulan yang sama
  * menghasilkan nomor identik. Dokumen counter di server serialisasikan

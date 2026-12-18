@@ -69,7 +69,6 @@ export function CadetDuesInstallmentModal({
   invoice,
   receipt,
   cadetMap,
-  currentUser,
   canSendWa,
   activeFundSources,
   error,
@@ -234,8 +233,7 @@ export function CadetDuesInstallmentModal({
               </label>
               <select
                 id="pay-method"
-                value={currentUser?.role === 'staf' ? 'tunai' : method}
-                disabled={currentUser?.role === 'staf'}
+                value={method}
                 onChange={(e) => onMethodChange(e.target.value as PaymentMethod)}
                 className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F3D73]"
               >

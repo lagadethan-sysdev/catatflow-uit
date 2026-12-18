@@ -16,9 +16,6 @@ import { db } from './firebase';
  */
 export const PROOF_COLLECTION = 'proofFiles';
 
-/** Batas panjang data URL; selaras dengan firestore.rules. */
-export const MAX_PROOF_DATA_URL_LENGTH = 300000;
-
 export interface ProofDocPayload {
   dataUrl: string;
   fileName: string;
