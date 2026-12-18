@@ -5,11 +5,11 @@ setiap slice sebelum laporan final. Isi wajib: snapshot git, yang sedang
 berjalan, yang selesai, antrean, keputusan. Bila dokumen bertentangan dengan
 kode/`git status`, percaya kode lalu perbaiki dokumen ini pada slice yang sama.
 
-## Snapshot (2026-12-18, nice-to-have #9/#10/#11)
+## Snapshot (2026-12-18, fix klik-panik cicilan)
 
 - Git: HEAD adalah commit kode terakhir + commit docs snapshot ini (sengaja tanpa hash persis agar snapshot tidak basi oleh commit-nya sendiri); **sudah pernah push** — `main` sinkron dengan `origin/main` setelah push berikut pada slice ini. Working tree bersih setelah commit docs ini (`graphify-out/` di-.gitignore).
 - Live: adalah stempel `/version.json` produksi pada saat commit kode terakhir ter-deploy (baca langsung dari URL live, jangan percaya catatan ini di slice berikutnya). Commit docs setelahnya memang membuat HEAD != stamp live — disengaja, ikuti konvensi HANDOFF.
-- Verifikasi sesi ini (setelah edit terakhir): `npm run lint` exit 0; `npm test` **185 pass, 0 fail**; `npm run test:rules:emulator` **125 pass, 0 fail**; `npm run build` exit 0, 42 chunk JS ≤ 1100 KiB (vendorFirebase kini 162 KiB terpisah dari vendorFirestore 503 KiB); e2e terarah layout-overflow + cashflow-tabs lolos pada kode induk; guard App Check terbukti exit 1 dengan env proses kosong sejati (`cmd /c "set VITE_APPCHECK_SITE_KEY= & node scripts/check-appcheck-key.mjs"`).
+- Verifikasi sesi ini (setelah edit terakhir): `npm run lint` exit 0; `npm test` **186 pass, 0 fail**; `npm run test:rules:emulator` **125 pass, 0 fail**; `npm run build` exit 0, 42 chunk JS ≤ 1100 KiB; e2e `bayar-iuran` desktop-1280 lolos 3/3 termasuk skenario jaringan-putus baru (offline sebelum Bayar → online → klik lagi → tunggakan turun tepat sekali).
 
 ## Sedang berjalan
 
