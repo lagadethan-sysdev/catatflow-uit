@@ -134,14 +134,13 @@ lalu perbaiki dokumen ini pada slice yang sama.
 
 ### #5 — Kontak wali: fetch lazy per taruna, bukan seluruh roster saat login
 
-- **Status:** `SEBAGIAN` — kode sudah di-commit `eedd6ab`:
-  `ensureGuardianPhone(cadetId)` di `FinanceContext` me-`get` sekali per
-  id (cache ref yang sama) dan efek roster-login dihapus; pembuka modal
-  WA di `useCadetDuesModals` memanggilnya sebelum membangun pesan.
-  Admin tetap lewat listener `list` yang sudah ada (di `useFinanceData`),
-  demo tetap dari state. Sisa: anti-regresi belum ditegakkan — nol
-  kecocokan `ensureGuardianPhone`/`contactCadetIdsKey` di file
-  `*.test.ts` (dipindai sesi ini).
+- **Status:** `SELESAI` — kode sejak `eedd6ab`: `ensureGuardianPhone(cadetId)`
+  di `FinanceContext` me-`get` sekali per id (cache ref yang sama) dan efek
+  roster-login dihapus; pembuka modal WA di `useCadetDuesModals` memanggilnya
+  sebelum membangun pesan. Admin tetap lewat listener `list` yang sudah ada
+  (di `useFinanceData`), demo tetap dari state. Guard kelasnya ditegakkan
+  pada commit yang sama dengan perbaikan ini (lihat Anti-regresi di bawah);
+  simbol lama `contactCadetIdsKey` sudah tidak ada di `src`.
 - **Bukti:** efek di `FinanceContext.tsx:430-460` berjalan saat
   `contactCadetIdsKey` berubah; untuk bendahara (non-admin, rules
   menolak `list` — `firestore.rules` match `cadetContacts` hanya
@@ -154,9 +153,12 @@ lalu perbaiki dokumen ini pada slice yang sama.
   id dan menulis ke state — panggil dari pembuka modal WA dan dari
   render sel nomor (lazy saat baris terlihat). Tanpa abstraksi baru:
   satu fungsi di context, cache ref yang ada dipakai ulang.
-- **Anti-regresi:** assertion di guard domain (pola
-  `deleteAuditGuard`): blok fetch kontak tidak boleh me-`map` seluruh
-  `contactCadetIdsKey`.
+- **Anti-regresi:** assertion di `deleteAuditGuard.test.ts` ("kontak
+  wali: FinanceContext hanya akses doc tunggal, tanpa fetch roster"):
+  setiap akses `CADET_CONTACT_COLLECTION` di `FinanceContext` wajib lewat
+  `doc(db, ...)` tunggal (tanpa `collection`/`getDocs` massal), dan badan
+  `ensureGuardianPhone` wajib `getDoc(doc(db, CADET_CONTACT_COLLECTION,
+  cadetId))` tanpa `getDocs`/`collection(db,`.
 - **Kalau dilewatkan:** biaya baca login linear terhadap total taruna
   termasuk alumni yang tidak pernah dihubungi.
 

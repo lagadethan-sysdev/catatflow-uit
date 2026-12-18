@@ -250,3 +250,34 @@ test('guard dana periode tertutup wajib dari server, bukan jendela listener', ()
     );
   }
 });
+
+// SARAN #5 (kelas regresi): membaca seluruh roster `cadetContacts` saat login
+// membuat biaya baca linear semua taruna termasuk alumni yang tidak pernah
+// dihubungi. Kontak wali hanya boleh diambil lazy per id (getDoc tunggal);
+// listener `list` admin tetap di useFinanceData dan dijaga rules.
+test('kontak wali: FinanceContext hanya akses doc tunggal, tanpa fetch roster', () => {
+  const ctx = readFileSync(join(here, 'FinanceContext.tsx'), 'utf8')
+    // Buang blok import: CADET_CONTACT_COLLECTION diimpor multi-baris di sana.
+    .replace(/import[\s\S]*?from '[^']*';/g, '');
+  const situs = [...ctx.matchAll(/.{0,14}CADET_CONTACT_COLLECTION/g)].map((m) => m[0]);
+  assert.ok(situs.length >= 2, 'Pemakaian CADET_CONTACT_COLLECTION tidak terbaca; perbaiki pola pemindai guard.');
+  for (const s of situs) {
+    assert.match(
+      s,
+      /doc\(db,\s*CADET_CONTACT_COLLECTION$/,
+      `Setiap akses cadetContacts di FinanceContext wajib lewat doc tunggal, bukan collection/getDocs massal: "...${s}"`
+    );
+  }
+  const block = blocks.find((b) => b.name === 'ensureGuardianPhone');
+  assert.ok(block, 'ensureGuardianPhone harus tetap ada (kontak wali lazy per id).');
+  assert.match(
+    block.body,
+    /getDoc\(doc\(db,\s*CADET_CONTACT_COLLECTION,\s*cadetId\)/,
+    'ensureGuardianPhone wajib mengambil kontak per id lewat getDoc tunggal.'
+  );
+  assert.doesNotMatch(
+    block.body,
+    /getDocs\(|collection\(db,/,
+    'ensureGuardianPhone tidak boleh membaca roster (getDocs/collection).'
+  );
+});
