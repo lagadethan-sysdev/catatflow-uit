@@ -14,10 +14,9 @@ import { CashflowCorrectionModal } from './CashflowCorrectionModal';
 import { CashflowAttachProofModal } from './CashflowAttachProofModal';
 import { CashflowStatementModal } from './CashflowStatementModal';
 import { CashflowProofPreview } from './CashflowProofPreview';
-import { CashflowBkuTab } from './CashflowBkuTab';
+import { CashflowLedgerTab } from './CashflowLedgerTab';
 import { CashflowTransaksiTab } from './CashflowTransaksiTab';
 import { CashflowBankReconTab } from './CashflowBankReconTab';
-import { CashflowBankBukuTab } from './CashflowBankBukuTab';
 import { CashflowRecapStrip } from './CashflowRecapStrip';
 import { CashflowToolbar } from './CashflowToolbar';
 
@@ -276,7 +275,14 @@ export function CashflowView({ onNavigate, tabAwal = 'transaksi' }: CashflowView
 
         {/* TAB 2: BUKU KAS UMUM (BKU) */}
         {viewTab === 'bku' && (
-          <CashflowBkuTab ledger={bkuLedger} selectedMonth={selectedMonth} />
+          <CashflowLedgerTab
+            variant="bku"
+            ledger={bkuLedger}
+            selectedMonth={selectedMonth}
+            tableBreakpointClass="hidden min-[1400px]:block"
+            mobileBreakpointClass="min-[1400px]:hidden"
+            hintHideFrom="min1400"
+          />
         )}
 
         {/* TAB 3: BUKU PEMBANTU BANK & REKONSILIASI MINGGUAN */}
@@ -365,10 +371,14 @@ export function CashflowView({ onNavigate, tabAwal = 'transaksi' }: CashflowView
                 openAddModal={openAddModal}
               />
             ) : (
-              <CashflowBankBukuTab
-                bankLedger={bankLedger}
-                selectedBankLabel={selectedBankLabel}
+              <CashflowLedgerTab
+                variant="bank"
+                ledger={bankLedger}
+                bankLabel={selectedBankLabel}
                 selectedMonth={selectedMonth}
+                tableBreakpointClass="hidden xl:block"
+                mobileBreakpointClass="xl:hidden"
+                hintHideFrom="xl"
               />
             )}
           </div>

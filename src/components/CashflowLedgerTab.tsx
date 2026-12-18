@@ -3,60 +3,127 @@ import type { GeneralLedgerResult } from '../types/finance';
 import { TableScrollHint } from './TableScrollHint';
 
 /**
- * Tab Buku Kas Umum (BKU): ringkasan 4 kartu + tabel saldo berjalan + daftar mobile.
- * Dipindah dari CashflowView.tsx (slice refactor presentasional);
- * data ledger dan pemilihan tab tetap di CashflowView.
+ * Tab ledger (BKU dan Buku Pembantu Bank): 4 kartu ringkasan + tabel saldo
+ * berjalan + daftar mobile. Kedua varian hanya berbeda pada label, aksen,
+ * dan ambang tampil tabel — bukan pada struktur.
+ * shortcut: ambang tabel kini per varian (BKU min-[1400px] karena tabelnya
+ * terukur 987px; Buku Bank xl) — bila salah satu tabel menyempit/membesar,
+ * sesuaikan breakpoint luarnya di pemanggil, bukan di sini.
  */
 
+const LABELS = {
+  bku: {
+    title: null,
+    cards: ['Saldo Awal Bulan', 'Jumlah Penerimaan (Debit)', 'Jumlah Pengeluaran (Kredit)', 'Saldo Akhir BKU'],
+    accent: 'bg-[#0B1F3A]',
+    accentLabelClass: 'text-slate-300',
+    fundColumn: 'Sumber Dana',
+    descriptionColumn: 'Uraian Transaksi',
+    debitColumn: 'Penerimaan (Debit)',
+    creditColumn: 'Pengeluaran (Kredit)',
+    openingFundLabel: 'Semua Kas',
+    openingDescription: (monthLabel: string) => `Saldo Awal Periode ${monthLabel}`,
+    openingCardLabel: (monthLabel: string) => `Saldo Awal Periode ${monthLabel}`,
+    fallbackFundName: 'Kas Umum',
+    emptyText: (monthLabel: string) => `Belum ada mutasi kas pada ${monthLabel}.`,
+    footerLabel: (monthLabel: string) => `JUMLAH MUTASI & SALDO AKHIR (${monthLabel})`,
+    mobileFooterTitle: (monthLabel: string) => `Jumlah & Saldo Akhir (${monthLabel})`,
+    mobileIncomeLabel: 'Penerimaan',
+    mobileExpenseLabel: 'Pengeluaran',
+  },
+  bank: {
+    title: (bankLabel: string) => `Buku Pembantu Bank — ${bankLabel}`,
+    cards: ['Saldo Awal Bank', 'Mutasi Masuk Bank', 'Mutasi Keluar Bank', 'Saldo Akhir Buku Bank'],
+    accent: 'bg-[#0F3D73]',
+    accentLabelClass: 'text-slate-200',
+    fundColumn: 'Rekening Bank',
+    descriptionColumn: 'Uraian Mutasi',
+    debitColumn: 'Masuk (Debit)',
+    creditColumn: 'Keluar (Kredit)',
+    openingFundLabel: null,
+    openingDescription: (monthLabel: string) => `Saldo Awal Rekening Bank — ${monthLabel}`,
+    openingCardLabel: (monthLabel: string) => `Saldo Awal Rekening Bank — ${monthLabel}`,
+    fallbackFundName: 'Rekening Bank',
+    emptyText: (monthLabel: string) => `Belum ada mutasi rekening bank pada ${monthLabel}.`,
+    footerLabel: (monthLabel: string) => `JUMLAH MUTASI & SALDO AKHIR BUKU BANK (${monthLabel})`,
+    mobileFooterTitle: (monthLabel: string) => `Jumlah & Saldo Akhir Buku Bank (${monthLabel})`,
+    mobileIncomeLabel: 'Masuk',
+    mobileExpenseLabel: 'Keluar',
+  },
+} as const;
+
+type Variant = keyof typeof LABELS;
+
 type Props = {
+  variant: Variant;
   ledger: GeneralLedgerResult;
   selectedMonth: string;
+  /** Hanya varian bank: label rekening terpilih. */
+  bankLabel?: string;
+  /** Kelas ambang tabel per varian (BKU min-[1400px], Bank xl). */
+  tableBreakpointClass: string;
+  mobileBreakpointClass: string;
+  hintHideFrom: 'xl' | 'min1400';
 };
 
-export function CashflowBkuTab({ ledger, selectedMonth }: Props) {
+export function CashflowLedgerTab({
+  variant,
+  ledger,
+  selectedMonth,
+  bankLabel,
+  tableBreakpointClass,
+  mobileBreakpointClass,
+  hintHideFrom,
+}: Props) {
+  const L = LABELS[variant];
+  const monthLabel = formatMonthLabel(selectedMonth);
+  const title = variant === 'bank' ? LABELS.bank.title(bankLabel ?? '') : null;
   return (
-    <div className="mt-5 space-y-4">
+    <div className={variant === 'bku' ? 'mt-5 space-y-4' : 'space-y-4'}>
+      {title && (
+        <div>
+          <h3 className="text-sm font-bold text-slate-900">{title}</h3>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
-          <p className="text-[11px] text-slate-500">Saldo Awal Bulan</p>
+          <p className="text-[11px] text-slate-500">{L.cards[0]}</p>
           <p className="text-sm num-amount font-bold text-slate-900 mt-1">
             {formatIDR(ledger.openingBalance)}
           </p>
         </div>
         <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
-          <p className="text-[11px] text-slate-500">Jumlah Penerimaan (Debit)</p>
+          <p className="text-[11px] text-slate-500">{L.cards[1]}</p>
           <p className="text-sm num-amount font-bold text-emerald-700 mt-1">
             +{formatIDR(ledger.totalIncome)}
           </p>
         </div>
         <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
-          <p className="text-[11px] text-slate-500">Jumlah Pengeluaran (Kredit)</p>
+          <p className="text-[11px] text-slate-500">{L.cards[2]}</p>
           <p className="text-sm num-amount font-bold text-slate-700 mt-1">
             -{formatIDR(ledger.totalExpense)}
           </p>
         </div>
-        <div className="p-3.5 rounded-lg bg-[#0B1F3A] text-white">
-          <p className="text-[11px] text-slate-300">Saldo Akhir BKU</p>
+        <div className={`p-3.5 rounded-lg ${L.accent} text-white`}>
+          <p className={`text-[11px] ${L.accentLabelClass}`}>{L.cards[3]}</p>
           <p className="text-sm num-amount font-bold mt-1">
             {formatIDR(ledger.closingBalance)}
           </p>
         </div>
       </div>
 
-      {/* Tabel hanya mulai 1400px: lebar terukur tabel 987px tidak muat di
-          konten 1024/1280 (654/910px) — sama seperti pola BankBuku di xl,
-          tetapi ambang BKU lebih tinggi karena tabelnya lebih lebar. */}
-      <div className="hidden min-[1400px]:block overflow-x-auto">
-        <TableScrollHint hideFrom="min1400" />
+      <div className={`${tableBreakpointClass} overflow-x-auto`}>
+        <TableScrollHint hideFrom={hintHideFrom} />
         <table className="w-full min-w-[900px] text-left border-collapse">
           <thead>
             <tr className="border-y border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-600">
               <th className="py-3 px-2.5 whitespace-nowrap">Tanggal</th>
               <th className="py-3 px-2.5 whitespace-nowrap">No. Bukti</th>
-              <th className="py-3 px-2.5 whitespace-nowrap">Sumber Dana</th>
-              <th className="py-3 px-2.5">Uraian Transaksi</th>
-              <th className="py-3 px-2.5 text-right whitespace-nowrap">Penerimaan (Debit)</th>
-              <th className="py-3 px-2.5 text-right whitespace-nowrap">Pengeluaran (Kredit)</th>
+              <th className="py-3 px-2.5 whitespace-nowrap">{L.fundColumn}</th>
+              <th className="py-3 px-2.5">{L.descriptionColumn}</th>
+              <th className="py-3 px-2.5 text-right whitespace-nowrap">{L.debitColumn}</th>
+              <th className="py-3 px-2.5 text-right whitespace-nowrap">{L.creditColumn}</th>
               <th className="py-3 px-2.5 text-right whitespace-nowrap">Saldo Berjalan</th>
             </tr>
           </thead>
@@ -64,9 +131,9 @@ export function CashflowBkuTab({ ledger, selectedMonth }: Props) {
             <tr className="bg-slate-50/70 font-semibold">
               <td className="py-2.5 px-2.5 font-mono text-slate-500">-</td>
               <td className="py-2.5 px-2.5 font-mono text-slate-600">SALDO-AWAL</td>
-              <td className="py-2.5 px-2.5 text-slate-500">Semua Kas</td>
+              <td className="py-2.5 px-2.5 text-slate-500">{L.openingFundLabel ?? bankLabel}</td>
               <td className="py-2.5 px-2.5 text-slate-900">
-                Saldo Awal Periode {formatMonthLabel(selectedMonth)}
+                {L.openingDescription(monthLabel)}
               </td>
               <td className="py-2.5 px-2.5 text-right font-mono">-</td>
               <td className="py-2.5 px-2.5 text-right font-mono">-</td>
@@ -83,7 +150,7 @@ export function CashflowBkuTab({ ledger, selectedMonth }: Props) {
                   {row.tx.referenceNo}
                 </td>
                 <td className="py-2.5 px-2.5 text-slate-700 whitespace-nowrap">
-                  {row.tx.fundSourceName || 'Kas Umum'}
+                  {row.tx.fundSourceName || L.fallbackFundName}
                 </td>
                 <td className="py-2.5 px-2.5 min-w-[200px]">
                   <p className="font-semibold text-slate-900">{row.tx.categoryName}</p>
@@ -103,7 +170,7 @@ export function CashflowBkuTab({ ledger, selectedMonth }: Props) {
             {ledger.rows.length === 0 && (
               <tr>
                 <td colSpan={7} className="py-8 text-center text-sm text-slate-500">
-                  Belum ada mutasi kas pada {formatMonthLabel(selectedMonth)}.
+                  {L.emptyText(monthLabel)}
                 </td>
               </tr>
             )}
@@ -111,7 +178,7 @@ export function CashflowBkuTab({ ledger, selectedMonth }: Props) {
           <tfoot>
             <tr className="border-t-2 border-slate-300 bg-slate-50 text-xs font-bold">
               <td colSpan={4} className="py-3 px-2.5 text-slate-900">
-                JUMLAH MUTASI &amp; SALDO AKHIR ({formatMonthLabel(selectedMonth)})
+                {L.footerLabel(monthLabel)}
               </td>
               <td className="py-3 px-2.5 text-right num-amount text-emerald-700">
                 {formatIDR(ledger.totalIncome)}
@@ -126,9 +193,9 @@ export function CashflowBkuTab({ ledger, selectedMonth }: Props) {
           </tfoot>
         </table>
       </div>
-      <div className="min-[1400px]:hidden space-y-2">
+      <div className={`${mobileBreakpointClass} space-y-2`}>
         <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 min-w-0">
-          <p className="text-[11px] text-slate-500">Saldo Awal Periode {formatMonthLabel(selectedMonth)}</p>
+          <p className="text-[11px] text-slate-500">{L.openingCardLabel(monthLabel)}</p>
           <p className="text-base num-amount font-bold text-slate-900 mt-0.5">{formatIDR(ledger.openingBalance)}</p>
         </div>
         {ledger.rows.map((row) => (
@@ -140,7 +207,7 @@ export function CashflowBkuTab({ ledger, selectedMonth }: Props) {
                 <p className="text-[11px] font-mono text-slate-400 mt-0.5">
                   {formatDateID(row.tx.date)} · {row.tx.referenceNo}
                 </p>
-                <p className="text-[11px] text-slate-400">{row.tx.fundSourceName || 'Kas Umum'}</p>
+                <p className="text-[11px] text-slate-400">{row.tx.fundSourceName || L.fallbackFundName}</p>
               </div>
               <p className={'num-amount text-sm font-bold whitespace-nowrap ' + (row.credit > 0 ? 'text-slate-700' : 'text-emerald-700')}>
                 {row.credit > 0 ? '-' : '+'}{formatIDR(row.credit > 0 ? row.credit : row.debit)}
@@ -153,13 +220,13 @@ export function CashflowBkuTab({ ledger, selectedMonth }: Props) {
         ))}
         {ledger.rows.length === 0 && (
           <p className="py-6 text-center text-xs text-slate-500">
-            Belum ada mutasi kas pada {formatMonthLabel(selectedMonth)}.
+            {L.emptyText(monthLabel)}
           </p>
         )}
         <div className="rounded-lg border border-slate-300 bg-slate-50 p-3 min-w-0">
-          <p className="text-[11px] font-bold text-slate-700">Jumlah &amp; Saldo Akhir ({formatMonthLabel(selectedMonth)})</p>
-          <p className="text-xs text-emerald-700 mt-1">Penerimaan: <span className="num-amount font-semibold">{formatIDR(ledger.totalIncome)}</span></p>
-          <p className="text-xs text-slate-600">Pengeluaran: <span className="num-amount font-semibold">{formatIDR(ledger.totalExpense)}</span></p>
+          <p className="text-[11px] font-bold text-slate-700">{L.mobileFooterTitle(monthLabel)}</p>
+          <p className="text-xs text-emerald-700 mt-1">{L.mobileIncomeLabel}: <span className="num-amount font-semibold">{formatIDR(ledger.totalIncome)}</span></p>
+          <p className="text-xs text-slate-600">{L.mobileExpenseLabel}: <span className="num-amount font-semibold">{formatIDR(ledger.totalExpense)}</span></p>
           <p className="text-sm text-slate-900 mt-1">Saldo akhir: <span className="num-amount font-bold">{formatIDR(ledger.closingBalance)}</span></p>
         </div>
       </div>
