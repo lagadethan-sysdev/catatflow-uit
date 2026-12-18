@@ -25,7 +25,7 @@ lalu perbaiki dokumen ini pada slice yang sama.
 
 ## Snapshot
 
-- HEAD saat dokumen ini ditulis/diperbarui: `324fd97` (snapshot must-fix).
+- HEAD saat dokumen ini ditulis/diperbarui: adalah commit kode terakhir + commit docs ini (sengaja tanpa hash persis agar tidak basi oleh commit-nya sendiri).
 - Live saat itu: `9ed1d91-1797573745778`.
 - Working tree saat itu: perubahan #3/#4 (belum commit) + #1 tracked-config
   site key + #5 lazy contacts — semuanya tercatat di barisnya masing-masing
