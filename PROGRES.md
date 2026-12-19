@@ -5,23 +5,22 @@ setiap slice sebelum laporan final. Isi wajib: snapshot git, yang sedang
 berjalan, yang selesai, antrean, keputusan. Bila dokumen bertentangan dengan
 kode/`git status`, percaya kode lalu perbaiki dokumen ini pada slice yang sama.
 
-## Snapshot (fix overflow arus kas 320px + status CI)
+## Snapshot (CI hijau penuh: fix overflow arus kas 320px teruji)
 
-- Git: HEAD = commit kode terakhir `a9eba61` + commit docs slice ini
-  (hash HEAD sengaja tidak ditulis agar tidak basi oleh commit-nya
-  sendiri). `a9eba61` ada di atas `origin/main` (`2e6889e`) saat baris
-  ini ditulis (belum di-push). Working tree: hanya `PROGRES.md` dan
-  `SARAN.md` (dokumen status) yang berubah, belum di-commit saat baris
-  ini ditulis.
+- Git: commit kode terakhir `a9eba61`; `a8a86fd` (docs status + push fix)
+  sudah di `origin/main`. Slice docs ini (`PROGRES.md`, `SARAN.md`) belum
+  di-commit saat baris ini ditulis (hash HEAD sengaja tidak ditulis agar
+  tidak basi oleh commit-nya sendiri).
 - Live: tidak ada deploy pada slice ini; stempel produksi terakhir yang
   tercatat `ac4b872-1797580243791` (dibaca pada sesi sebelumnya, tidak
   diverifikasi ulang di sini).
-- Verifikasi fix overflow (dari sesi sebelumnya, tidak dijalankan ulang
-  di slice dokumen ini): `npm run lint` exit 0; `npm test` 188 pass,
+- CI: run #21 (push `a8a86fd`, berisi fix `a9eba61`) hijau penuh —
+  `verify` + tiga job Playwright (desktop-1024, desktop-1280,
+  mobile-390) hijau (bukti: tangkapan layar CI pengguna).
+- Verifikasi lokal fix overflow (dari sesi sebelumnya, tidak dijalankan
+  ulang di slice dokumen ini): `npm run lint` exit 0; `npm test` 188 pass,
   0 fail; `npm run test:e2e` 56 passed + 4 skipped; `npm run build` exit 0
   dengan 42 chunk di bawah 1100 KiB.
-- CI: run #20 (commit `2e6889e`) verify hijau, tiga Playwright merah
-  di `layout-overflow` 320px. Fix `a9eba61` belum diuji CI.
 
 ## Sedang berjalan
 
@@ -35,11 +34,15 @@ lintas-klien tanpa menyatakan lock lokal sebagai solusi produksi penuh.
 
 ## Selesai (terbaru dulu)
 
-- Fix CI e2e 320px (SARAN #1, belum tertutup): tombol filter jenis arus
-  kas (`CashflowTransaksiTab.tsx`) menghapus `whitespace-nowrap` agar
-  tidak meluber di 320px (`layout-overflow.spec.ts`). Commit lokal
-  `a9eba61`, belum di-push. Status SARAN #1 tetap `SEBAGIAN` sampai ada
-  satu run CI hijau penuh setelah push.
+- CI hijau penuh: run #21 (push `a8a86fd`, berisi fix `a9eba61`) —
+  `verify` + tiga job Playwright hijau (bukti: tangkapan layar CI
+  pengguna). `SARAN #1` menjadi `SELESAI`; status dokumen dirapikan di
+  slice docs ini.
+
+- Fix CI e2e 320px: tombol filter jenis arus kas
+  (`CashflowTransaksiTab.tsx`) menghapus `whitespace-nowrap` agar
+  tidak meluber di 320px (`layout-overflow.spec.ts`). Commit `a9eba61`,
+  ter-push lewat `a8a86fd`; `SARAN #1` ditutup setelah CI hijau penuh.
 
 - Guard kelas #5 kontak wali (temuan sesi: anti-regresi yang dijanjikan
   saran tidak pernah ada): assertion baru di `deleteAuditGuard.test.ts`

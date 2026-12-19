@@ -34,16 +34,16 @@ lalu perbaiki dokumen ini pada slice yang sama.
 
 ### #1 — CI harus hijau: sediakan site key App Check untuk runner
 
-- **Status:** `SEBAGIAN` — jalur (b) sudah dikirim di commit `eedd6ab`:
+- **Status:** `SELESAI` di `a9eba61` (fix e2e 320px) + `a8a86fd` (docs
+  status + push) — jalur (b) sudah dikirim di commit `eedd6ab`:
   `recaptchaSiteKey` di `firebase-applet-config.json` (tracked) kini
   terisi dari `.env.local` yang sama (key publik, sudah tertanam di
   bundle live), dan terbukti di CI: run #20 (commit `2e6889e`) job
-  `verify` hijau. Jalur secret GitHub menjadi tidak perlu. Sisa: e2e
-  merah di `layout-overflow` 320px pada tiga project Playwright; fix ada
-  di commit lokal `a9eba61` (belum di-push saat baris ini ditulis; e2e
-  lokal 56 passed + 4 skipped, dicatat dari sesi sebelumnya). Selesai
-  bila ada satu run CI hijau penuh (verify + e2e) setelah push — catat
-  hash run-nya di sini saat itu terjadi.
+  `verify` hijau. Jalur secret GitHub menjadi tidak perlu. Fix e2e
+  `layout-overflow` 320px (`a9eba61`) sudah di-push; run CI #21 (push
+  `a8a86fd` ke `main`) hijau penuh: `verify` + tiga job Playwright
+  (desktop-1024, desktop-1280, mobile-390). Bukti: tangkapan layar CI
+  pengguna.
 - **Bukti:** `.github/workflows/ci.yml:47-48` menjalankan `npm run build`
   tanpa env apa pun; `scripts/check-appcheck-key.mjs:54-63` gagal exit 1
   bila key kosong di semua sumber; `firebase-applet-config.json:11`
@@ -51,19 +51,16 @@ lalu perbaiki dokumen ini pada slice yang sama.
   kosong di repo tracked); `.env.local` lokal ada
   tetapi gitignored (`.gitignore:11`, pola `.env*`) sehingga tidak ikut
   ke checkout CI.
-- **Dampak konkret:** sekarang job `verify` sudah hijau di CI; yang
-  masih merah hanya job `e2e` (`needs: verify`) di `layout-overflow`
-  320px pada ketiga project, sehingga CI belum bisa hijau penuh sampai
-  fix di-push dan lulus.
-- **Fix terkecil:** (b) sudah selesai di `eedd6ab` dan terbukti hijau di
-  CI run #20; tidak perlu aksi config lagi. Sisa aksi: push commit
-  `a9eba61` lalu tunggu satu run CI hijau penuh.
+- **Dampak konkret:** sudah tidak terjadi: run CI #21 (push `a8a86fd`)
+  hijau penuh (`verify` + tiga job Playwright), jadi CI kembali menjadi
+  sinyal nyata.
+- **Fix terkecil:** sudah diterapkan: (b) di `eedd6ab`, fix e2e 320px di
+  `a9eba61`, ter-push lewat `a8a86fd`, CI hijau penuh di run #21.
 - **Anti-regresi:** `appCheckGuard.test.ts` sudah mengunci urutan guard
   sebelum `vite build`; `e2e/layout-overflow.spec.ts` mengunci lebar
-  320px. Verifikasi yang kurang = satu run CI hijau penuh (verify + e2e)
-  setelah fix di-push, dicatat hash run-nya di sini.
-- **Kalau dilewatkan:** job `e2e` CI tetap merah untuk setiap push →
-  sinyal e2e di CI tidak bisa dipakai dan kegagalan e2e berikutnya ikut
+  320px. Bukti CI hijau penuh: run #21 pada push `a8a86fd`.
+- **Kalau dilewatkan:** bila guard melemah atau kelas overflow kembali,
+  job `e2e` CI merah di setiap push dan kegagalan e2e berikutnya ikut
   tersembunyi di balik merah yang sama.
 
 ### #2 — Deploy berikutnya wajib urutan indeks → rules → hosting
