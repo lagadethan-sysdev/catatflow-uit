@@ -37,12 +37,13 @@ lalu perbaiki dokumen ini pada slice yang sama.
 - **Status:** `SEBAGIAN` — jalur (b) sudah dikirim di commit `eedd6ab`:
   `recaptchaSiteKey` di `firebase-applet-config.json` (tracked) kini
   terisi dari `.env.local` yang sama (key publik, sudah tertanam di
-  bundle live). Jalur secret GitHub menjadi tidak perlu.
-  `node scripts/check-appcheck-key.mjs` exit 0 pada sesi ini, tetapi
-  sumber yang terbaca adalah `.env.local` lokal — kecocokan jalur
-  tracked di CI (tanpa `.env.local`) belum terbukti di sini. Sisa:
-  satu run CI hijau penuh setelah commit ter-push — catat hash run-nya
-  di sini saat itu terjadi.
+  bundle live), dan terbukti di CI: run #20 (commit `2e6889e`) job
+  `verify` hijau. Jalur secret GitHub menjadi tidak perlu. Sisa: e2e
+  merah di `layout-overflow` 320px pada tiga project Playwright; fix ada
+  di commit lokal `a9eba61` (belum di-push saat baris ini ditulis; e2e
+  lokal 56 passed + 4 skipped, dicatat dari sesi sebelumnya). Selesai
+  bila ada satu run CI hijau penuh (verify + e2e) setelah push — catat
+  hash run-nya di sini saat itu terjadi.
 - **Bukti:** `.github/workflows/ci.yml:47-48` menjalankan `npm run build`
   tanpa env apa pun; `scripts/check-appcheck-key.mjs:54-63` gagal exit 1
   bila key kosong di semua sumber; `firebase-applet-config.json:11`
@@ -50,22 +51,19 @@ lalu perbaiki dokumen ini pada slice yang sama.
   kosong di repo tracked); `.env.local` lokal ada
   tetapi gitignored (`.gitignore:11`, pola `.env*`) sehingga tidak ikut
   ke checkout CI.
-- **Dampak konkret:** setiap push → job `verify` merah di langkah build →
-  job `e2e` (`needs: verify`) tidak pernah jalan di CI. Satu-satunya
-  sinyal e2e adalah run lokal.
-- **Fix terkecil (pilih satu, config bukan kode):**
-  (a) Tambah secret repo `VITE_APPCHECK_SITE_KEY` (Settings → Secrets →
-  Actions) dan expose sebagai `env:` pada step build di `ci.yml` — key
-  bersifat publik (sudah tertanam di bundle live), jadi secret hanya
-  untuk memisahkan konfigurasi, bukan kerahasiaan.
-  (b) Isi `recaptchaSiteKey` di `firebase-applet-config.json` tracked.
-  Keduanya membuat guard tetap hijau tanpa melemahkannya.
+- **Dampak konkret:** sekarang job `verify` sudah hijau di CI; yang
+  masih merah hanya job `e2e` (`needs: verify`) di `layout-overflow`
+  320px pada ketiga project, sehingga CI belum bisa hijau penuh sampai
+  fix di-push dan lulus.
+- **Fix terkecil:** (b) sudah selesai di `eedd6ab` dan terbukti hijau di
+  CI run #20; tidak perlu aksi config lagi. Sisa aksi: push commit
+  `a9eba61` lalu tunggu satu run CI hijau penuh.
 - **Anti-regresi:** `appCheckGuard.test.ts` sudah mengunci urutan guard
-  sebelum `vite build`; yang kurang adalah bukti bahwa CI benar-benar
-  menjalankannya sampai hijau — verifikasi = satu run CI hijau penuh
-  (verify + e2e) setelah fix, dicatat hash run-nya di sini.
-- **Kalau dilewatkan:** CI merah permanen → semua orang mengabaikannya →
-  kegagalan `verify` berikutnya (lint/test/emulator sungguhan) ikut
+  sebelum `vite build`; `e2e/layout-overflow.spec.ts` mengunci lebar
+  320px. Verifikasi yang kurang = satu run CI hijau penuh (verify + e2e)
+  setelah fix di-push, dicatat hash run-nya di sini.
+- **Kalau dilewatkan:** job `e2e` CI tetap merah untuk setiap push →
+  sinyal e2e di CI tidak bisa dipakai dan kegagalan e2e berikutnya ikut
   tersembunyi di balik merah yang sama.
 
 ### #2 — Deploy berikutnya wajib urutan indeks → rules → hosting
